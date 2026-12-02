@@ -6,7 +6,7 @@ Lil Bot redesigns [Duckbert by thinking0things](https://github.com/thinking0thin
 with a warm cream shell, charcoal face frame, ribbed side trim and an orange dial cap.
 The six-servo mechanism remains the starting point.
 
-![Radio / 01 appearance concept](docs/radio-concept.png)
+<img width="1672" height="941" alt="Ivory Retro Speaker Biped Concept" src="https://github.com/user-attachments/assets/6e87181e-5056-4f8e-99a8-d374d6d77f90" />
 
 *Generated appearance study. The actual trim CAD is simpler and remains unprinted.
 It is not a photo of a built or tested robot.*
