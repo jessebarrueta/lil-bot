@@ -40,7 +40,10 @@ The connected sandbox currently has **no Products or Payment Links**. Stripe Tax
 is **pending**, with `head_office` missing and no registrations. Its preset tax code
 is for electronically supplied services; do not inherit that blindly for a physical
 robot. No checkout, tax calculation, invoice or real payment has been created in
-this connected account. Live account access has not been provided.
+this connected account. These findings apply only to that sandbox. The main
+Dashboard account is separate and already has a business location and physical-goods
+preset configured. Connect the intended account before reading or changing its
+settings; do not overwrite its configuration based on another sandbox's defaults.
 
 ## Payments setup
 
