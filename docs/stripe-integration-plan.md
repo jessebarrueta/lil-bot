@@ -19,8 +19,8 @@ below supplement the planner with Stripe's official documentation.
 The robot price uses 2.5× all material costs, rounded up to $5. The current **budget**
 is $70, giving an **estimated $175 price plus $15 U.S. shipping**, before applicable
 tax. Confirm the landed BOM and measured print usage before selling. The final
-edition cap remains undecided, at most 50 under the current plan. No dispatch date
-has been promised.
+edition cap remains undecided, at most 50 under the current plan. Shipping starts
+in **mid-January 2027**; each customer's individual ship date is confirmed before payment.
 
 ## What exists now
 

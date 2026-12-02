@@ -10,7 +10,7 @@
   "state": "requests",
   "contactEmail": "jesse@enormousbrain.com",
   "publicUrl": "https://enormousbrain.com/lil-bot/order/",
-  "dispatchEstimate": null,
+  "dispatchEstimate": "Shipping starts in mid-January 2027.",
   "paymentLinkId": null,
   "paymentLinkUrl": null,
   "productTaxCode": null,

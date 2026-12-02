@@ -19,7 +19,8 @@ Battery/charging parts are not yet selected; the allowance is not a wiring speci
 
 `commerce/settings.json` keeps the actual edition limit unset. Fifty is a planning
 ceiling, not a public assertion that 50 units exist. No fabricated stock counter,
-countdown, reservation, serial allocation or promised ship date is shown.
+countdown, reservation or serial allocation is shown. Shipping starts in
+**mid-January 2027**; each customer's individual ship date is confirmed before payment.
 
 ## Stripe / Link activation
 
