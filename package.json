@@ -13,10 +13,12 @@
     "test:renderer": "node scripts/check-renderer.mjs",
     "build:order": "node scripts/build-order.mjs",
     "test:orders": "node --test scripts/order.test.mjs",
-    "checkout:verify": "node scripts/verify-checkout.mjs"
+    "checkout:verify": "node scripts/verify-checkout.mjs",
+    "stripe:check": "node scripts/stripe-readiness.mjs"
   },
   "dependencies": {
     "@mujoco/mujoco": "3.6.0",
+    "stripe": "23.2.0",
     "three": "0.178.0"
   }
 }

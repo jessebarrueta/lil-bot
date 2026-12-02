@@ -13,5 +13,6 @@
   "dispatchEstimate": null,
   "paymentLinkId": null,
   "paymentLinkUrl": null,
+  "productTaxCode": null,
   "stripeVerification": null
 }
