@@ -1,0 +1,13 @@
+node_modules
+.DS_Store
+*.log
+
+control/logs/
+__pycache__/
+
+.openai/
+dist/__qa*/
+
+.env
+.env.*
+!.env.example

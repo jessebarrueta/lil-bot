@@ -1,0 +1,19 @@
+{
+  "currency": "usd",
+  "status": "estimate",
+  "asOf": "2026-12-02",
+  "notes": "Planning allowances, not a supplier quote or a validated production BOM. Replace with landed purchase costs and actual slicer weights after the first build. Battery, charger and regulator selection still need physical validation.",
+  "items": [
+    {"name": "SG90 servos", "quantity": 6, "unitCents": 200, "note": "Budget allowance; Waveshare lists SG90 at $1.69 before shipping.", "reference": "https://www.waveshare.com/sg90-servo.htm"},
+    {"name": "ESP32-C3 SuperMini and servo-header expansion board", "quantity": 1, "unitCents": 600},
+    {"name": "GY-521 / MPU-6050", "quantity": 1, "unitCents": 300},
+    {"name": "1.3-inch SH1106 OLED", "quantity": 1, "unitCents": 700},
+    {"name": "5 V power regulation", "quantity": 1, "unitCents": 500},
+    {"name": "Battery and compatible charging hardware", "quantity": 1, "unitCents": 1600, "note": "Allowance only. Cell count, current, dimensions and charging arrangement are not finalized."},
+    {"name": "M2 screws, fasteners and serial label", "quantity": 1, "unitCents": 400},
+    {"name": "Wire, connectors, solder and adhesive", "quantity": 1, "unitCents": 300},
+    {"name": "PLA including trim, supports, purge and print allowance", "quantity": 1, "unitCents": 700, "note": "280 g allowance at $25/kg; upstream estimates about 200 g and redesign trim adds about 13.46 g net. Replace with sliced weight."},
+    {"name": "Box and protective packing", "quantity": 1, "unitCents": 300},
+    {"name": "Allocated incoming parts freight", "quantity": 1, "unitCents": 400}
+  ]
+}

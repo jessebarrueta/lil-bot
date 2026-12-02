@@ -1,0 +1,17 @@
+{
+  "editionId": "radio-01",
+  "editionName": "Radio / 01",
+  "multiplier": 2.5,
+  "roundUpCents": 500,
+  "shippingCents": 1500,
+  "shippingCountries": ["US"],
+  "plannedMaximum": 50,
+  "editionLimit": null,
+  "state": "requests",
+  "contactEmail": "jesse@enormousbrain.com",
+  "publicUrl": "https://enormousbrain.com/lil-bot/order/",
+  "dispatchEstimate": null,
+  "paymentLinkId": null,
+  "paymentLinkUrl": null,
+  "stripeVerification": null
+}

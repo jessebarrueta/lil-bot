@@ -1,0 +1,66 @@
+[
+  {
+    "direction": "forward",
+    "heading_deg": -6.1606904234891875,
+    "x_m": 1.1349149720550074,
+    "time": 12.000000000000776,
+    "distance": 1.1593123792478854,
+    "speed": 0.09050362325617314,
+    "roll": 0.16399343800940375,
+    "pitch": 0.28474522464067953,
+    "contacts": [
+      true,
+      true
+    ],
+    "fallen": false,
+    "wall_seconds": 0.208
+  },
+  {
+    "direction": "left",
+    "heading_deg": -22.463256501913968,
+    "x_m": 1.1419589542288813,
+    "time": 12.000000000000776,
+    "distance": 1.162319629327337,
+    "speed": 0.13239824179852777,
+    "roll": 0.15724032830705645,
+    "pitch": 0.28413189250602083,
+    "contacts": [
+      true,
+      true
+    ],
+    "fallen": false,
+    "wall_seconds": 0.129
+  },
+  {
+    "direction": "right",
+    "heading_deg": -37.2027776059356,
+    "x_m": 0.7479536185211376,
+    "time": 12.000000000000776,
+    "distance": 1.081388723991732,
+    "speed": 0.10509710510985218,
+    "roll": 0.1575632303377804,
+    "pitch": 0.28807475990106746,
+    "contacts": [
+      true,
+      true
+    ],
+    "fallen": false,
+    "wall_seconds": 0.127
+  },
+  {
+    "direction": "backward",
+    "heading_deg": -4.5728287580458575,
+    "x_m": -0.5275102580037232,
+    "time": 12.000000000000776,
+    "distance": 0.529411958962508,
+    "speed": 0.0932587322736951,
+    "roll": 0.34633174142270157,
+    "pitch": 0.12428710889776512,
+    "contacts": [
+      false,
+      true
+    ],
+    "fallen": false,
+    "wall_seconds": 0.122
+  }
+]

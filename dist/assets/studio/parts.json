@@ -1,0 +1,68 @@
+{
+  "status": "unprinted fit prototypes",
+  "upstream": "thinking0things/duckbert @ 4d0f5d3d4b6340f495b426d909cc4c2824ffc520",
+  "parts": [
+    {
+      "part": "01_radio_lid",
+      "quantity": 1,
+      "volume_mm3": 18526.94,
+      "solid_PLA_g": 22.97,
+      "bounds_mm": [
+        -44.004,
+        37.004,
+        -32.004,
+        32.004,
+        169.197,
+        174.403
+      ],
+      "valid": true
+    },
+    {
+      "part": "02_visor_bezel",
+      "quantity": 1,
+      "volume_mm3": 1197.14,
+      "solid_PLA_g": 1.48,
+      "bounds_mm": [
+        37.198,
+        38.602,
+        -23.002,
+        23.002,
+        135.698,
+        163.702
+      ],
+      "valid": true
+    },
+    {
+      "part": "03_side_grille",
+      "quantity": 2,
+      "volume_mm3": 1343.51,
+      "solid_PLA_g": 1.67,
+      "bounds_mm": [
+        -31.001,
+        23.001,
+        -33.95,
+        -32.349,
+        137.999,
+        162.001
+      ],
+      "valid": true
+    },
+    {
+      "part": "04_dial_cap",
+      "quantity": 1,
+      "volume_mm3": 718.05,
+      "solid_PLA_g": 0.89,
+      "bounds_mm": [
+        -21.0,
+        -2.996,
+        -9.003,
+        9.003,
+        172.796,
+        177.804
+      ],
+      "valid": true
+    }
+  ],
+  "net_added_solid_PLA_g_estimate": 13.46,
+  "note": "Excludes tape and finish. Simulation keeps original mass, collision geometry and flat feet. No claim of fit or stability validation."
+}

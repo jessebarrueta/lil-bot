@@ -1,0 +1,15 @@
+.selected-project.lil-bot-feature{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:center;background:#fafaf6;padding:32px}
+.lil-bot-art{display:block;overflow:hidden;border:1px solid #e0e2d8;border-radius:18px;background:#e9eade;text-decoration:none}
+.lil-bot-art img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover}
+.lil-bot-art>span{display:block;padding:12px 16px;color:#72776b;font-size:11px;letter-spacing:.08em}
+.lil-bot-copy>p{font-size:14px;line-height:1.7;margin:14px 0;color:#5c6259}
+.lil-bot-copy .selected-project-lede{font-size:18px;line-height:1.45;color:#30392d;margin:10px 0 16px}
+.lil-bot-copy .lil-bot-note{font-size:12px;color:#767d70}
+.lil-bot-feature h3{font-size:32px;letter-spacing:-.8px}
+.lil-bot-links{display:flex;flex-wrap:wrap;align-items:center;gap:18px;margin-top:24px}
+.lil-bot-try{display:inline-flex;gap:15px;align-items:center;background:#e8683f;color:white;padding:12px 16px;border-radius:9px;font-size:13px;font-weight:600;text-decoration:none;transition:background .2s}
+.lil-bot-try:hover{background:#cc522e;color:white}
+.lil-bot-links .project-link{margin-top:0}
+@media(max-width:900px){.selected-project.lil-bot-feature{grid-template-columns:1fr;gap:24px;padding:24px}.lil-bot-art{max-width:620px}.lil-bot-feature h3{font-size:28px}}
+
+.lil-bot-order{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:1px solid currentColor;border-radius:24px;font-weight:600;text-decoration:none!important}.lil-bot-order:hover{background:#e9643420}.lil-bot-edition{font-size:14px!important;line-height:1.6;color:#b7c0b8}.lil-bot-order:focus-visible{outline:3px solid #ee7044;outline-offset:4px}

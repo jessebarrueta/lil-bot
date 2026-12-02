@@ -1,0 +1,22 @@
+{
+  "name": "lil-bot",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Radio-inspired Duckbert redesign and MuJoCo robot studio",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "test": "node scripts/smoke.mjs",
+    "serve": "python3 -m http.server 8768 --bind 127.0.0.1 --directory dist",
+    "test:cad": "python scripts/check-cad.py",
+    "package:trim": "python scripts/package-trim.py",
+    "test:renderer": "node scripts/check-renderer.mjs",
+    "build:order": "node scripts/build-order.mjs",
+    "test:orders": "node --test scripts/order.test.mjs",
+    "checkout:verify": "node scripts/verify-checkout.mjs"
+  },
+  "dependencies": {
+    "@mujoco/mujoco": "3.6.0",
+    "three": "0.178.0"
+  }
+}
