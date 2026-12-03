@@ -43,6 +43,28 @@ COOP/COEP headers and reloads once where the host does not supply them.
 - Drag to orbit; scroll/pinch to zoom. Camera and design controls do not drive hardware.
 - Appearance choices are remembered in this browser.
 
+## Amp Playground
+
+**[Play QUAD](https://enormousbrain.com/lil-bot/amps/playground/)** · [Meet the amp collection](https://enormousbrain.com/lil-bot/amps/)
+
+QUAD brings the same tactile design to a browser instrument: an interactive 3D amp,
+two selectable effect chains, an A/B morph slider, clean comparison, and tone cues
+on the next bar. Try the original synthesized demo or open a local audio loop.
+Save tones in a browser-local library and assign any five to the performance bank.
+Each tone includes an adjustable compressor and noise gate, with threshold,
+envelope timing, ratio, and makeup gain controls in the Dynamics tab.
+Optional on-device hand tracking maps one to five fingers to those slots; a closed
+fist bypasses effects. The same controls work with touch and keys. Jesse's recorded
+stems and song links are pending.
+The app falls back to an interactive illustration when WebGL2 is unavailable.
+
+For a fresh checkout, `npm run prepare:amp` restores the verified camera WASM
+from its compressed source. `npm run serve` and the Vercel build run this step
+automatically; it needs only Node's built-in modules.
+
+`npm run test:amp` checks audio timing, synthesis, dynamics, presets, and lifecycle behavior.
+[Playground architecture and content notes](docs/amp-studio.md).
+
 ## Hand-built edition
 
 [Order a Lil Bot](https://enormousbrain.com/lil-bot/order/): individually numbered,

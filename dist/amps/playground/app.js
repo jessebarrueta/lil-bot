@@ -1,0 +1,506 @@
+const $ = id => document.getElementById(id);
+const clamp = value => Math.max(0, Math.min(1, Number(value) || 0));
+const setText = (element, text) => { if (element.textContent !== String(text)) element.textContent = text; };
+const timeLabel = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+const storageKey = 'enormousbrain.amp-playground.v1';
+
+async function boot() {
+  const { AmpAudio, PRESETS } = await import('./audio.js');
+  const { createGestureCamera } = await import('./camera.js');
+  const { restoreLibrary, serializeLibrary, DEFAULT_SLOTS, sameTone } = await import('./presets.js');
+  const { DEFAULT_DYNAMICS, normalizeDynamics } = await import('./dynamics.js');
+  const engine = new AmpAudio();
+  engine.setMorph(0.5);
+  engine.setVolume(0.55);
+  let scene = null;
+  let finish = 'cream';
+  let grid = true;
+  let disposed = false;
+  let cameraRequested = false;
+  let playingRequest = false;
+  let loadingAudio = false;
+  let lastFrame = 0;
+  let frameId = 0;
+  let waveformDirty = true;
+  let lastProgress = -1;
+  let lastSource = '';
+  let lastToneSignature = '';
+  let lastDynamicsError = null;
+  let pendingCueNotice = null;
+  let library = restoreLibrary(null);
+  const waveform = $('waveform');
+  const waveContext = waveform.getContext('2d');
+  const status = $('app-status');
+  const cueButtons = [...document.querySelectorAll('[data-slot]')];
+  const beatLights = [...document.querySelectorAll('.beat-lights i')];
+  const presets = new Map(PRESETS.map(p => [p.id, p]));
+  const setStatus = text => setText(status, text);
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+    if (saved) {
+      if (presets.has(saved.a) && presets.has(saved.b)) engine.setPair(saved.a, saved.b);
+      if (Number.isFinite(saved.morph)) engine.setMorph(clamp(saved.morph));
+      if (Number.isFinite(saved.volume)) engine.setVolume(clamp(saved.volume));
+      engine.setDynamics(normalizeDynamics(saved.dynamics));
+      if (['cream', 'ink', 'sage'].includes(saved.finish)) finish = saved.finish;
+      if (typeof saved.grid === 'boolean') grid = saved.grid;
+      library = restoreLibrary(saved.library);
+      const active = library.presets.find(preset => preset.id === saved.activeTone?.id);
+      if (active && sameTone(active, engine.getState())) {
+        const slot = saved.activeTone.slot;
+        engine.queueTone({ ...active, slot: Number.isInteger(slot) && slot >= 1 && slot <= 5 && library.slots[slot - 1] === active.id ? slot : null });
+      }
+    }
+  } catch { /* Private browsing and storage quotas must not block the instrument. */ }
+
+  function saveSettings() {
+    const state = engine.getState();
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ a: state.presetA, b: state.presetB, morph: state.morph, dynamics: state.dynamics, volume: state.volume, finish, grid, activeTone: state.tone ? { id: state.tone.id, slot: state.tone.slot } : null, library: serializeLibrary(library) }));
+      return true;
+    } catch { return false; }
+  }
+
+  for (const id of ['preset-a', 'preset-b']) {
+    $(id).replaceChildren(...PRESETS.map(p => {
+      const option = document.createElement('option');
+      option.value = p.id;
+      option.textContent = p.name;
+      return option;
+    }));
+  }
+
+  function describeMorph(value) {
+    if (value <= 0.005) return 'TONE A';
+    if (value >= 0.995) return 'TONE B';
+    return `${Math.round((1 - value) * 100)}A / ${Math.round(value * 100)}B`;
+  }
+
+  const findPreset = id => library.presets.find(preset => preset.id === id);
+  const toneSignature = state => `${state.presetA}|${state.presetB}|${state.morph}|${state.bypass}|${state.volume}|${state.tone?.id}|${state.tone?.slot}|${JSON.stringify(state.dynamics)}`;
+  function currentPreset(state) {
+    const selected = findPreset(state.tone?.id);
+    return selected && sameTone(selected, state) ? selected : library.presets.find(preset => sameTone(preset, state));
+  }
+  function currentSlot(state) {
+    if (state.bypass) return 0;
+    const selected = currentPreset(state);
+    if (!selected) return null;
+    const slot = state.tone?.slot;
+    if (slot && library.slots[slot - 1] === selected.id) return slot;
+    const index = library.slots.indexOf(selected.id);
+    return index >= 0 ? index + 1 : null;
+  }
+  function libraryDescription() {
+    const preset = findPreset($('library-preset').value);
+    if (preset) {
+      const dynamics = normalizeDynamics(preset.dynamics);
+      setText($('library-description'), `${presets.get(preset.presetA).name} + ${presets.get(preset.presetB).name} · ${Math.round((1 - preset.morph) * 100)} / ${Math.round(preset.morph * 100)} · Gate ${dynamics.gate.enabled ? `${dynamics.gate.threshold} dB` : 'off'} · Comp ${dynamics.compressor.enabled ? `${dynamics.compressor.ratio}:1` : 'off'}${preset.factory ? ' · Factory sound' : ' · Your saved tone'}`);
+    }
+  }
+  function syncLibrary(selectedId = $('library-preset').value || library.slots[0]) {
+    const selects = [$('library-preset'), ...document.querySelectorAll('[data-assign-slot]')];
+    for (const select of selects) {
+      select.replaceChildren(...library.presets.map(preset => {
+        const option = document.createElement('option');
+        option.value = preset.id;
+        option.textContent = preset.name + (preset.factory ? '' : ' · saved');
+        return option;
+      }));
+      select.value = select.dataset.assignSlot ? library.slots[Number(select.dataset.assignSlot) - 1] : selectedId;
+    }
+    setText($('preset-count'), `${library.presets.length} sounds`);
+    cueButtons.forEach(button => {
+      const slot = Number(button.dataset.slot);
+      const preset = findPreset(library.slots[slot - 1]);
+      setText(button.querySelector('span'), preset.name);
+      button.title = `${slot} · ${preset.name}`;
+    });
+    libraryDescription();
+  }
+
+  function syncDynamics(state) {
+    const dynamics = normalizeDynamics(state.dynamics);
+    for (const effect of ['gate', 'compressor']) {
+      const enabled = dynamics[effect].enabled;
+      $(`${effect}-enabled`).setAttribute('aria-checked', String(enabled));
+      setText($(`${effect}-enabled`).querySelector('span'), enabled ? 'On' : 'Off');
+      $(`${effect}-card`).dataset.enabled = String(enabled);
+      for (const input of $(`${effect}-controls`).querySelectorAll('input')) {
+        const parameter = input.dataset.dynamics.split('.')[1];
+        const value = dynamics[effect][parameter] * (input.dataset.unit === 'ms' ? 1000 : 1);
+        input.value = Number(value.toFixed(3));
+        input.disabled = !enabled;
+        const number = Number(value.toFixed(1));
+        const label = input.dataset.unit === 'ratio' ? `${number}:1` : `${number} ${input.dataset.unit}`;
+        setText($(`${input.id}-value`), label);
+        input.setAttribute('aria-valuetext', input.dataset.unit === 'ratio' ? `${number} to 1` : label);
+      }
+    }
+    setText($('dynamics-note'), state.bypass ? 'Clean comparison is on. The gate, compressor, and tone effects are bypassed.' : 'Both travel with every saved preset. Clean comparison and a closed fist bypass the whole chain.');
+  }
+
+  function syncControls(state = engine.getState()) {
+    $('preset-a').value = state.presetA;
+    $('preset-b').value = state.presetB;
+    for (const side of ['a', 'b']) {
+      const preset = presets.get(side === 'a' ? state.presetA : state.presetB);
+      setText($(`description-${side}`), preset.description);
+      setText($(`morph-${side}-name`), preset.name);
+    }
+    const percent = Math.round(state.morph * 100);
+    $('morph').value = percent;
+    $('morph').setAttribute('aria-valuetext', `${100 - percent} percent Tone A, ${percent} percent Tone B`);
+    setText($('morph-value'), `${100 - percent} / ${percent}`);
+    $('volume').value = Math.round(state.volume * 100);
+    setText($('volume-value'), `${Math.round(state.volume * 100)}%`);
+    $('bypass').setAttribute('aria-pressed', String(state.bypass));
+    setText($('bypass-label'), state.bypass ? 'Effects off · dry signal' : 'Compare clean');
+    setText($('cue-mode'), state.bpm ? 'Playing: next bar · Paused: immediate' : 'Unknown tempo · changes apply immediately');
+    for (const button of document.querySelectorAll('[data-finish]')) {
+      const selected = button.dataset.finish === finish;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
+    $('grid-toggle').setAttribute('aria-pressed', String(grid));
+    syncDynamics(state);
+    lastToneSignature = toneSignature(state);
+  }
+
+  function morphTo(value) {
+    if (engine.getState().bypass) engine.setBypass(false);
+    engine.setMorph(clamp(value));
+    syncControls();
+    saveSettings();
+  }
+
+  function cueTone(preset, slot = null) {
+    if (!preset) return;
+    const pending = engine.queueTone({ ...preset, slot });
+    pendingCueNotice = pending ? `${preset.name} is cued for the next bar.` : null;
+    setStatus(pendingCueNotice || `${preset.name} selected.`);
+    syncControls();
+    saveSettings();
+  }
+  function cueSlot(slot) {
+    if (Number.isInteger(slot) && slot >= 1 && slot <= 5) cueTone(findPreset(library.slots[slot - 1]), slot);
+  }
+  function effectsOff() {
+    engine.setBypass(true);
+    syncControls();
+    setStatus('Effects off. Dry signal; the loop keeps its place.');
+  }
+
+  const camera = createGestureCamera({
+    video: $('camera-video'),
+    canvas: $('camera-overlay'),
+    onGesture: number => {
+      if (number === 0) effectsOff();
+      else if (number >= 1 && number <= 5) cueSlot(number);
+    },
+    onStatus: ({ state, message }) => {
+      const active = state === 'ready' || state === 'tracking';
+      if (state === 'off' || state === 'error') cameraRequested = false;
+      $('camera-placeholder').hidden = active;
+      $('camera-placeholder').querySelector('span').textContent = state === 'loading' ? 'Getting the camera ready…' : state === 'error' ? 'Camera unavailable' : 'Camera is off';
+      $('camera-status').dataset.error = String(state === 'error');
+      setText($('camera-status'), message || 'Frames stay on your device. No recording or uploads.');
+      setText($('camera-toggle').querySelector('span'), state === 'loading' ? 'Cancel camera' : active ? 'Turn camera off' : 'Enable camera');
+      $('camera-toggle').setAttribute('aria-pressed', String(active || state === 'loading'));
+      if (!active) {
+        $('gesture-badge').hidden = true;
+        $('gesture-progress').style.width = '0%';
+      }
+    },
+    onProgress: ({ gesture, progress }) => {
+      $('gesture-progress').style.width = `${Math.round(clamp(progress) * 100)}%`;
+      $('gesture-badge').hidden = gesture == null;
+      if (gesture === 0) setText($('gesture-badge'), 'Closed fist · effects off');
+      else if (gesture >= 1 && gesture <= 5) setText($('gesture-badge'), `${gesture} · ${findPreset(library.slots[gesture - 1]).name}`);
+    },
+  });
+
+  function syncTrack(state) {
+    const signature = `${state.source.kind}|${state.source.title}|${state.bpm}|${state.duration}`;
+    if (signature === lastSource) return;
+    lastSource = signature;
+    const isDemo = state.source.kind === 'demo';
+    setText($('track-title'), state.source.title);
+    setText($('track-credit'), isDemo ? `Synthesized demo · ${state.bpm} BPM · 4 bars` : `Local audio · ${state.bpm ? `${state.bpm} BPM` : 'Set BPM for bar sync'}`);
+    $('demo-loop').classList.toggle('selected', isDemo);
+    $('demo-loop').setAttribute('aria-pressed', String(isDemo));
+    $('local-tempo').hidden = isDemo;
+    $('tempo').value = state.bpm || '';
+    $('waveform').setAttribute('aria-label', `${state.source.title}, ${timeLabel(state.duration)} loop. Orange marks playback progress.`);
+    // Only verified, explicitly supplied track URLs become outbound song links.
+    let songUrl = null;
+    try {
+      const parsed = new URL(state.source.spotifyUrl);
+      if (parsed.protocol === 'https:' && parsed.hostname === 'open.spotify.com' && /^\/track\/[A-Za-z0-9]+/.test(parsed.pathname)) songUrl = parsed.href;
+    } catch { /* The built-in demo and local files have no song link. */ }
+    $('spotify-link').hidden = !songUrl;
+    if (songUrl) $('spotify-link').href = songUrl;
+    else $('spotify-link').removeAttribute('href');
+    waveformDirty = true;
+  }
+
+  function drawWaveform(progress) {
+    if (!waveContext) return;
+    const rect = waveform.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
+    if (waveform.width !== width || waveform.height !== height) { waveform.width = width; waveform.height = height; }
+    waveContext.clearRect(0, 0, width, height);
+    const data = engine.getWaveform();
+    let peak = 0.01;
+    for (const value of data) peak = Math.max(peak, value);
+    const spacing = width / data.length;
+    const thickness = Math.max(1, spacing * 0.52);
+    for (let index = 0; index < data.length; index++) {
+      const barHeight = Math.max(2 * dpr, data[index] / peak * height * 0.86);
+      waveContext.fillStyle = index / data.length < progress ? '#d25d31' : '#aebba0';
+      waveContext.fillRect(index * spacing, (height - barHeight) / 2, thickness, barHeight);
+    }
+    $('waveform-playhead').style.left = `${progress * 100}%`;
+    lastProgress = progress;
+    waveformDirty = false;
+  }
+
+  function render(now = 0) {
+    if (disposed) return;
+    frameId = requestAnimationFrame(render);
+    if (now - lastFrame < 30) return;
+    lastFrame = now;
+    const state = engine.getState();
+    if (state.dynamicsError !== lastDynamicsError) {
+      if (state.dynamicsError) setStatus(state.dynamicsError);
+      else if (status.textContent === lastDynamicsError) setStatus('');
+      lastDynamicsError = state.dynamicsError;
+    }
+    if (toneSignature(state) !== lastToneSignature) { syncControls(state); saveSettings(); }
+    if (pendingCueNotice && !state.queued) {
+      if (status.textContent === pendingCueNotice) setStatus(state.bypass ? 'Effects off.' : `${currentPreset(state)?.name || 'Updated tone'} selected.`);
+      pendingCueNotice = null;
+    }
+    syncTrack(state);
+    const slot = currentSlot(state);
+    scene?.update({ ...state, presetSlot: slot, queuedPresetSlot: state.queued?.tone?.slot ?? null, queuedMorph: state.queued?.morph ?? null });
+    const isPlaying = state.playing;
+    $('audio-state').dataset.playing = String(isPlaying);
+    setText($('audio-state'), isPlaying ? state.bypass ? 'Playing clean' : 'Playing' : state.currentTime > 0 ? 'Paused' : 'Ready when you are');
+    setText($('play-label'), isPlaying ? 'Pause' : 'Play riff');
+    $('play-toggle').setAttribute('aria-label', isPlaying ? 'Pause riff' : 'Play riff');
+    $('play-toggle').querySelector('.play-glyph').hidden = isPlaying;
+    $('play-toggle').querySelector('.pause-glyph').hidden = !isPlaying;
+    setText($('position'), `${timeLabel(state.currentTime)} / ${timeLabel(state.duration)}`);
+    setText($('now-tone'), state.bypass ? 'DRY' : currentPreset(state)?.name || describeMorph(state.morph));
+    setText($('next-tone'), state.queued ? `${state.queued.tone?.name || describeMorph(state.queued.morph)} · ${state.queued.countdown.toFixed(1)}s` : '—');
+    $('cancel-cue').hidden = !state.queued;
+    for (const button of cueButtons) {
+      const value = Number(button.dataset.slot);
+      button.classList.toggle('selected', !state.bypass && slot === value);
+      button.setAttribute('aria-pressed', String(!state.bypass && slot === value));
+      button.dataset.queued = String(state.queued?.tone?.slot === value);
+    }
+    beatLights.forEach((lamp, index) => lamp.classList.toggle('active', isPlaying && state.beat === index + 1));
+    if (waveformDirty || Math.abs(state.progress - lastProgress) > 0.002) drawWaveform(state.progress);
+  }
+
+  async function togglePlayback() {
+    if (playingRequest || loadingAudio) return;
+    if (engine.getState().playing) { engine.pause(); setStatus(''); return; }
+    playingRequest = true;
+    try {
+      // This call resumes audio synchronously inside the user's click/key event.
+      const playing = engine.play();
+      $('play-toggle').disabled = true;
+      await playing;
+      setStatus('');
+    } catch (error) { setStatus(error.message || 'The audio could not start. Tap Play to try again.'); }
+    finally { playingRequest = false; $('play-toggle').disabled = loadingAudio; }
+  }
+
+  $('play-toggle').addEventListener('click', togglePlayback);
+  $('morph').addEventListener('input', event => morphTo(event.target.value / 100));
+  $('volume').addEventListener('input', event => { engine.setVolume(event.target.value / 100); syncControls(); saveSettings(); });
+  for (const side of ['a', 'b']) $(`preset-${side}`).addEventListener('change', () => {
+    engine.setPair($('preset-a').value, $('preset-b').value);
+    engine.setBypass(false);
+    syncControls(); saveSettings(); setStatus('');
+  });
+  $('bypass').addEventListener('click', () => { engine.setBypass(!engine.getState().bypass); syncControls(); setStatus(''); });
+  $('reset-tone').addEventListener('click', () => { engine.setPair('warm', 'space'); engine.setBypass(false); engine.setMorph(0.5); syncControls(); saveSettings(); setStatus('Tone blend reset to Warm room + Orbit.'); });
+  function changeDynamics(settings) {
+    engine.setDynamics(settings);
+    engine.setBypass(false);
+    syncControls(); saveSettings(); setStatus('');
+  }
+  for (const effect of ['gate', 'compressor']) $(`${effect}-enabled`).addEventListener('click', () => {
+    changeDynamics({ [effect]: { enabled: !engine.getState().dynamics[effect].enabled } });
+  });
+  document.querySelectorAll('[data-dynamics]').forEach(input => input.addEventListener('input', () => {
+    const [effect, parameter] = input.dataset.dynamics.split('.');
+    const value = Number(input.value) / (input.dataset.unit === 'ms' ? 1000 : 1);
+    changeDynamics({ [effect]: { [parameter]: value } });
+  }));
+  $('reset-dynamics').addEventListener('click', () => { changeDynamics(DEFAULT_DYNAMICS); setStatus('Compressor and noise gate reset.'); });
+  cueButtons.forEach(button => button.addEventListener('click', () => cueSlot(Number(button.dataset.slot))));
+  $('library-preset').addEventListener('change', libraryDescription);
+  $('load-preset').addEventListener('click', () => cueTone(findPreset($('library-preset').value)));
+  $('save-preset').addEventListener('click', () => {
+    const name = $('preset-name').value.trim();
+    if (!name) { setStatus('Give this tone a name, then save it.'); $('preset-name').focus(); return; }
+    const state = engine.getState();
+    if (state.bypass) { setStatus('Turn clean comparison off before saving this tone.'); return; }
+    const id = `user-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+    const preset = { id, name: name.slice(0, 40), presetA: state.presetA, presetB: state.presetB, morph: state.morph, dynamics: normalizeDynamics(state.dynamics), factory: false };
+    library.presets.push(preset);
+    syncLibrary(id);
+    $('preset-name').value = '';
+    const saved = saveSettings();
+    setStatus(saved ? `${preset.name} saved to your library. Assign it to any of the five slots below.` : `${preset.name} is available for this visit. This browser could not persist the library.`);
+  });
+  document.querySelectorAll('[data-assign-slot]').forEach(select => select.addEventListener('change', () => {
+    const slot = Number(select.dataset.assignSlot);
+    if (!findPreset(select.value)) return;
+    if (engine.getState().queued?.tone?.slot === slot) engine.cancelQueued();
+    library.slots[slot - 1] = select.value;
+    syncLibrary();
+    const saved = saveSettings();
+    setStatus(`${findPreset(select.value).name} assigned to slot ${slot}.${saved ? '' : ' This assignment is available for this visit only.'}`);
+  }));
+  $('reset-slots').addEventListener('click', () => {
+    engine.cancelQueued();
+    library.slots = [...DEFAULT_SLOTS];
+    syncLibrary(); saveSettings();
+    setStatus('Five slots restored. Your saved sounds stay in the library.');
+  });
+  $('cancel-cue').addEventListener('click', () => { engine.cancelQueued(); setStatus('Queued change canceled.'); });
+  $('demo-loop').addEventListener('click', () => { engine.useDemo(); syncControls(); syncTrack(engine.getState()); setStatus('Demo riff ready. Tap Play when you are.'); });
+  $('audio-file').addEventListener('change', async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    loadingAudio = true;
+    $('play-toggle').disabled = true;
+    $('demo-loop').disabled = true;
+    $('audio-file').disabled = true;
+    setStatus(`Opening ${file.name} on your device…`);
+    try {
+      const loaded = await engine.loadFile(file);
+      if (loaded) { syncTrack(engine.getState()); syncControls(); setStatus('Your loop is ready. Set its BPM for bar sync, then press Play.'); }
+    } catch (error) { setStatus(error.message || 'That audio could not be opened. Try a short WAV or MP3 loop.'); }
+    finally {
+      loadingAudio = false;
+      $('play-toggle').disabled = false;
+      $('demo-loop').disabled = false;
+      $('audio-file').disabled = false;
+      event.target.value = '';
+    }
+  });
+  $('tempo').addEventListener('change', event => {
+    try {
+      engine.setTempo(event.target.value === '' ? null : Number(event.target.value));
+      event.target.setCustomValidity('');
+      syncControls();
+      setStatus(event.target.value ? 'Tempo set for 4/4 bar sync and echo. Playback speed stays the same.' : 'Bar sync is off. Tone changes apply immediately.');
+    } catch (error) { event.target.setCustomValidity(error.message); event.target.reportValidity(); setStatus(error.message); }
+  });
+  $('camera-toggle').addEventListener('click', async () => {
+    if (cameraRequested || camera.active) { cameraRequested = false; camera.stop(); return; }
+    cameraRequested = true;
+    try { await camera.start(); }
+    catch (error) { cameraRequested = false; camera.stop(); setText($('camera-status'), error.message || 'Camera is unavailable. The tone buttons still work.'); }
+  });
+  document.querySelectorAll('[data-finish]').forEach(button => button.addEventListener('click', () => { finish = button.dataset.finish; scene?.setAppearance(finish); syncControls(); saveSettings(); }));
+  document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => {
+    scene?.setView(button.dataset.view);
+    document.querySelectorAll('[data-view]').forEach(item => { const selected = item === button; item.classList.toggle('selected', selected); item.setAttribute('aria-pressed', String(selected)); });
+  }));
+  $('grid-toggle').addEventListener('click', () => { grid = !grid; scene?.setGrid(grid); syncControls(); saveSettings(); });
+
+  const tabs = [...document.querySelectorAll('[data-panel]')];
+  function selectPanel(button, focus = false) {
+    tabs.forEach(tab => {
+      const selected = tab === button;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      $(`panel-${tab.dataset.panel}`).hidden = !selected;
+    });
+    document.querySelector('.panel-scroll').scrollTop = 0;
+    if (focus) button.focus();
+  }
+  $('arrange-presets').addEventListener('click', () => selectPanel($('tab-presets'), true));
+  tabs.forEach(button => {
+    button.addEventListener('click', () => selectPanel(button));
+    button.addEventListener('keydown', event => {
+      let index = tabs.indexOf(button);
+      if (event.key === 'ArrowRight') index = (index + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft') index = (index + tabs.length - 1) % tabs.length;
+      else if (event.key === 'Home') index = 0;
+      else if (event.key === 'End') index = tabs.length - 1;
+      else return;
+      event.preventDefault(); selectPanel(tabs[index], true);
+    });
+  });
+  document.addEventListener('keydown', event => {
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.target.closest('input,select,textarea,[contenteditable="true"]')) return;
+    if (['1', '2', '3', '4', '5'].includes(event.key)) { event.preventDefault(); cueSlot(Number(event.key)); }
+    else if (event.key === '0') { event.preventDefault(); effectsOff(); }
+    else if (event.key.toLowerCase() === 'c') { event.preventDefault(); engine.setBypass(!engine.getState().bypass); syncControls(); }
+    else if (event.code === 'Space' && !event.target.closest('button,a,summary')) { event.preventDefault(); togglePlayback(); }
+    else if (event.key === 'Escape' && engine.getState().queued) { engine.cancelQueued(); setStatus('Queued change canceled.'); }
+  });
+
+  const waveObserver = new ResizeObserver(() => { waveformDirty = true; });
+  waveObserver.observe(waveform);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { engine.pause(); cameraRequested = false; camera.stop(); cancelAnimationFrame(frameId); }
+    else if (!disposed) { lastFrame = 0; frameId = requestAnimationFrame(render); }
+  });
+  window.addEventListener('pagehide', event => {
+    engine.pause(); cameraRequested = false; camera.stop();
+    if (!event.persisted) { disposed = true; cancelAnimationFrame(frameId); waveObserver.disconnect(); camera.dispose(); scene?.dispose(); engine.dispose(); }
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && !disposed) { cancelAnimationFrame(frameId); lastFrame = 0; frameId = requestAnimationFrame(render); }
+  });
+
+  syncLibrary(); syncControls(); syncTrack(engine.getState());
+  $('play-toggle').disabled = false;
+  frameId = requestAnimationFrame(render);
+  try {
+    const { createAmpScene } = await import('./scene.js');
+    const created = await createAmpScene($('amp-viewport'), {
+      onMorph: morphTo,
+      onVolume: value => { engine.setVolume(value); syncControls(); saveSettings(); },
+      onSelectPreset: index => cueSlot(index + 1),
+    });
+    if (disposed) { created.dispose(); return; }
+    scene = created;
+    scene.setAppearance(finish);
+    scene.setGrid(grid);
+    $('scene-loading').hidden = true;
+    if (scene.renderer === '2d') {
+      setText($('scene-help'), 'Illustrated view · Sound and controls are ready');
+      document.querySelector('[data-view="perspective"]').textContent = 'Illustration';
+    }
+  } catch (error) {
+    $('scene-loading').hidden = true;
+    const image = document.createElement('img');
+    image.src = '../../assets/amp-family.webp';
+    image.alt = 'QUAD, DUO, and SUB amp concepts. Sound controls are available beside this illustration.';
+    image.style.cssText = 'width:100%;height:100%;object-fit:contain';
+    $('amp-viewport').replaceChildren(image);
+    setText($('scene-help'), 'The 3D view could not load. Sound controls still work.');
+    for (const button of document.querySelectorAll('[data-view],[data-finish],#grid-toggle')) button.disabled = true;
+    console.warn('Amp scene unavailable:', error);
+  }
+}
+
+boot().catch(error => {
+  $('scene-loading').hidden = true;
+  $('app-status').textContent = `The playground could not start. Reload to try again. ${error.message || ''}`;
+  console.error('Amp playground startup:', error);
+});

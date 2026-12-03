@@ -1,5 +1,5 @@
 {
-  "buildCommand": "",
+  "buildCommand": "node scripts/prepare-amp-runtime.mjs",
   "installCommand": "",
   "outputDirectory": "dist",
   "headers": [

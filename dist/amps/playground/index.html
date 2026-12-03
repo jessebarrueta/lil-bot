@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="description" content="Meet QUAD. Play a riff, blend two tones, and cue your next sound with a gesture in the Enormous Brain amp playground.">
+  <meta name="theme-color" content="#f6f5f0">
+  <title>Amp Playground — Enormous Brain</title>
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">{"imports":{"three":"../../vendor/three/three.module.js"}}</script>
+</head>
+<body>
+  <a class="skip-link" href="#controls">Skip to sound controls</a>
+  <header class="masthead">
+    <a class="brand" href="../" aria-label="Amp collection"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>amp studio<small>ENORMOUS BRAIN</small></span></a>
+    <div class="header-title">A LITTLE VOLUME. A LOT OF CHARACTER.</div>
+    <nav aria-label="Project navigation"><a href="../">The collection</a><a class="robot-link" href="../../">Lil Bot Studio</a></nav>
+  </header>
+
+  <main class="studio-layout">
+    <aside class="controls" id="controls" tabindex="-1">
+      <div class="intro"><p class="eyebrow">SOUND OBJECTS / QUAD</p><h1>Find your little<br>wall of sound<span>.</span></h1><p>One riff. Two tones. Somewhere<br class="desktop-break"> in between is your sound.</p></div>
+      <div class="panel-tabs" role="tablist" aria-label="Amp controls">
+        <button id="tab-tone" role="tab" aria-selected="true" aria-controls="panel-tone" data-panel="tone">Tone</button>
+        <button id="tab-dynamics" role="tab" aria-selected="false" aria-controls="panel-dynamics" data-panel="dynamics" tabindex="-1">Dynamics</button>
+        <button id="tab-presets" role="tab" aria-selected="false" aria-controls="panel-presets" data-panel="presets" tabindex="-1">Presets</button>
+        <button id="tab-loop" role="tab" aria-selected="false" aria-controls="panel-loop" data-panel="loop" tabindex="-1">Loop</button>
+        <button id="tab-camera" role="tab" aria-selected="false" aria-controls="panel-camera" data-panel="camera" tabindex="-1">Camera</button>
+      </div>
+      <div class="panel-scroll">
+        <section id="panel-tone" role="tabpanel" aria-labelledby="tab-tone">
+          <div class="section-heading"><h2>Make a little noise</h2><button class="text-button" id="reset-tone">Reset tone</button></div>
+          <div class="tone-pair">
+            <div class="tone-slot"><label for="preset-a"><span class="slot-letter">A</span> Tone A</label><div class="select-wrap"><select id="preset-a" aria-describedby="description-a"><option value="clean">Clean slate</option><option value="warm" selected>Warm glow</option><option value="fuzz">Velvet fuzz</option><option value="space">Space walk</option></select></div><p id="description-a">Soft drive. A little warmth.</p></div>
+            <div class="tone-slot"><label for="preset-b"><span class="slot-letter">B</span> Tone B</label><div class="select-wrap"><select id="preset-b" aria-describedby="description-b"><option value="clean">Clean slate</option><option value="warm">Warm glow</option><option value="fuzz">Velvet fuzz</option><option value="space" selected>Space walk</option></select></div><p id="description-b">Drifting echoes. Room to wander.</p></div>
+          </div>
+          <div class="morph-panel">
+            <div class="section-heading"><label for="morph">Find the in-between</label><output id="morph-value" for="morph">50 / 50</output></div>
+            <input id="morph" type="range" min="0" max="100" step="1" value="50" aria-valuetext="50 percent Tone A, 50 percent Tone B">
+            <div class="morph-endpoints"><span><b>A</b> <span id="morph-a-name">Warm glow</span></span><span><span id="morph-b-name">Space walk</span> <b>B</b></span></div>
+          </div>
+          <button id="bypass" class="clean-button" aria-pressed="false"><span class="compare-icon" aria-hidden="true"><i></i><i></i></span><span id="bypass-label">Compare clean</span><kbd>C</kbd></button>
+          <div class="cue-heading"><h2>Your five slots</h2><button id="arrange-presets" class="text-button">Arrange</button></div>
+          <div class="cue-buttons" aria-label="Performance preset slots">
+            <button data-slot="1"><kbd>1</kbd><span>Warm room</span></button>
+            <button data-slot="2"><kbd>2</kbd><span>Velvet fuzz</span></button>
+            <button data-slot="3"><kbd>3</kbd><span>Orbit</span></button>
+            <button data-slot="4"><kbd>4</kbd><span>Fuzz in space</span></button>
+            <button data-slot="5"><kbd>5</kbd><span>Glass house</span></button>
+          </div>
+          <p class="cue-mode" id="cue-mode">On the next bar</p>
+          <div class="cue-readout"><div><span>NOW</span><strong id="now-tone">A + B</strong></div><div><span>NEXT</span><strong id="next-tone">—</strong></div><button id="cancel-cue" class="text-button" hidden>Cancel</button></div>
+          <p class="panel-hint">Keys or fingers 1–5 recall your assigned sounds. Closed fist turns all effects off. Fill the five slots from your preset library.</p>
+        </section>
+
+        <section id="panel-dynamics" role="tabpanel" aria-labelledby="tab-dynamics" hidden>
+          <div class="section-heading"><h2>A little more control</h2><button class="text-button" id="reset-dynamics">Reset</button></div>
+          <p class="dynamics-intro">Quiet between notes. More shape and sustain when you play.</p>
+          <div class="dynamics-card" id="gate-card">
+            <div class="dynamics-heading"><div><span class="small-label">01 / CLEAN UP</span><h3>Noise gate</h3></div><button id="gate-enabled" class="effect-switch" role="switch" aria-checked="true" aria-label="Noise gate"><span>On</span><i aria-hidden="true"></i></button></div>
+            <p class="dynamics-help">Set the threshold just above the noise. A longer release lets notes fade gently.</p>
+            <div class="dynamics-controls" id="gate-controls">
+              <div class="parameter"><div><label for="gate-threshold">Threshold</label><output id="gate-threshold-value" for="gate-threshold">−55 dB</output></div><input id="gate-threshold" data-dynamics="gate.threshold" type="range" min="-90" max="-15" step="1" value="-55" data-unit="dB"></div>
+              <div class="parameter"><div><label for="gate-release">Release</label><output id="gate-release-value" for="gate-release">120 ms</output></div><input id="gate-release" data-dynamics="gate.release" type="range" min="20" max="1000" step="10" value="120" data-unit="ms"></div>
+              <details class="dynamics-detail"><summary>Attack &amp; hold</summary>
+                <div class="parameter"><div><label for="gate-attack">Attack</label><output id="gate-attack-value" for="gate-attack">3 ms</output></div><input id="gate-attack" data-dynamics="gate.attack" type="range" min="1" max="50" step="1" value="3" data-unit="ms"></div>
+                <div class="parameter"><div><label for="gate-hold">Hold</label><output id="gate-hold-value" for="gate-hold">80 ms</output></div><input id="gate-hold" data-dynamics="gate.hold" type="range" min="0" max="500" step="10" value="80" data-unit="ms"></div>
+              </details>
+            </div>
+          </div>
+          <div class="dynamics-card" id="compressor-card">
+            <div class="dynamics-heading"><div><span class="small-label">02 / SHAPE</span><h3>Compressor</h3></div><button id="compressor-enabled" class="effect-switch" role="switch" aria-checked="true" aria-label="Compressor"><span>On</span><i aria-hidden="true"></i></button></div>
+            <p class="dynamics-help">Bring the peaks closer to the quiet notes. Add makeup gain to restore a little volume.</p>
+            <div class="dynamics-controls" id="compressor-controls">
+              <div class="parameter"><div><label for="compressor-threshold">Threshold</label><output id="compressor-threshold-value" for="compressor-threshold">−24 dB</output></div><input id="compressor-threshold" data-dynamics="compressor.threshold" type="range" min="-60" max="0" step="1" value="-24" data-unit="dB"></div>
+              <div class="parameter"><div><label for="compressor-ratio">Ratio</label><output id="compressor-ratio-value" for="compressor-ratio">3:1</output></div><input id="compressor-ratio" data-dynamics="compressor.ratio" type="range" min="1" max="20" step="0.5" value="3" data-unit="ratio"></div>
+              <div class="parameter"><div><label for="compressor-makeup">Makeup gain</label><output id="compressor-makeup-value" for="compressor-makeup">0 dB</output></div><input id="compressor-makeup" data-dynamics="compressor.makeup" type="range" min="-12" max="18" step="0.5" value="0" data-unit="dB"></div>
+              <details class="dynamics-detail"><summary>Attack &amp; release</summary>
+                <div class="parameter"><div><label for="compressor-attack">Attack</label><output id="compressor-attack-value" for="compressor-attack">10 ms</output></div><input id="compressor-attack" data-dynamics="compressor.attack" type="range" min="1" max="100" step="1" value="10" data-unit="ms"></div>
+                <div class="parameter"><div><label for="compressor-release">Release</label><output id="compressor-release-value" for="compressor-release">150 ms</output></div><input id="compressor-release" data-dynamics="compressor.release" type="range" min="30" max="1000" step="10" value="150" data-unit="ms"></div>
+              </details>
+            </div>
+          </div>
+          <p class="signal-order">Gate <span>→</span> Compressor <span>→</span> Tone A / B</p>
+          <p class="panel-hint" id="dynamics-note">Both travel with every saved preset. Clean comparison and a closed fist bypass the whole chain.</p>
+        </section>
+
+        <section id="panel-presets" role="tabpanel" aria-labelledby="tab-presets" hidden>
+          <div class="section-heading"><h2>A library of little sounds</h2><span id="preset-count" class="small-label">8 sounds</span></div>
+          <p class="body-copy">Keep as many tones as you like. Pick five for your hands to remember.</p>
+          <label class="field-label" for="library-preset">Explore the library</label>
+          <div class="library-picker"><div class="select-wrap"><select id="library-preset"></select></div><button id="load-preset" class="small-button">Load tone</button></div>
+          <p id="library-description" class="panel-hint"></p>
+          <div class="save-preset"><label class="field-label" for="preset-name">Save the current tone</label><div class="save-preset-row"><input id="preset-name" type="text" maxlength="40" placeholder="Name your sound" autocomplete="off"><button id="save-preset" class="small-button">Save</button></div><p class="panel-hint">Saves both tones, the slider position, compressor, and noise gate to this browser’s library.</p></div>
+          <div class="section-heading slot-heading"><h2>Your gesture bank</h2><button id="reset-slots" class="text-button">Reset slots</button></div>
+          <div class="slot-assignments">
+            <label for="slot-1"><b>1</b><span class="visually-hidden">Preset for one finger</span><span class="select-wrap"><select id="slot-1" data-assign-slot="1"></select></span></label>
+            <label for="slot-2"><b>2</b><span class="visually-hidden">Preset for two fingers</span><span class="select-wrap"><select id="slot-2" data-assign-slot="2"></select></span></label>
+            <label for="slot-3"><b>3</b><span class="visually-hidden">Preset for three fingers</span><span class="select-wrap"><select id="slot-3" data-assign-slot="3"></select></span></label>
+            <label for="slot-4"><b>4</b><span class="visually-hidden">Preset for four fingers</span><span class="select-wrap"><select id="slot-4" data-assign-slot="4"></select></span></label>
+            <label for="slot-5"><b>5</b><span class="visually-hidden">Preset for five fingers</span><span class="select-wrap"><select id="slot-5" data-assign-slot="5"></select></span></label>
+          </div>
+          <div class="fist-rule"><span aria-hidden="true">✊</span><div><strong>Closed fist = effects off</strong><p>Always available. It does not use a slot.</p></div></div>
+        </section>
+
+        <section id="panel-loop" role="tabpanel" aria-labelledby="tab-loop" hidden>
+          <div class="section-heading"><h2>Something to play with</h2></div>
+          <button class="loop-choice selected" id="demo-loop" aria-pressed="true"><span class="record-icon" aria-hidden="true"><i></i></span><span><strong>Workshop riff</strong><small>Synthesized demo · 92 BPM · 4 bars</small></span><span class="choice-check" aria-hidden="true">✓</span></button>
+          <p class="body-copy">A plucked-string sketch for trying the amp. Jesse’s recorded guitar stems and their full-song links will join the collection here.</p>
+          <div class="import-card"><h3>Bring your own riff</h3><p>Open a dry guitar loop and give it a new personality. Audio stays on your device.</p><label class="file-button" for="audio-file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 15v5h14v-5"/></svg>Choose an audio file</label><input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" class="visually-hidden"><small>WAV, MP3, or another supported audio file.<br>Up to 30 MB / 2 minutes.</small></div>
+          <div class="local-tempo" id="local-tempo" hidden><label for="tempo">Your loop’s tempo <span>BPM</span></label><input id="tempo" type="number" min="40" max="240" step="1" inputmode="numeric" placeholder="e.g. 92" aria-describedby="tempo-help"><p id="tempo-help">Set the BPM for bar-synced changes. Use a seamless 4/4 loop that begins on beat one. This sets sync, not playback speed. Blank means changes happen immediately.</p></div>
+          <a id="spotify-link" class="full-song" target="_blank" rel="noopener noreferrer" hidden>Listen to the full song on Spotify</a>
+          <details class="about"><summary>About the experiment</summary><p>QUAD is an amp concept from Jesse’s workbench. This playground uses browser effects to explore its controls; the physical amp is still in development.</p><p>The orange slider blends two independent effect chains. Clean comparison keeps the loop in the same place. The big knob controls the volume.</p><a href="../">Meet QUAD, DUO, and SUB</a></details>
+        </section>
+
+        <section id="panel-camera" role="tabpanel" aria-labelledby="tab-camera" hidden>
+          <div class="section-heading"><h2>Your hands. Your next sound.</h2></div>
+          <p class="body-copy">Hold up one to five fingers to cue the sound in that slot. Close your fist to turn all effects off. Hold each gesture steady for a moment.</p>
+          <div class="camera-preview" id="camera-preview"><video id="camera-video" autoplay playsinline muted aria-label="Your camera preview"></video><canvas id="camera-overlay" aria-hidden="true"></canvas><div class="camera-placeholder" id="camera-placeholder"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="14" width="34" height="25" rx="6"/><path d="m17 14 3-5h8l3 5"/><circle cx="24" cy="26" r="7"/></svg><span>Camera is off</span></div><span class="gesture-badge" id="gesture-badge" hidden></span><div class="gesture-progress" aria-hidden="true"><i id="gesture-progress"></i></div></div>
+          <button id="camera-toggle" class="primary-button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="3"/><path d="m15 10 6-3v10l-6-3"/></svg><span>Enable camera</span></button>
+          <p id="camera-status" class="camera-status" role="status">Optional. Frames are processed on your device. No recording or uploads.</p>
+          <div class="gesture-guide"><div><b>1–5</b><span>Raised fingers<br><strong>Your assigned slot</strong></span></div><div><b>✊</b><span>Closed fist<br><strong>Effects off, immediately</strong></span></div></div>
+          <p class="panel-hint">Keyboard 1–5 and the five slot buttons do the same thing. Press 0 for effects off. Camera works best with your whole palm facing forward in good light.</p>
+        </section>
+        <p id="app-status" class="app-status" role="status"></p>
+        <div class="control-footer"><span>MADE FOR CURIOUS HANDS.</span><a href="../">Explore the collection</a></div>
+      </div>
+    </aside>
+
+    <section class="stage" aria-labelledby="model-title">
+      <div class="stage-heading"><div><p class="eyebrow">FOUR LITTLE VOICES</p><h2 id="model-title">QUAD<span>/</span><small>the amp playground</small></h2></div><span class="audio-state" id="audio-state" data-playing="false">Ready when you are</span></div>
+      <div id="amp-viewport" aria-label="Interactive QUAD amplifier. Drag the amp to rotate. Drag its orange slider to blend tones." tabindex="0"></div>
+      <div class="scene-loading" id="scene-loading"><span class="loader"></span><span>Setting up the workbench…</span></div>
+      <div class="stage-bottom"><div class="finish-options" aria-label="Amp finish"><button class="finish selected" data-finish="cream" style="--finish:#e8e1cc" aria-label="Cream finish" aria-pressed="true"></button><button class="finish" data-finish="ink" style="--finish:#3a4540" aria-label="Ink finish" aria-pressed="false"></button><button class="finish" data-finish="sage" style="--finish:#94a28b" aria-label="Sage finish" aria-pressed="false"></button></div><div class="view-options" aria-label="Amp view"><button class="selected" data-view="perspective" aria-pressed="true">3D view</button><button data-view="front" aria-pressed="false">Front</button><button data-view="back" aria-pressed="false">Back</button></div><button id="grid-toggle" class="grid-toggle" aria-label="Toggle ground grid" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v18M16 3v18M3 8h18M3 16h18"/></svg><span>Grid</span></button></div>
+      <p class="scene-help" id="scene-help">Drag to explore · Try the orange slider and volume knob</p>
+    </section>
+
+    <section class="transport" aria-label="Loop player">
+      <div class="transport-top"><button id="play-toggle" class="play-toggle" disabled aria-label="Play riff"><svg class="play-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7Z"/></svg><svg class="pause-glyph" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 5v14M16 5v14"/></svg><span id="play-label">Play riff</span></button><div class="track-info"><strong id="track-title">Workshop riff</strong><span id="track-credit">Synthesized demo · 92 BPM · 4 bars</span></div><div class="volume-control"><label for="volume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 5-6 5H2v4h3l6 5ZM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span class="visually-hidden">Master volume</span></label><input id="volume" type="range" min="0" max="100" step="1" value="55"><output id="volume-value" for="volume">55%</output></div></div>
+      <div class="waveform-row"><div class="waveform-wrap"><canvas id="waveform" role="img" aria-label="Loop waveform and playback position"></canvas><div class="waveform-playhead" id="waveform-playhead"></div></div><output id="position">0:00 / 0:10</output><div class="beat-lights" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
+      <p class="transport-note">Interactive concept · Browser effects<span>Space to play / pause</span></p>
+    </section>
+  </main>
+  <noscript><div class="noscript">Enable JavaScript to play with QUAD. <a href="../">You can still explore the amp collection.</a></div></noscript>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

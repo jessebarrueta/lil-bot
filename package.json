@@ -6,17 +6,21 @@
   "description": "Radio-inspired Duckbert redesign and MuJoCo robot studio",
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
+    "vendor:camera": "node scripts/vendor-camera.mjs",
+    "prepare:amp": "node scripts/prepare-amp-runtime.mjs",
     "test": "node scripts/smoke.mjs",
-    "serve": "python3 -m http.server 8768 --bind 127.0.0.1 --directory dist",
+    "serve": "node scripts/prepare-amp-runtime.mjs && python3 -m http.server 8768 --bind 127.0.0.1 --directory dist",
     "test:cad": "python scripts/check-cad.py",
     "package:trim": "python scripts/package-trim.py",
     "test:renderer": "node scripts/check-renderer.mjs",
+    "test:amp": "node --test scripts/amp-audio.test.mjs scripts/amp-dynamics.test.mjs scripts/amp-presets.test.mjs scripts/amp-camera.test.mjs",
     "build:order": "node scripts/build-order.mjs",
     "test:orders": "node --test scripts/order.test.mjs",
     "checkout:verify": "node scripts/verify-checkout.mjs",
     "stripe:check": "node scripts/stripe-readiness.mjs"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.3",
     "@mujoco/mujoco": "3.6.0",
     "stripe": "23.2.0",
     "three": "0.178.0"
