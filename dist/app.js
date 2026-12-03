@@ -24,7 +24,7 @@ export async function boot(){
  mj.FS.mkdir('/robot');mj.FS.mkdir('/robot/meshes');$('load-detail').textContent='Assembling the little machine…';
  await Promise.all(files.map(async f=>mj.FS.writeFile('/robot/'+f,new Uint8Array(await get('./assets/'+f,'arrayBuffer')))));mj.FS.writeFile('/robot/robot.xml',xml);
  const model=mj.MjModel.from_xml_path('/robot/robot.xml');sim=new Simulation(mj,model,gaits);view=await createScene($('viewport'),model,sim.data);
- $('controls').disabled=false;$('loading').hidden=true;
+ $('controls').disabled=false;$('playback-controls').disabled=false;$('loading').hidden=true;
  for(const b of document.querySelectorAll('[data-palette]'))b.addEventListener('click',()=>{view.setPalette(b.dataset.palette);$('palette-label').textContent=palettes[b.dataset.palette].name;selectGroup('[data-palette]',b);saveDesign();});
  for(const b of document.querySelectorAll('[data-edition]'))b.addEventListener('click',()=>{view.setEdition(b.dataset.edition);$('model-name').textContent=b.dataset.edition==='radio'?'Radio / 01':'Duckbert / Original';selectGroup('[data-edition]',b);saveDesign();});
  for(const b of document.querySelectorAll('[data-mood]'))b.addEventListener('click',()=>{view.setMood(b.dataset.mood);selectGroup('[data-mood]',b);saveDesign();});

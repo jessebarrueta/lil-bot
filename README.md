@@ -19,6 +19,9 @@ The browser studio includes real MuJoCo walking physics, an orbitable 3D model,
 original/redesign comparison, four colorways, animated eye expressions, mechanism
 view, front/side cameras, grid, live measurements and downloadable trim prototypes.
 It also supports Canvas2D rendering when WebGL is disabled, using the same physics.
+On phones, the robot preview and driving controls stay visible while the Play,
+Design and Build settings scroll independently. Live measurements and model notes
+are available from **Play → Simulation details**.
 
 ```sh
 npm ci

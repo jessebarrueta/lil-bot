@@ -84,7 +84,7 @@ export async function createScene(container,model,data){
   camera.position.copy(at).add(offset.multiplyScalar(dist));controls.update();
  }
  const previous=new THREE.Vector3(data.qpos[0],data.qpos[1],0);
- const resize=()=>{const {width,height}=container.getBoundingClientRect();if(!width||!height)return;renderer.setSize(width,height);camera.aspect=width/height;camera.updateProjectionMatrix();};
+ const resize=()=>{const {width,height}=container.getBoundingClientRect();if(!width||!height)return;renderer.setSize(width,height);camera.aspect=width/height;camera.fov=parseFloat(getComputedStyle(container).getPropertyValue('--scene-fov'))||34;camera.updateProjectionMatrix();};
  new ResizeObserver(resize).observe(container);resize();setCamera();updateAppearance();
  controls.addEventListener('start',()=>document.querySelectorAll('[data-camera]').forEach(b=>{b.classList.remove('selected');b.setAttribute('aria-pressed','false');}));
  return {count:meshes.length,setPalette(p){if(!palettes[p])return;palette=p;updateAppearance();},setEdition(e){edition=e;updateAppearance();},setMechanism(v){mechanism=v;updateAppearance();},setGrid(v){grid.visible=v;},setMood(m){mood=m;lastFace=-1;},setCamera,draw(follow=true){

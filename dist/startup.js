@@ -36,6 +36,7 @@ async function start() {
 start().catch(error=>{
   $('loading').hidden=true;
   $('controls').disabled=true;
+  $('playback-controls').disabled=true;
   $('error').hidden=false;
   $('error').textContent='Simulation unavailable: '+error.message;
   $('state').textContent='Loading error';

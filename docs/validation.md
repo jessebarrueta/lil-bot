@@ -17,6 +17,30 @@ The interactive review covered loading, forward movement, pause, live measuremen
 
 The fallback renders the same model transforms and MuJoCo physics, using simplified lighting. It does not substitute a prerecorded animation.
 
+### Mobile studio follow-up (2026-12-02)
+
+- Reviewed the actual studio in responsive browser frames at 320 × 560, 390 × 700,
+  440 × 780, 568 × 320, 844 × 390 and 1280 × 820 CSS pixels. Portrait and landscape
+  keep all six driving controls visible with targets at least 44 px high.
+- Switched colorways and expressions while scrolling the Design panel. The scene
+  and driving dock retained their positions; the selected appearance was visible
+  immediately. Forward and Pause also worked with Design selected; Reset restored
+  the starting pose.
+- Checked the Simulation details dialog, including measurements, notes and close
+  behavior. The same controls and metric elements move between compact and desktop
+  positions; resizing back to desktop restores the original panel structure.
+- Verified that the separate order page still scrolls to its request information,
+  shipping FAQ and build-files link. Returning through `?panel=build` opens Build
+  while retaining the mobile driving dock. Studio viewport rules are scoped to
+  the studio page so they cannot lock the order page.
+- `npm test`, `npm run test:renderer`, JavaScript syntax checks and
+  `git diff --check` passed. Physics/model assets were not changed.
+
+These are responsive layout checks in the available browser using the Canvas2D
+fallback. Actual iPhone Safari, its moving browser bars and device safe areas were
+not available for direct testing; the layout uses dynamic viewport units and
+safe-area insets to account for them.
+
 ## Physical limitations
 
 The browser uses upstream v1.2 flat feet. The physical v1.3 files use R80 curved shoes. New trim meshes are visual attachments; their mass and collisions are not included in physics. The estimated 13.46 g net solid-PLA addition, screw lengths, mounting adhesion and fit all require physical checks. Start with the bezel before printing the full kit.

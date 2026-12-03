@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="studio-page">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="A little robot with the soul of a music machine. Explore, customize and drive a redesigned Duckbert in a real MuJoCo simulation.">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Lil Bot is a small walking robot. Customize and drive it here, build your own, or request a hand-built one.">
 <meta name="theme-color" content="#eceae3"><title>Lil Bot — Radio / 01</title>
 <link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
@@ -12,24 +12,30 @@
  <a class="brand" href="./" aria-label="Lil Bot home"><span class="brand-symbol" aria-hidden="true"><i></i><i></i></span><span>lil bot<span class="brand-sub">ROBOT STUDIO</span></span></a>
  <nav class="tabs" aria-label="Studio panels"><button class="tab active" data-tab="drive" aria-pressed="true">Play</button><button class="tab" data-tab="design" aria-pressed="false">Design</button><button class="tab" data-tab="build" aria-pressed="false">Build</button></nav>
  <a class="order-studio-link" href="./order/">Order a Lil Bot</a><a class="source-link" href="https://github.com/thinking0things/duckbert" target="_blank" rel="noreferrer">Original project <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19H5V5h14v4M14 13h6v7h-7v-6"/></svg></a>
+ <div id="mobile-intro-slot" class="mobile-slot"></div>
 </header>
 <main class="studio">
 <aside class="sidebar">
- <div class="intro"><span class="eyebrow">SIX SERVOS. A LITTLE SOUL.</span><h1>Small robot.<br>Big character<span>.</span></h1><p>A walking experiment, dressed like your favorite piece of music equipment.</p></div>
+ <div class="intro"><span class="eyebrow">SIX SERVOS. A LITTLE SOUL.</span><h1>Small robot.<br>Big character<span>.</span></h1><p>Lil Bot is a small walking robot. Build your own or request a hand-built one.</p></div>
+ <div id="mobile-tabs-slot" class="mobile-slot"></div>
+ <div class="sidebar-scroll">
  <section class="panel" id="panel-drive" aria-label="Play controls">
   <div class="section-label"><h2>Take it for a walk</h2><span class="mini-label">W A S D</span></div>
   <fieldset id="controls" disabled>
    <div class="direction-pad" aria-label="Robot direction">
-    <button type="button" id="forward" data-drive="1" data-turn="0"><kbd>W</kbd><span>Forward</span></button>
-    <button type="button" id="left" data-drive="0" data-turn="-1"><kbd>A</kbd><span>Turn left</span></button>
+    <button type="button" id="forward" data-drive="1" data-turn="0"><kbd>W</kbd><svg class="touch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12 6-6 6 6M12 6v13"/></svg><span>Forward</span></button>
+    <button type="button" id="left" aria-label="Turn left" data-drive="0" data-turn="-1"><kbd>A</kbd><svg class="touch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5-5 5 5 5M5 10h9a5 5 0 0 1 5 5v4"/></svg><span><span class="keyboard-hint">Turn </span><span class="direction-label">left</span></span></button>
     <button type="button" id="pause" aria-label="Pause simulation"><span class="pause-icon" aria-hidden="true"></span><span>Pause</span></button>
-    <button type="button" id="right" data-drive="0" data-turn="1"><kbd>D</kbd><span>Turn right</span></button>
-    <button type="button" id="backward" data-drive="-1" data-turn="0"><kbd>S</kbd><span>Backward</span></button>
+    <button type="button" id="right" aria-label="Turn right" data-drive="0" data-turn="1"><kbd>D</kbd><svg class="touch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5-5 5M19 10h-9a5 5 0 0 0-5 5v4"/></svg><span><span class="keyboard-hint">Turn </span><span class="direction-label">right</span></span></button>
+    <button type="button" id="backward" data-drive="-1" data-turn="0"><kbd>S</kbd><svg class="touch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 12 6 6 6-6M12 18V5"/></svg><span>Back<span class="keyboard-hint">ward</span></span></button>
+    <button id="reset" class="reset-button" type="button" aria-label="Reset position"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8a8 8 0 1 1-1 6M5 3v5h5"/></svg><span>Reset<span class="keyboard-hint"> position</span></span></button>
    </div>
-   <p class="hint">Tap a direction to keep walking.<br>Hold WASD or arrow keys. Space pauses.</p>
-   <div class="control-row"><span>Playback speed</span><div class="segmented compact" aria-label="Playback speed"><button data-speed="0.5" aria-pressed="false">½×</button><button data-speed="1" class="selected" aria-pressed="true">1×</button><button data-speed="1.5" aria-pressed="false">1½×</button></div></div>
-   <button id="reset" class="reset-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8a8 8 0 1 1-1 6M5 3v5h5"/></svg>Reset position</button>
+   <p class="hint">Tap to walk · Pause to stop.<span class="keyboard-hint"><br>Hold WASD or arrow keys. Space pauses.</span></p>
   </fieldset>
+  <fieldset id="playback-controls" disabled>
+   <div class="control-row"><span>Playback speed</span><div class="segmented compact" aria-label="Playback speed"><button data-speed="0.5" aria-pressed="false">½×</button><button data-speed="1" class="selected" aria-pressed="true">1×</button><button data-speed="1.5" aria-pressed="false">1½×</button></div></div>
+  </fieldset>
+  <div id="mobile-options-slot" class="mobile-slot"></div>
   <div class="attitude"><div><span>Body roll</span><strong id="roll">0.0°</strong><div class="meter"><i id="roll-meter"></i></div></div><div><span>Body pitch</span><strong id="pitch">0.0°</strong><div class="meter"><i id="pitch-meter"></i></div></div></div>
  </section>
  <section class="panel" id="panel-design" aria-label="Design controls" hidden>
@@ -56,6 +62,7 @@
  </section>
  <a class="order-invite" href="./order/"><strong>Want one on your desk?</strong><span>A small, hand-built, numbered edition.</span><b>Order a Lil Bot</b></a>
  <div class="sidebar-footer"><span class="engine-mark" aria-hidden="true">μ</span><p>Real gravity. Real contacts.<br><strong id="renderer-note">MuJoCo physics · Three.js rendering</strong></p></div>
+ </div>
 </aside>
 <section class="workspace" aria-label="Interactive robot simulator">
  <div class="view-heading"><div><span class="eyebrow">DESIGN STUDY</span><h2 id="model-name">Radio / 01</h2></div><span class="state-badge" id="state" role="status">Preparing…</span></div>
@@ -65,10 +72,11 @@
  <div class="view-tools" aria-label="View options"><div class="camera-views"><button data-camera="three" class="selected" aria-label="Three-quarter view" title="Three-quarter view" aria-pressed="true">3/4</button><button data-camera="front" aria-pressed="false">Front</button><button data-camera="side" aria-pressed="false">Side</button></div><button id="mechanism" aria-pressed="false">Mechanism</button><button id="grid" aria-pressed="false">Grid</button></div>
  <div class="view-caption"><span>DRAG TO ORBIT · SCROLL TO ZOOM</span><label class="toggle"><input id="follow" type="checkbox" checked><i></i>Follow robot</label></div>
  <div class="telemetry" aria-label="Live simulation measurements"><div><span>Elapsed</span><strong id="time">0.0 <small>s</small></strong></div><div><span>Displacement</span><strong id="distance">0.0 <small>cm</small></strong></div><div><span>Speed</span><strong id="velocity">0.0 <small>cm/s</small></strong></div><div class="contact-metric"><span>Foot contact</span><strong id="contact">—</strong><div class="foot-indicators"><i id="foot-left">L</i><i id="foot-right">R</i></div></div></div>
- <div class="model-note"><span>MODEL NOTE</span><p>New trim is visual only here. Physics uses the original v1.2 mass and flat feet; the physical v1.3 build uses curved shoes.</p><button id="about-model">Details</button></div>
+ <div class="model-note"><span>MODEL NOTE</span><p>New trim is visual only here. Physics uses the original v1.2 mass and flat feet; the physical v1.3 build uses curved shoes.</p><button id="about-model">Simulation details</button></div>
 </section>
+<div id="mobile-drive-slot" class="mobile-slot" aria-label="Robot driving controls"></div>
 </main>
 <footer><span>LIL BOT / JESSE’S WORKBENCH</span><span>Built on the work of <a href="https://github.com/thinking0things/duckbert" target="_blank" rel="noreferrer">thinking0things</a></span></footer>
-<dialog id="model-dialog"><form method="dialog"><button class="close-dialog" aria-label="Close details">×</button></form><span class="eyebrow">WHAT THE MODEL TELLS US</span><h2>A design study with real physics.</h2><p>The original MuJoCo simulation still drives all six joints, applies gravity and checks foot contact. The Radio trim follows the robot’s body, but its added weight and collisions have not been included.</p><p>The upstream simulator uses v1.2 flat soles. The physical v1.3 kit uses R80 curved shoes and a different firmware controller. Walking here does not validate the redesigned physical robot.</p><p>Next on the bench: print a fit coupon, verify joint and cable clearance, weigh the new pieces, then test the gait with the real trim fitted.</p><a href="./downloads/radio-design-notes.md" download>Download the design notes</a></dialog>
+<dialog id="model-dialog" aria-labelledby="model-dialog-title"><form method="dialog"><button class="close-dialog" aria-label="Close details">×</button></form><span class="eyebrow">WHAT THE MODEL TELLS US</span><h2 id="model-dialog-title">A design study with real physics.</h2><div id="mobile-metrics-slot" class="mobile-slot"></div><p>The original MuJoCo simulation still drives all six joints, applies gravity and checks foot contact. The Radio trim follows the robot’s body, but its added weight and collisions have not been included.</p><p>The upstream simulator uses v1.2 flat soles. The physical v1.3 kit uses R80 curved shoes and a different firmware controller. Walking here does not validate the redesigned physical robot.</p><p>Next on the bench: print a fit coupon, verify joint and cable clearance, weigh the new pieces, then test the gait with the real trim fitted.</p><a href="./downloads/radio-design-notes.md" download>Download the design notes</a></dialog>
 <script type="module" src="./ui.js"></script><script type="module" src="./startup.js"></script>
 </body></html>
