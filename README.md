@@ -48,8 +48,10 @@ COOP/COEP headers and reloads once where the host does not supply them.
 **[Play QUAD](https://enormousbrain.com/lil-bot/amps/playground/)** · [Meet the amp collection](https://enormousbrain.com/lil-bot/amps/)
 
 QUAD brings the same tactile design to a browser instrument: an interactive 3D amp,
-two selectable effect chains, an A/B morph slider, clean comparison, and tone cues
-on the next bar when tempo is known. The featured riff is Jesse’s original guitar
+two selectable effect chains, an A/B morph slider, clean comparison, and instant
+preset changes. “On the next bar” is an optional switch in Tone and Camera; it
+starts off each visit and syncs changes to beat one when playback has a known BPM.
+The featured riff is Jesse’s original guitar
 stem from “Weird & Pretty,” with a direct link to the full song on Spotify.
 The synthesized demo and local audio imports remain available.
 Save tones in a browser-local library and assign any five to the performance bank.

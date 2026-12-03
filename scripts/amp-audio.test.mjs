@@ -63,6 +63,7 @@ test('synthesized demo is finite, musical-length stereo with bounded peaks and a
 
 test('unknown-tempo and paused requests apply immediately without starting an audio context', () => {
   const amp = new AmpAudio();
+  amp.setQuantize(true);
   amp.setTempo(null);
   assert.equal(amp.queueMorph(1), null);
   assert.equal(amp.getState().morph, 1);
@@ -181,6 +182,7 @@ test('queued changes are scheduled ahead, replaceable, and canceled by pause', a
   globalThis.AudioContext = AudioContextFixture;
   const amp = new AmpAudio();
   try {
+    amp.setQuantize(true);
     const playing = amp.play(); amp.context.finishResume(); await playing;
     amp.context.currentTime = 0.3;
     const first = amp.queueMorph(1);
@@ -227,6 +229,7 @@ test('a late file decode cannot replace a newly selected demo or revive a dispos
 
 test('full tones apply while stopped without creating audio, with validated five-slot metadata', () => {
   const amp = new AmpAudio();
+  amp.setQuantize(true);
   const tone = { id: 'room-fuzz', name: 'Room fuzz', slot: 5, presetA: 'warm', presetB: 'fuzz', morph: 0.7 };
   amp.setBypass(true);
   assert.equal(amp.queueTone(tone), null);
@@ -248,6 +251,7 @@ test('a full-tone cue schedules both effect chains and bypass exit before any UI
   globalThis.AudioContext = AudioContextFixture;
   const amp = new AmpAudio();
   try {
+    amp.setQuantize(true);
     amp.setBypass(true);
     const playing = amp.play(); amp.context.finishResume(); await playing;
     amp.context.currentTime = 0.4;
@@ -278,6 +282,7 @@ test('replacing a tone then making a fist cancels every future change and cannot
   globalThis.AudioContext = AudioContextFixture;
   const amp = new AmpAudio();
   try {
+    amp.setQuantize(true);
     const playing = amp.play(); amp.context.finishResume(); await playing;
     amp.context.currentTime = 0.3;
     const first = amp.queueTone({ id: 'fuzz', name: 'Fuzz', slot: 2, presetA: 'fuzz', presetB: 'space', morph: 0.9 });
@@ -326,6 +331,7 @@ test('tone cues automate compressor and gate settings, and a fist cancels their 
   globalThis.AudioContext = AudioContextFixture;
   const amp = new AmpAudio();
   try {
+    amp.setQuantize(true);
     const playing = amp.play(); amp.context.finishResume(); await playing;
     amp.context.currentTime = 0.3;
     const dynamics = normalizeDynamics({ compressor: { threshold: -40, ratio: 12, makeup: 6 }, gate: { threshold: -25, hold: 0.25 } });
@@ -572,6 +578,7 @@ test('the first recorded note is on 3&, and queued tone activation matches beat 
   globalThis.AudioContext = AudioContextFixture; globalThis.fetch = async () => audioResponse();
   const amp = new AmpAudio();
   try {
+    amp.setQuantize(true);
     amp.useRecording(PICKUP);
     const playing = amp.play(); amp.context.finishResume(); await turn();
     amp.context.finishDecode(amp.context.createBuffer(2, 160000, 8000)); await playing;
@@ -602,6 +609,7 @@ test('a very short anchored loop with no downbeat applies tones immediately inst
   globalThis.AudioContext = AudioContextFixture; globalThis.fetch = async () => audioResponse();
   const amp = new AmpAudio();
   try {
+    amp.setQuantize(true);
     amp.useRecording({ ...PICKUP, duration: 1 });
     const playing = amp.play(); amp.context.finishResume(); await turn();
     amp.context.finishDecode(amp.context.createBuffer(2, 8000, 8000)); await playing;
@@ -612,4 +620,132 @@ test('a very short anchored loop with no downbeat applies tones immediately inst
     assert.equal(amp.getState().tone.id, 'short');
     assert.equal(amp.getState().queued, null);
   } finally { amp.dispose(); globalThis.AudioContext = originalContext; globalThis.fetch = originalFetch; }
+});
+
+test('bar sync defaults off and full tone changes apply immediately during playback', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    assert.equal(amp.getState().quantize, false);
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp.context.currentTime = 0.3;
+    amp.setBypass(true);
+    const dynamics = normalizeDynamics({ compressor: { threshold: -38, ratio: 5 }, gate: { threshold: -45 } });
+    const tone = { id: 'instant-tone', name: 'Instant tone', slot: 4, presetA: 'fuzz', presetB: 'clean', morph: 0.73, dynamics };
+    assert.equal(amp.queueTone(tone), null);
+    let state = amp.getState();
+    assert.equal(state.queued, null);
+    assert.equal(state.presetA, 'fuzz');
+    assert.equal(state.presetB, 'clean');
+    assert.equal(state.morph, 0.73);
+    assert.deepEqual(state.dynamics, dynamics);
+    assert.deepEqual(state.tone, tone);
+    assert.equal(state.bypass, false);
+    assert.equal(state.playing, true);
+    assert.ok(Math.abs(state.currentTime - 0.3) < 1e-9);
+    const future = amp.context.parameters.flatMap(parameter => parameter.events).filter(event => event.time > amp.context.currentTime + 0.02);
+    assert.equal(future.length, 0, 'instant selection must schedule no delayed bar change');
+    assert.equal(amp.queueMorph(0.1), null);
+    assert.equal(amp.getState().morph, 0.1);
+    assert.equal(amp.getState().queued, null);
+    amp.setQuantize(true);
+    state = amp.getState();
+    assert.equal(state.quantize, true);
+    assert.equal(state.morph, 0.1, 'opting in alone must not change the sound');
+    assert.equal(state.queued, null);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('turning bar sync off applies the complete pending tone now and cancels every stale event', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.setQuantize(true); amp.setBypass(true);
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp.context.currentTime = 0.3;
+    const dynamics = normalizeDynamics({ compressor: { threshold: -40, makeup: 3 }, gate: { enabled: false, hold: 0.2 } });
+    const tone = { id: 'pending-tone', name: 'Pending tone', slot: 5, presetA: 'fuzz', presetB: 'warm', morph: 0.84, dynamics };
+    const pending = amp.queueTone(tone);
+    assert.ok(pending.at > amp.context.currentTime);
+    assert.equal(amp.getState().bypass, true);
+    amp.context.currentTime = 0.6;
+    const position = amp.getState().currentTime;
+    amp.setQuantize(false);
+    const state = amp.getState();
+    assert.equal(state.quantize, false);
+    assert.equal(state.queued, null);
+    assert.equal(state.presetA, tone.presetA);
+    assert.equal(state.presetB, tone.presetB);
+    assert.equal(state.morph, tone.morph);
+    assert.deepEqual(state.dynamics, dynamics);
+    assert.deepEqual(state.tone, tone);
+    assert.equal(state.bypass, false);
+    assert.equal(state.playing, true);
+    assert.equal(state.currentTime, position);
+    assert.equal(amp.context.parameters.flatMap(parameter => parameter.events).filter(event => event.time > amp.context.currentTime + 0.02).length, 0);
+    amp.context.currentTime = pending.at + 0.2;
+    assert.deepEqual(amp.getState().tone, tone);
+    assert.equal(amp.getState().queued, null);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('turning bar sync off applies a pending morph immediately', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.setQuantize(true);
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp.context.currentTime = 0.4;
+    const pending = amp.queueMorph(1);
+    assert.ok(pending.at > amp.context.currentTime);
+    amp.context.currentTime = 0.7;
+    amp.setQuantize(false);
+    assert.equal(amp.getState().morph, 1);
+    assert.equal(amp.getState().queued, null);
+    assert.equal(amp.context.parameters.flatMap(parameter => parameter.events).filter(event => event.time > amp.context.currentTime + 0.02).length, 0);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('fist cancellation stays dry when bar sync is subsequently switched off', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.setQuantize(true);
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp.context.currentTime = 0.3;
+    const pending = amp.queueTone({ id: 'canceled', name: 'Canceled tone', slot: 2, presetA: 'fuzz', presetB: 'space', morph: 0.9 });
+    amp.context.currentTime = 0.5;
+    amp.setBypass(true);
+    assert.equal(amp.getState().quantize, true, 'fist does not change the timing preference');
+    assert.equal(amp.getState().queued, null);
+    amp.setQuantize(false);
+    assert.equal(amp.getState().bypass, true);
+    assert.equal(amp.getState().presetA, 'warm', 'the canceled tone must not be flushed afterward');
+    amp.context.currentTime = pending.at + 1;
+    assert.equal(amp.getState().bypass, true);
+    assert.equal(amp.getState().queued, null);
+    assert.equal(amp._wetGain.gain.events.at(-1).value, 0);
+    assert.equal(amp._dryGain.gain.events.at(-1).value, 1);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('unknown tempo still applies tones immediately while bar sync is opted in', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.setQuantize(true); amp.setTempo(null);
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp.context.currentTime = 0.3;
+    assert.equal(amp.queueTone({ id: 'untimed', name: 'Untimed tone', slot: 1, presetA: 'clean', presetB: 'fuzz', morph: 0.2 }), null);
+    assert.equal(amp.getState().tone.id, 'untimed');
+    assert.equal(amp.queueMorph(0.8), null);
+    assert.equal(amp.getState().morph, 0.8);
+    assert.equal(amp.getState().queued, null);
+    assert.equal(amp.getState().quantize, true);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
 });

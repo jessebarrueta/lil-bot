@@ -29,6 +29,7 @@ async function boot() {
   let lastProgress = -1;
   let lastSource = '';
   let lastToneSignature = '';
+  let lastTimingSignature = '';
   let lastDynamicsError = null;
   let pendingCueNotice = null;
   let library = restoreLibrary(null);
@@ -36,6 +37,7 @@ async function boot() {
   const waveContext = waveform.getContext('2d');
   const status = $('app-status');
   const cueButtons = [...document.querySelectorAll('[data-slot]')];
+  const timingButtons = [...document.querySelectorAll('[data-bar-sync]')];
   const beatLights = [...document.querySelectorAll('.beat-lights i')];
   const presets = new Map(PRESETS.map(p => [p.id, p]));
   const setStatus = text => setText(status, text);
@@ -61,6 +63,7 @@ async function boot() {
   function saveSettings() {
     const state = engine.getState();
     try {
+      // Bar sync is an explicit choice for this visit, not a saved tone setting.
       localStorage.setItem(storageKey, JSON.stringify({ a: state.presetA, b: state.presetB, morph: state.morph, dynamics: state.dynamics, volume: state.volume, finish, grid, activeTone: state.tone ? { id: state.tone.id, slot: state.tone.slot } : null, library: serializeLibrary(library) }));
       return true;
     } catch { return false; }
@@ -145,6 +148,23 @@ async function boot() {
     setText($('dynamics-note'), state.bypass ? 'Clean comparison is on. The gate, compressor, and tone effects are bypassed.' : 'Both travel with every saved preset. Clean comparison and a closed fist bypass the whole chain.');
   }
 
+  function syncTiming(state) {
+    const signature = `${state.quantize}|${state.playing}|${state.bpm}|${state.source.tempoApproximate}`;
+    if (signature === lastTimingSignature) return;
+    lastTimingSignature = signature;
+    for (const button of timingButtons) {
+      button.setAttribute('aria-checked', String(state.quantize));
+      setText(button.querySelector('span'), state.quantize ? 'On' : 'Off');
+    }
+    const tempo = `${state.source.tempoApproximate ? '≈' : ''}${state.bpm} BPM`;
+    const help = !state.quantize ? 'Presets change immediately. Enable to wait for beat 1.'
+      : !state.bpm ? 'Set a BPM in Loop to sync. Until then, presets change immediately.'
+      : state.playing ? `Changes wait for beat 1 · ${tempo}.`
+      : `Syncs to beat 1 while playing · ${tempo}. Changes are immediate while paused.`;
+    setText($('cue-mode'), help);
+    setText($('camera-timing-help'), help);
+  }
+
   function syncControls(state = engine.getState()) {
     $('preset-a').value = state.presetA;
     $('preset-b').value = state.presetB;
@@ -161,7 +181,7 @@ async function boot() {
     setText($('volume-value'), `${Math.round(state.volume * 100)}%`);
     $('bypass').setAttribute('aria-pressed', String(state.bypass));
     setText($('bypass-label'), state.bypass ? 'Effects off · dry signal' : 'Compare clean');
-    setText($('cue-mode'), state.bpm ? `Playing: next bar · ${state.source.tempoApproximate ? '≈' : ''}${state.bpm} BPM` : 'Unknown tempo · changes apply immediately');
+    syncTiming(state);
     for (const button of document.querySelectorAll('[data-finish]')) {
       const selected = button.dataset.finish === finish;
       button.classList.toggle('selected', selected);
@@ -182,7 +202,7 @@ async function boot() {
   function cueTone(preset, slot = null) {
     if (!preset) return;
     const pending = engine.queueTone({ ...preset, slot });
-    pendingCueNotice = pending ? `${preset.name} is cued for the next bar.` : null;
+    pendingCueNotice = pending ? `${preset.name} is waiting for beat 1.` : null;
     setStatus(pendingCueNotice || `${preset.name} selected.`);
     syncControls();
     saveSettings();
@@ -226,7 +246,7 @@ async function boot() {
   });
 
   function syncTrack(state) {
-    const signature = `${state.source.kind}|${state.source.id}|${state.source.title}|${state.bpm}|${state.source.tempoApproximate}|${state.duration}`;
+    const signature = `${state.source.kind}|${state.source.id}|${state.source.title}|${state.bpm}|${state.source.tempoApproximate}|${state.duration}|${state.quantize}`;
     if (signature === lastSource) return;
     lastSource = signature;
     const isDemo = state.source.kind === 'demo';
@@ -241,10 +261,10 @@ async function boot() {
     $('recorded-loop').setAttribute('aria-pressed', String(isFeatured));
     setText($('recorded-loop-credit'), `${FEATURED_RECORDING.artist} · ${FEATURED_RECORDING.duration} sec guitar stem`);
     $('recorded-timing').hidden = !isFeatured;
-    setText($('recorded-timing'), `Pickup on 3 &${tempoText ? ` · ${tempoText}` : ''}. ${state.bpm ? 'Preset changes land on the next 1.' : 'Set a tempo for changes on the next 1.'}`);
+    setText($('recorded-timing'), `Pickup on 3 &${tempoText ? ` · ${tempoText}` : ''}. ${state.quantize && state.bpm ? 'Bar sync is on: presets wait for beat 1 while playing.' : 'Presets change immediately.'}`);
     $('local-tempo').hidden = isDemo;
     $('tempo').value = state.bpm || '';
-    setText($('tempo-help'), isFeatured ? 'The first played note anchors the count at 3 &. Adjust BPM to fine-tune preset and echo timing. Playback speed stays the same; blank means preset changes apply immediately.' : 'Set the BPM for bar-synced changes. Use a seamless 4/4 loop that begins on beat one. This sets sync, not playback speed. Blank means changes happen immediately.');
+    setText($('tempo-help'), isFeatured ? 'The first played note anchors the count at 3 &. BPM sets echo timing and optional bar sync, without changing playback speed. Enable “On the next bar” in Tone or Camera to sync presets.' : 'BPM sets echo timing and optional bar sync, without changing playback speed. Enable “On the next bar” in Tone or Camera to sync presets. Use a seamless 4/4 loop that begins on beat one.');
     $('waveform').setAttribute('aria-label', `${state.source.title}, ${durationLabel(state.duration)} loop. Orange marks playback progress.`);
     // Only verified, explicitly supplied track URLs become outbound song links.
     let songUrl = null;
@@ -302,6 +322,7 @@ async function boot() {
       pendingCueNotice = null;
     }
     syncTrack(state);
+    syncTiming(state);
     const slot = currentSlot(state);
     scene?.update({ ...state, presetSlot: slot, queuedPresetSlot: state.queued?.tone?.slot ?? null, queuedMorph: state.queued?.morph ?? null });
     const isPlaying = state.playing;
@@ -316,6 +337,8 @@ async function boot() {
     setText($('position'), `${timeLabel(state.currentTime)} / ${durationLabel(state.duration)}`);
     setText($('now-tone'), state.bypass ? 'DRY' : currentPreset(state)?.name || describeMorph(state.morph));
     setText($('next-tone'), state.queued ? `${state.queued.tone?.name || describeMorph(state.queued.morph)} · ${state.queued.countdown.toFixed(1)}s` : '—');
+    $('camera-cue').hidden = !state.queued;
+    if (state.queued) setText($('camera-cue'), `Next: ${state.queued.tone?.name || describeMorph(state.queued.morph)} · in ${state.queued.countdown.toFixed(1)}s`);
     $('cancel-cue').hidden = !state.queued;
     for (const button of cueButtons) {
       const value = Number(button.dataset.slot);
@@ -366,6 +389,16 @@ async function boot() {
   }));
   $('reset-dynamics').addEventListener('click', () => { changeDynamics(DEFAULT_DYNAMICS); setStatus('Compressor and noise gate reset.'); });
   cueButtons.forEach(button => button.addEventListener('click', () => cueSlot(Number(button.dataset.slot))));
+  timingButtons.forEach(button => button.addEventListener('click', () => {
+    const previous = engine.getState();
+    engine.setQuantize(!previous.quantize);
+    pendingCueNotice = null;
+    const state = engine.getState();
+    syncControls(state); syncTrack(state); saveSettings();
+    setStatus(state.quantize
+      ? state.bpm ? 'On the next bar is on. Presets will wait for beat 1 while playing.' : 'On the next bar is on. Set a BPM in Loop to start syncing presets.'
+      : previous.queued ? 'Waiting sound applied. Presets now change immediately.' : 'Presets now change immediately.');
+  }));
   $('library-preset').addEventListener('change', libraryDescription);
   $('load-preset').addEventListener('click', () => cueTone(findPreset($('library-preset').value)));
   $('save-preset').addEventListener('click', () => {
@@ -410,7 +443,7 @@ async function boot() {
     setStatus(`Opening ${file.name} on your device…`);
     try {
       const loaded = await engine.loadFile(file);
-      if (loaded) { syncTrack(engine.getState()); syncControls(); setStatus('Your loop is ready. Set its BPM for bar sync, then press Play.'); }
+      if (loaded) { syncTrack(engine.getState()); syncControls(); setStatus('Your loop is ready. Press Play. Set BPM and enable “On the next bar” if you want synced preset changes.'); }
     } catch (error) { setStatus(error.message || 'That audio could not be opened. Try a short WAV or MP3 loop.'); }
     finally {
       loadingAudio = false;
@@ -426,7 +459,7 @@ async function boot() {
       engine.setTempo(event.target.value === '' ? null : Number(event.target.value));
       event.target.setCustomValidity('');
       syncControls();
-      setStatus(event.target.value ? 'Tempo set for 4/4 bar sync and echo. Playback speed stays the same.' : 'Bar sync is off. Tone changes apply immediately.');
+      setStatus(event.target.value ? engine.getState().quantize ? 'Tempo set. Presets sync to beat 1 while playing. Playback speed stays the same.' : 'Tempo set for echo timing. Presets still change immediately; enable “On the next bar” to sync them.' : 'Tempo cleared. Presets change immediately.');
     } catch (error) { event.target.setCustomValidity(error.message); event.target.reportValidity(); setStatus(error.message); }
   });
   $('camera-toggle').addEventListener('click', async () => {
@@ -486,7 +519,13 @@ async function boot() {
     if (!event.persisted) { disposed = true; cancelAnimationFrame(frameId); waveObserver.disconnect(); camera.dispose(); scene?.dispose(); engine.dispose(); }
   });
   window.addEventListener('pageshow', event => {
-    if (event.persisted && !disposed) { cancelAnimationFrame(frameId); lastFrame = 0; frameId = requestAnimationFrame(render); }
+    if (event.persisted && !disposed) {
+      engine.cancelQueued();
+      engine.setQuantize(false);
+      pendingCueNotice = null;
+      syncControls(); syncTrack(engine.getState()); setStatus('');
+      cancelAnimationFrame(frameId); lastFrame = 0; frameId = requestAnimationFrame(render);
+    }
   });
 
   syncLibrary(); syncControls(); syncTrack(engine.getState());

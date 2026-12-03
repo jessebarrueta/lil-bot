@@ -49,7 +49,10 @@
             <button data-slot="4"><kbd>4</kbd><span>Fuzz in space</span></button>
             <button data-slot="5"><kbd>5</kbd><span>Glass house</span></button>
           </div>
-          <p class="cue-mode" id="cue-mode">On the next bar</p>
+          <div class="preset-timing">
+            <div class="preset-timing-heading"><span>On the next bar</span><button id="bar-sync-tone" class="effect-switch" data-bar-sync role="switch" aria-checked="false" aria-label="Change presets on the next bar" aria-describedby="cue-mode"><span>Off</span><i aria-hidden="true"></i></button></div>
+            <p class="cue-mode" id="cue-mode">Presets change immediately. Enable to wait for beat 1.</p>
+          </div>
           <div class="cue-readout"><div><span>NOW</span><strong id="now-tone">A + B</strong></div><div><span>NEXT</span><strong id="next-tone">—</strong></div><button id="cancel-cue" class="text-button" hidden>Cancel</button></div>
           <p class="panel-hint">Keys or fingers 1–5 recall your assigned sounds. Closed fist turns all effects off. Fill the five slots from your preset library.</p>
         </section>
@@ -109,17 +112,22 @@
           <p class="eyebrow featured-label">FROM JESSE’S SONGBOOK</p>
           <button class="loop-choice selected featured-loop" id="recorded-loop" aria-pressed="true"><span class="record-icon" aria-hidden="true"><i></i></span><span><strong>Weird &amp; Pretty</strong><small id="recorded-loop-credit">Jesse from the Future · 20 sec guitar stem</small></span><span class="choice-check" aria-hidden="true">✓</span></button>
           <a id="spotify-link" class="full-song" href="https://open.spotify.com/track/66VwW48NhOrtKDOPIcr5PQ" target="_blank" rel="noopener noreferrer">Listen to the full song on Spotify</a>
-          <p class="panel-hint" id="recorded-timing">Pickup on 3 &amp; · ≈107 BPM. Preset changes land on the next 1.</p>
+          <p class="panel-hint" id="recorded-timing">Pickup on 3 &amp; · ≈107 BPM. Presets change immediately.</p>
           <p class="body-copy">A piece of the original guitar recording, straight from Jesse’s session. Keep it playing while you find your sound, then follow the riff back to the full song.</p>
           <button class="loop-choice" id="demo-loop" aria-pressed="false"><span class="record-icon" aria-hidden="true"><i></i></span><span><strong>Workshop riff</strong><small>Synthesized demo · 92 BPM · 4 bars</small></span><span class="choice-check" aria-hidden="true">✓</span></button>
           <div class="import-card"><h3>Bring your own riff</h3><p>Open a dry guitar loop and give it a new personality. Audio stays on your device.</p><label class="file-button" for="audio-file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 15v5h14v-5"/></svg>Choose an audio file</label><input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" class="visually-hidden"><small>WAV, MP3, or another supported audio file.<br>Up to 30 MB / 2 minutes.</small></div>
-          <div class="local-tempo" id="local-tempo" hidden><label for="tempo">Loop tempo <span>BPM</span></label><input id="tempo" type="number" min="40" max="240" step="1" inputmode="numeric" placeholder="e.g. 92" aria-describedby="tempo-help"><p id="tempo-help">Set the BPM for bar-synced changes. Use a seamless 4/4 loop that begins on beat one. This sets sync, not playback speed. Blank means changes happen immediately.</p></div>
+          <div class="local-tempo" id="local-tempo" hidden><label for="tempo">Loop tempo <span>BPM</span></label><input id="tempo" type="number" min="40" max="240" step="1" inputmode="numeric" placeholder="e.g. 92" aria-describedby="tempo-help"><p id="tempo-help">BPM sets echo timing and optional bar sync, without changing playback speed. Enable “On the next bar” in Tone or Camera to sync presets. Use a seamless 4/4 loop that begins on beat one.</p></div>
           <details class="about"><summary>About the experiment</summary><p>QUAD is an amp concept from Jesse’s workbench. This playground uses browser effects to explore its controls; the physical amp is still in development.</p><p>The orange slider blends two independent effect chains. Clean comparison keeps the loop in the same place. The big knob controls the volume.</p><a href="../">Meet QUAD, DUO, and SUB</a></details>
         </section>
 
         <section id="panel-camera" role="tabpanel" aria-labelledby="tab-camera" hidden>
           <div class="section-heading"><h2>Your hands. Your next sound.</h2></div>
-          <p class="body-copy">Hold up one to five fingers to cue the sound in that slot. Close your fist to turn all effects off. Hold each gesture steady for a moment.</p>
+          <p class="body-copy">Hold up one to five fingers to select that slot. Hold steady until recognized. Choose immediate changes or bar timing below. A closed fist always turns effects off immediately.</p>
+          <div class="preset-timing">
+            <div class="preset-timing-heading"><span>On the next bar</span><button id="bar-sync-camera" class="effect-switch" data-bar-sync role="switch" aria-checked="false" aria-label="Change presets on the next bar" aria-describedby="camera-timing-help"><span>Off</span><i aria-hidden="true"></i></button></div>
+            <p class="cue-mode" id="camera-timing-help">Presets change immediately. Enable to wait for beat 1.</p>
+            <p class="camera-cue" id="camera-cue" hidden></p>
+          </div>
           <div class="camera-preview" id="camera-preview"><video id="camera-video" autoplay playsinline muted aria-label="Your camera preview"></video><canvas id="camera-overlay" aria-hidden="true"></canvas><div class="camera-placeholder" id="camera-placeholder"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="14" width="34" height="25" rx="6"/><path d="m17 14 3-5h8l3 5"/><circle cx="24" cy="26" r="7"/></svg><span>Camera is off</span></div><span class="gesture-badge" id="gesture-badge" hidden></span><div class="gesture-progress" aria-hidden="true"><i id="gesture-progress"></i></div></div>
           <button id="camera-toggle" class="primary-button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="3"/><path d="m15 10 6-3v10l-6-3"/></svg><span>Enable camera</span></button>
           <p id="camera-status" class="camera-status" role="status">Optional. Frames are processed on your device. No recording or uploads.</p>

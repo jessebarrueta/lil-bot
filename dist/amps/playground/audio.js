@@ -173,6 +173,7 @@ export class AmpAudio {
     this.tone = null;
     this.dynamics = normalizeDynamics();
     this.bypass = false;
+    this.quantize = false;
     this.volume = 0.6;
     this.bpm = DEMO_BPM;
     this.beatsPerBar = 4;
@@ -665,6 +666,18 @@ export class AmpAudio {
     }
   }
 
+  setQuantize(enabled) {
+    this._settleQueue();
+    this.quantize = enabled === true;
+    if (this.quantize || !this._queued) return;
+    // Turning bar sync off honors the user's pending selection now, rather than
+    // dropping it or leaving scheduled automation that could fire afterward.
+    const pending = this._queued;
+    this.cancelQueued();
+    if (pending.kind === 'tone') this.queueTone(pending.tone);
+    else this.setMorph(pending.morph);
+  }
+
   setMorph(value) {
     this.cancelQueued();
     this.morph = clamp(value);
@@ -680,7 +693,7 @@ export class AmpAudio {
   queueMorph(value) {
     const morph = clamp(value);
     this.cancelQueued();
-    if (!this.context || !this.playing || !this.bpm) {
+    if (!this.quantize || !this.context || !this.playing || !this.bpm) {
       this.setMorph(morph);
       return null;
     }
@@ -716,7 +729,7 @@ export class AmpAudio {
       this.tone = tone;
       return null;
     };
-    if (!this.context || !this.playing || !this.bpm) return applyImmediately();
+    if (!this.quantize || !this.context || !this.playing || !this.bpm) return applyImmediately();
     const now = this.context.currentTime;
     const at = nextLoopBarTime(now, this._origin, this.bpm, this._duration, this.beatsPerBar, 0.065, this._downbeatOffset());
     if (at <= now) return applyImmediately();
@@ -784,7 +797,7 @@ export class AmpAudio {
     const wholeBeat = Math.floor(beatPosition + 1e-9);
     return {
       playing: Boolean(running), morph: this.morph, presetA: this.presetA, presetB: this.presetB,
-      bypass: this.bypass, volume: this.volume, bpm: this.bpm, beatsPerBar: this.beatsPerBar,
+      bypass: this.bypass, quantize: this.quantize, volume: this.volume, bpm: this.bpm, beatsPerBar: this.beatsPerBar,
       beat: this.bpm ? ((wholeBeat % this.beatsPerBar) + this.beatsPerBar) % this.beatsPerBar + 1 : 0,
       bar: this.bpm ? Math.floor((beatPosition + 1e-9) / this.beatsPerBar) + 1 : 0,
       beatPosition,
