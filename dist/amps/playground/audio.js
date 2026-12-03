@@ -1,20 +1,18 @@
 // Browser-local sound engine. No audio, camera frames, or imported files are uploaded.
-// The included riff is synthesized for this demo; it is not a Jesse recording.
+// The workshop riff is synthesized; approved recordings carry their own metadata.
 import { normalizeDynamics } from './dynamics.js';
-
-export const PRESETS = Object.freeze([
-  { id: 'clean', name: 'Glass', description: 'Clear, bright, and close.', drive: 0, tone: 8800, delay: 0, feedback: 0, reverb: 0.06 },
-  { id: 'warm', name: 'Warm room', description: 'Soft overdrive and a little room.', drive: 0.24, tone: 3900, delay: 0.08, feedback: 0.19, reverb: 0.15 },
-  { id: 'fuzz', name: 'Velvet fuzz', description: 'Thick fuzz with a rounded edge.', drive: 0.86, tone: 2700, delay: 0.07, feedback: 0.16, reverb: 0.10 },
-  { id: 'space', name: 'Orbit', description: 'Dotted-eighth echoes and a wide tail.', drive: 0.08, tone: 6700, delay: 0.39, feedback: 0.47, reverb: 0.40 },
-]);
+import { PRESETS, effectDefaults, normalizeEffects, normalizeOrder } from './effects.js';
+export { PRESETS } from './effects.js';
 
 const DEMO_BPM = 92;
 const DEMO_RATE = 44100;
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_FILE_SECONDS = 120;
+const BANK_FADE = 0.012;
 const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, Number.isFinite(Number(value)) ? Number(value) : min));
 const presetById = id => PRESETS.find(preset => preset.id === id);
+const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+const cloneTone = tone => ({ ...tone, dynamics: normalizeDynamics(tone.dynamics), effects: normalizeEffects(tone.effects, tone.presetA, tone.presetB), order: normalizeOrder(tone.order) });
 const demoMetadata = () => ({ id: 'workshop-riff', title: 'Workshop riff', artist: 'Synthesized demo · not a recorded song', kind: 'demo', bpm: DEMO_BPM, bars: 4, beatAnchor: { time: 0, beat: 0 }, tempoApproximate: false, spotifyUrl: null });
 
 // Convex gain weights keep correlated A/B paths from becoming louder at the center.
@@ -172,6 +170,8 @@ export class AmpAudio {
     this.presetB = 'space';
     this.tone = null;
     this.dynamics = normalizeDynamics();
+    this.effects = normalizeEffects();
+    this.order = normalizeOrder();
     this.bypass = false;
     this.quantize = false;
     this.volume = 0.6;
@@ -191,6 +191,10 @@ export class AmpAudio {
     this._loadGeneration = 0;
     this._level = 0;
     this._nodes = [];
+    this._banks = new Set();
+    this._bank = null;
+    this._queuedBank = null;
+    this._workletReady = false;
     this._gate = null;
     this._dynamicsPromise = null;
     this._dynamicsError = null;
@@ -217,13 +221,6 @@ export class AmpAudio {
     this._dryGain = node(context.createGain());
     this._transport = node(context.createGain());
     this._transport.gain.value = 0;
-    this._postGate = node(context.createGain());
-    this._effectsInput = node(context.createGain());
-    this._compressor = node(context.createDynamicsCompressor());
-    this._compressor.knee.value = 6;
-    this._compressorMakeup = node(context.createGain());
-    this._compressorWet = node(context.createGain());
-    this._compressorDry = node(context.createGain());
     this._limiter = node(context.createWaveShaper());
     this._limiter.curve = safetyCurve();
     this._limiter.oversample = '2x';
@@ -239,28 +236,17 @@ export class AmpAudio {
     this._dryGain.connect(this._limiter);
     this._wetGain.connect(this._sum);
     this._sum.connect(this._limiter);
-    // The worklet connects input → postGate only after its module has loaded.
-    this._postGate.connect(this._compressor);
-    this._compressor.connect(this._compressorMakeup);
-    this._compressorMakeup.connect(this._compressorWet);
-    this._compressorWet.connect(this._effectsInput);
-    this._postGate.connect(this._compressorDry);
-    this._compressorDry.connect(this._effectsInput);
     this._limiter.connect(this._master);
     this._master.connect(this._transport);
     this._transport.connect(this._analyser);
     this._analyser.connect(context.destination);
     this._impulse = this._makeImpulse(context);
-    this._chainA = this._makeChain(context, node);
-    this._chainB = this._makeChain(context, node);
-    this._applyPreset(this._chainA, this.presetA);
-    this._applyPreset(this._chainB, this.presetB);
-    const [a, b] = mixGains(this.morph);
-    this._chainA.blend.gain.value = a;
-    this._chainB.blend.gain.value = b;
+    this._bank = this._makeBank(this._soundSnapshot());
+    this._bank.input.gain.value = 1;
+    this._bank.output.gain.value = 1;
+    this._syncBankAliases();
     this._wetGain.gain.value = this.bypass ? 0 : 1;
     this._dryGain.gain.value = this.bypass ? 1 : 0;
-    this._applyDynamics(this.dynamics);
     this._ensureBuffer();
     return context;
   }
@@ -268,7 +254,7 @@ export class AmpAudio {
   async _prepareDynamics() {
     if (this._disposed) return false;
     const context = this._ensureContext();
-    if (this._gate) return true;
+    if (this._workletReady) return true;
     if (this._dynamicsPromise) return this._dynamicsPromise;
     if (!context.audioWorklet?.addModule || !globalThis.AudioWorkletNode) {
       this._dynamicsError = 'This browser cannot run the noise gate. Open the playground over HTTPS in a current Safari, Chrome, or Firefox.';
@@ -277,55 +263,71 @@ export class AmpAudio {
     this._dynamicsPromise = (async () => {
       await context.audioWorklet.addModule(new URL('./gate-worklet.js', import.meta.url).href);
       if (this._disposed || context.state === 'closed') return false;
-      const gate = new AudioWorkletNode(context, 'amp-linked-noise-gate', {
-        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
-        channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
-        parameterData: { ...this.dynamics.gate, enabled: this.dynamics.gate.enabled ? 1 : 0 },
-      });
-      gate.onprocessorerror = () => {
-        this._dynamicsError = 'The noise gate stopped. Reload the playground to restart audio.';
-        this.pause();
-      };
-      this._nodes.push(gate);
-      this._gate = gate;
-      this._input.connect(gate);
-      gate.connect(this._postGate);
-      this._applyDynamics(this.dynamics);
+      this._workletReady = true;
+      for (const bank of this._banks) this._attachBankGates(bank);
+      this._syncBankAliases();
       this._dynamicsError = null;
       return true;
     })().catch(error => {
       this._dynamicsPromise = null;
+      this._workletReady = false;
       this._dynamicsError = `The noise gate could not load. Check your connection and tap Play again. ${error.message || ''}`;
       throw new Error(this._dynamicsError);
     });
     return this._dynamicsPromise;
   }
 
-  _applyDynamics(settings, at = this.context.currentTime) {
+  _attachBankGates(bank) {
+    for (const chain of [bank.a, bank.b]) {
+      if (chain.gate) continue;
+      const settings = bank.dynamics.gate;
+      const gate = new AudioWorkletNode(this.context, 'amp-linked-noise-gate', {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+        channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+        parameterData: { ...settings, enabled: settings.enabled ? 1 : 0 },
+      });
+      gate.onprocessorerror = () => {
+        if (bank.disposed) return;
+        this._dynamicsError = 'The noise gate stopped. Reload the playground to restart audio.';
+        this.pause();
+      };
+      bank.nodes.push(gate);
+      for (const parameter of gate.parameters.values()) bank.parameters.add(parameter);
+      chain.gate = gate;
+      chain.stages.gate.input.connect(gate);
+      gate.connect(chain.stages.gate.output);
+    }
+  }
+
+  _applyDynamics(settings, at = this.context.currentTime, bank = this._bank, initial = false) {
+    if (!bank) return;
     const values = normalizeDynamics(settings);
+    bank.dynamics = values;
     const now = this.context.currentTime;
     const apply = (parameter, value, seconds = 0.012) => {
-      if (at > now) parameter.setTargetAtTime(value, at, seconds);
+      if (initial) parameter.value = value;
+      else if (at > now) parameter.setTargetAtTime(value, at, seconds);
       else smooth(parameter, value, now, seconds);
     };
     const c = values.compressor;
-    apply(this._compressor.threshold, c.threshold);
-    apply(this._compressor.ratio, c.ratio);
-    apply(this._compressor.attack, c.attack);
-    apply(this._compressor.release, c.release);
-    apply(this._compressorMakeup.gain, 10 ** (c.makeup / 20));
-    apply(this._compressorWet.gain, c.enabled ? 1 : 0);
-    apply(this._compressorDry.gain, c.enabled ? 0 : 1);
-    if (this._gate) {
-      for (const [key, value] of Object.entries(values.gate)) {
-        apply(this._gate.parameters.get(key), key === 'enabled' ? Number(value) : value);
+    for (const chain of [bank.a, bank.b]) {
+      apply(chain.compressor.threshold, c.threshold);
+      apply(chain.compressor.ratio, c.ratio);
+      apply(chain.compressor.attack, c.attack);
+      apply(chain.compressor.release, c.release);
+      apply(chain.compressorMakeup.gain, 10 ** (c.makeup / 20));
+      apply(chain.compressorWet.gain, c.enabled ? 1 : 0);
+      apply(chain.compressorDry.gain, c.enabled ? 0 : 1);
+      if (chain.gate) {
+        for (const [key, value] of Object.entries(values.gate)) {
+          apply(chain.gate.parameters.get(key), key === 'enabled' ? Number(value) : value);
+        }
       }
     }
   }
 
   setDynamics(settings) {
     this.cancelQueued();
-    const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const update = object(settings);
     this.dynamics = normalizeDynamics({
       compressor: { ...this.dynamics.compressor, ...object(update.compressor) },
@@ -350,7 +352,127 @@ export class AmpAudio {
     return impulse;
   }
 
-  _makeChain(context, node) {
+  _soundSnapshot() {
+    return { presetA: this.presetA, presetB: this.presetB, morph: this.morph, effects: this.effects, dynamics: this.dynamics, order: this.order };
+  }
+
+  _makeBank(sound) {
+    const context = this.context;
+    const bank = { nodes: [], parameters: new Set(), order: normalizeOrder(sound.order), dynamics: normalizeDynamics(sound.dynamics), activationAt: context.currentTime, fadeInEnd: context.currentTime, retireAt: null, previous: null, disposed: false };
+    const node = value => {
+      bank.nodes.push(value);
+      for (const key of ['gain', 'frequency', 'Q', 'delayTime', 'threshold', 'knee', 'ratio', 'attack', 'release']) {
+        if (value[key]?.cancelScheduledValues) bank.parameters.add(value[key]);
+      }
+      return value;
+    };
+    bank.input = node(context.createGain());
+    bank.output = node(context.createGain());
+    bank.input.gain.value = 0;
+    bank.output.gain.value = 0;
+    bank.a = this._makeChain(context, node, bank);
+    bank.b = this._makeChain(context, node, bank);
+    const settings = normalizeEffects(sound.effects, sound.presetA, sound.presetB);
+    this._applyParameters(bank.a, settings.a, context.currentTime, true);
+    this._applyParameters(bank.b, settings.b, context.currentTime, true);
+    this._applyDynamics(sound.dynamics, context.currentTime, bank, true);
+    const [a, b] = mixGains(sound.morph);
+    bank.a.blend.gain.value = a;
+    bank.b.blend.gain.value = b;
+    this._banks.add(bank);
+    this._input.connect(bank.input);
+    bank.output.connect(this._wetGain);
+    if (this._workletReady) this._attachBankGates(bank);
+    return bank;
+  }
+
+  _syncBankAliases() {
+    if (!this._bank) return;
+    this._chainA = this._bank.a;
+    this._chainB = this._bank.b;
+    // Keep metering and the render harness pointed at the audible target bank.
+    this._gate = this._chainA.gate;
+    this._compressor = this._chainA.compressor;
+    this._compressorMakeup = this._chainA.compressorMakeup;
+  }
+
+  _discardBank(bank) {
+    if (!bank || bank.disposed) return;
+    bank.disposed = true;
+    for (const parameter of bank.parameters) parameter.cancelScheduledValues(this.context.currentTime);
+    try { this._input.disconnect(bank.input); } catch { /* Already detached. */ }
+    for (const node of bank.nodes) {
+      if ('onprocessorerror' in node) node.onprocessorerror = null;
+      node.port?.close();
+      try { node.disconnect(); } catch { /* Already detached. */ }
+    }
+    this._banks.delete(bank);
+    for (const other of this._banks) if (other.previous === bank) other.previous = null;
+    bank.previous = null;
+  }
+
+  _cleanupBanks() {
+    if (!this.context) return;
+    for (const bank of this._banks) {
+      if (bank !== this._bank && bank !== this._queuedBank && bank.retireAt !== null && bank.retireAt <= this.context.currentTime) this._discardBank(bank);
+    }
+  }
+
+  _restoreBankOutput(bank) {
+    const now = this.context.currentTime;
+    hold(bank.output.gain, now);
+    if (bank.activationAt > now) bank.output.gain.setValueAtTime(0, bank.activationAt);
+    if (bank.fadeInEnd > now) bank.output.gain.linearRampToValueAtTime(1, bank.fadeInEnd);
+    else bank.output.gain.setValueAtTime(1, now);
+    bank.retireAt = null;
+  }
+
+  _prepareBankSwap(sound, requestedAt, queued = false) {
+    const now = this.context.currentTime;
+    this._cleanupBanks();
+    // Coalesce repeated reorders inside an anti-click transition. At most the
+    // fading old bank, its successor, and one waiting replacement stay alive
+    // (plus one explicitly queued bar cue). No timer decides audible routing.
+    if (!queued && this._bank.activationAt > now && this._bank.previous) {
+      const waiting = this._bank;
+      this._bank = waiting.previous;
+      this._restoreBankOutput(this._bank);
+      this._discardBank(waiting);
+    }
+    const outgoing = this._bank;
+    const at = queued ? requestedAt : Math.max(requestedAt, outgoing.fadeInEnd);
+    const incoming = this._makeBank(sound);
+    incoming.previous = outgoing;
+    incoming.activationAt = at;
+    incoming.fadeInEnd = at + BANK_FADE;
+    this._restoreBankOutput(outgoing);
+    outgoing.output.gain.setValueAtTime(1, at);
+    outgoing.output.gain.linearRampToValueAtTime(0, at + BANK_FADE);
+    outgoing.retireAt = at + BANK_FADE;
+    incoming.input.gain.setValueAtTime(0, now);
+    incoming.input.gain.setValueAtTime(1, at);
+    incoming.output.gain.setValueAtTime(0, now);
+    incoming.output.gain.setValueAtTime(0, at);
+    incoming.output.gain.linearRampToValueAtTime(1, at + BANK_FADE);
+    if (queued) this._queuedBank = incoming;
+    else { this._bank = incoming; this._syncBankAliases(); }
+    return incoming;
+  }
+
+  _makeChain(context, node, bank) {
+    const gateInput = node(context.createGain());
+    const gateOutput = node(context.createGain());
+    const compressorInput = node(context.createGain());
+    const compressorOutput = node(context.createGain());
+    const compressor = node(context.createDynamicsCompressor());
+    compressor.knee.value = 6;
+    const compressorMakeup = node(context.createGain());
+    const compressorWet = node(context.createGain());
+    const compressorDry = node(context.createGain());
+    compressorInput.connect(compressor); compressor.connect(compressorMakeup); compressorMakeup.connect(compressorWet); compressorWet.connect(compressorOutput);
+    compressorInput.connect(compressorDry); compressorDry.connect(compressorOutput);
+    const driveInput = node(context.createGain());
+    const driveOutput = node(context.createGain());
     const drive = node(context.createGain());
     const shaper = node(context.createWaveShaper());
     shaper.curve = saturationCurve();
@@ -364,35 +486,52 @@ export class AmpAudio {
     const highpass = node(context.createBiquadFilter());
     highpass.type = 'highpass';
     highpass.frequency.value = 45;
-    const delay = node(context.createDelay(2));
+    const delayInput = node(context.createGain());
+    const delayOutput = node(context.createGain());
+    // Two beats at the minimum supported 40 BPM is three seconds.
+    const delay = node(context.createDelay(3.1));
     const feedback = node(context.createGain());
     const echoTone = node(context.createBiquadFilter());
     echoTone.type = 'lowpass'; echoTone.frequency.value = 3400;
     const delayWet = node(context.createGain());
+    const reverbInput = node(context.createGain());
+    const reverbOutput = node(context.createGain());
     const reverb = node(context.createConvolver());
     reverb.buffer = this._impulse;
     const reverbWet = node(context.createGain());
     const blend = node(context.createGain());
     const pathTrim = node(context.createGain());
     pathTrim.gain.value = 0.82;
-    this._effectsInput.connect(linear);
-    this._effectsInput.connect(drive);
+    driveInput.connect(linear);
+    driveInput.connect(drive);
     drive.connect(shaper); shaper.connect(driveTrim); driveTrim.connect(saturated);
-    linear.connect(highpass); saturated.connect(highpass); highpass.connect(tone);
-    tone.connect(pathTrim);
-    tone.connect(delay); delay.connect(echoTone); echoTone.connect(feedback); feedback.connect(delay);
-    echoTone.connect(delayWet); delayWet.connect(pathTrim);
-    tone.connect(reverb); reverb.connect(reverbWet); reverbWet.connect(pathTrim);
-    pathTrim.connect(blend); blend.connect(this._wetGain);
-    return { drive, driveTrim, linear, saturated, tone, delay, feedback, delayWet, reverbWet, blend, pathTrim };
+    linear.connect(driveOutput); saturated.connect(driveOutput); highpass.connect(tone);
+    delayInput.connect(delayOutput);
+    delayInput.connect(delay); delay.connect(echoTone); echoTone.connect(feedback); feedback.connect(delay);
+    echoTone.connect(delayWet); delayWet.connect(delayOutput);
+    reverbInput.connect(reverbOutput);
+    reverbInput.connect(reverb); reverb.connect(reverbWet); reverbWet.connect(reverbOutput);
+    const stages = {
+      gate: { input: gateInput, output: gateOutput },
+      compressor: { input: compressorInput, output: compressorOutput },
+      drive: { input: driveInput, output: driveOutput },
+      filter: { input: highpass, output: tone },
+      delay: { input: delayInput, output: delayOutput },
+      reverb: { input: reverbInput, output: reverbOutput },
+    };
+    let previous = bank.input;
+    for (const id of bank.order) { previous.connect(stages[id].input); previous = stages[id].output; }
+    previous.connect(pathTrim);
+    pathTrim.connect(blend); blend.connect(bank.output);
+    return { stages, gate: null, compressor, compressorMakeup, compressorWet, compressorDry, drive, driveTrim, linear, saturated, tone, delay, feedback, delayWet, reverbWet, blend, pathTrim };
   }
 
-  _applyPreset(chain, id, at = this.context.currentTime) {
-    const preset = presetById(id);
+  _applyParameters(chain, preset, at = this.context.currentTime, initial = false) {
     const now = this.context.currentTime;
     const distortionMix = Math.min(1, preset.drive * 3.4);
     const apply = (parameter, value, seconds = 0.025) => {
-      if (at > now) parameter.setTargetAtTime(value, at, seconds);
+      if (initial) parameter.value = value;
+      else if (at > now) parameter.setTargetAtTime(value, at, seconds);
       else smooth(parameter, value, now, seconds);
     };
     apply(chain.drive.gain, 1 + preset.drive * 13);
@@ -401,9 +540,9 @@ export class AmpAudio {
     apply(chain.saturated.gain, distortionMix);
     apply(chain.tone.frequency, preset.tone);
     apply(chain.delayWet.gain, preset.delay);
-    apply(chain.feedback.gain, Math.min(0.6, preset.feedback));
+    apply(chain.feedback.gain, preset.feedback);
     apply(chain.reverbWet.gain, preset.reverb);
-    apply(chain.delay.delayTime, this._delaySeconds(), 0.06);
+    apply(chain.delay.delayTime, this._delaySeconds(preset), 0.06);
     // Keep the sum of dry and returning wet signal within useful headroom.
     apply(chain.pathTrim.gain, 0.82 / (1 + preset.delay * 0.5 + preset.reverb * 0.3));
   }
@@ -422,7 +561,37 @@ export class AmpAudio {
     dry.linearRampToValueAtTime(bypass ? 1 : 0, at + 0.012);
   }
 
-  _delaySeconds() { return this.bpm ? 60 / this.bpm * 0.75 : 0.31; }
+  _delaySeconds(parameters) {
+    return parameters.delaySync && this.bpm ? Math.max(0.04, Math.min(3, 60 / this.bpm * parameters.delayBeats)) : parameters.delayTime;
+  }
+
+  _refreshEffects() {
+    if (!this.context) return;
+    this._applyParameters(this._chainA, this.effects.a);
+    this._applyParameters(this._chainB, this.effects.b);
+  }
+
+  setEffectParameters(side, patch) {
+    if (side !== 'a' && side !== 'b') throw new Error('Choose tone A or B to edit its effects.');
+    this.cancelQueued();
+    this.effects = normalizeEffects({ ...this.effects, [side]: { ...this.effects[side], ...object(patch) } }, this.presetA, this.presetB);
+    this.tone = null;
+    if (this.context) this._applyParameters(side === 'a' ? this._chainA : this._chainB, this.effects[side]);
+  }
+
+  resetEffectParameters(side) {
+    if (side !== 'a' && side !== 'b') throw new Error('Choose tone A or B to reset its effects.');
+    this.setEffectParameters(side, effectDefaults(side === 'a' ? this.presetA : this.presetB));
+  }
+
+  setEffectOrder(value) {
+    this.cancelQueued();
+    const order = normalizeOrder(value);
+    if (order.every((id, index) => id === this.order[index])) return;
+    this.order = order;
+    this.tone = null;
+    if (this.context) this._prepareBankSwap(this._soundSnapshot(), this.context.currentTime);
+  }
 
   _downbeatOffset() {
     const anchor = this.source.beatAnchor || { time: 0, beat: 0 };
@@ -473,10 +642,7 @@ export class AmpAudio {
     this._duration = this._buffer?.duration || duration;
     this._offset = 0;
     this._waveform = Float32Array.from(waveform);
-    if (this.context) {
-      this._applyPreset(this._chainA, this.presetA);
-      this._applyPreset(this._chainB, this.presetB);
-    }
+    this._refreshEffects();
   }
 
   async _loadRecordingBuffer() {
@@ -609,8 +775,7 @@ export class AmpAudio {
     this.bpm = null;
     this.source = { id: 'local-file', title: file.name || 'Your audio', artist: 'Local audio · stays on this device', kind: 'local', bpm: null, bars: null, beatAnchor: { time: 0, beat: 0 }, tempoApproximate: false, spotifyUrl: null };
     this._waveform = makeWaveform(Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, index) => buffer.getChannelData(index)));
-    this._applyPreset(this._chainA, this.presetA);
-    this._applyPreset(this._chainB, this.presetB);
+    this._refreshEffects();
     return true;
   }
 
@@ -626,8 +791,7 @@ export class AmpAudio {
     this._waveform = makeWaveform(this._demo.channels);
     if (this.context) {
       this._ensureBuffer();
-      this._applyPreset(this._chainA, this.presetA);
-      this._applyPreset(this._chainB, this.presetB);
+      this._refreshEffects();
     }
   }
 
@@ -635,14 +799,21 @@ export class AmpAudio {
     if (this._queued && this.context && this.context.currentTime >= this._queued.at) {
       this.morph = this._queued.morph;
       if (this._queued.kind === 'tone') {
-        this.presetA = this._queued.tone.presetA;
-        this.presetB = this._queued.tone.presetB;
+        const tone = cloneTone(this._queued.tone);
+        this.presetA = tone.presetA;
+        this.presetB = tone.presetB;
         this.bypass = false;
-        this.dynamics = normalizeDynamics(this._queued.tone.dynamics);
-        this.tone = { ...this._queued.tone, dynamics: normalizeDynamics(this._queued.tone.dynamics) };
+        this.dynamics = normalizeDynamics(tone.dynamics);
+        this.effects = normalizeEffects(tone.effects, tone.presetA, tone.presetB);
+        this.order = normalizeOrder(tone.order);
+        this.tone = tone;
+        this._bank = this._queuedBank;
+        this._queuedBank = null;
+        this._syncBankAliases();
       } else this.tone = null;
       this._queued = null;
     }
+    this._cleanupBanks();
   }
 
   cancelQueued() {
@@ -653,11 +824,11 @@ export class AmpAudio {
     if (this.context) {
       const now = this.context.currentTime;
       if (hadTone) {
-        // Restore every currently audible parameter; no future pair or bypass
-        // event from the canceled slot may survive a fist/stop/manual change.
-        this._applyPreset(this._chainA, this.presetA);
-        this._applyPreset(this._chainB, this.presetB);
-        this._applyDynamics(this.dynamics);
+        // The incoming graph has never been audible. Disconnect it and cancel
+        // both bank ramps as well as the global bypass event on the audio clock.
+        this._discardBank(this._queuedBank);
+        this._queuedBank = null;
+        this._restoreBankOutput(this._bank);
         this._applyBypass(this.bypass);
       }
       const [a, b] = mixGains(this.morph);
@@ -719,41 +890,41 @@ export class AmpAudio {
       slot: value.slot ?? null,
       presetA: value.presetA, presetB: value.presetB, morph: clamp(value.morph),
       dynamics: normalizeDynamics(value.dynamics),
+      effects: normalizeEffects(value.effects, value.presetA, value.presetB),
+      order: normalizeOrder(value.order),
     };
     this.cancelQueued();
     const applyImmediately = () => {
-      this.setPair(tone.presetA, tone.presetB);
-      this.setMorph(tone.morph);
-      this.setDynamics(tone.dynamics);
-      this.setBypass(false);
-      this.tone = tone;
+      if (this.context) this._prepareBankSwap(tone, this.context.currentTime);
+      this.presetA = tone.presetA;
+      this.presetB = tone.presetB;
+      this.morph = tone.morph;
+      this.dynamics = normalizeDynamics(tone.dynamics);
+      this.effects = normalizeEffects(tone.effects, tone.presetA, tone.presetB);
+      this.order = normalizeOrder(tone.order);
+      this.bypass = false;
+      if (this.context) this._applyBypass(false);
+      this.tone = cloneTone(tone);
       return null;
     };
     if (!this.quantize || !this.context || !this.playing || !this.bpm) return applyImmediately();
     const now = this.context.currentTime;
     const at = nextLoopBarTime(now, this._origin, this.bpm, this._duration, this.beatsPerBar, 0.065, this._downbeatOffset());
     if (at <= now) return applyImmediately();
-    this._applyPreset(this._chainA, tone.presetA, at);
-    this._applyPreset(this._chainB, tone.presetB, at);
-    this._applyDynamics(tone.dynamics, at);
-    const [a, b] = mixGains(tone.morph);
-    this._chainA.blend.gain.setTargetAtTime(a, at, 0.012);
-    this._chainB.blend.gain.setTargetAtTime(b, at, 0.012);
+    this._prepareBankSwap(tone, at, true);
     this._applyBypass(false, at);
     this._queued = { kind: 'tone', tone, morph: tone.morph, at };
-    return { ...this._queued, tone: { ...tone, dynamics: normalizeDynamics(tone.dynamics) }, countdown: at - now };
+    return { ...this._queued, tone: cloneTone(tone), countdown: at - now };
   }
 
   setPair(aId, bId) {
     if (!presetById(aId) || !presetById(bId)) throw new Error('Choose one of the available tone presets.');
     this.cancelQueued();
+    this.effects = normalizeEffects({ a: aId === this.presetA ? this.effects.a : effectDefaults(aId), b: bId === this.presetB ? this.effects.b : effectDefaults(bId) }, aId, bId);
     this.presetA = aId;
     this.presetB = bId;
     this.tone = null;
-    if (this.context) {
-      this._applyPreset(this._chainA, aId);
-      this._applyPreset(this._chainB, bId);
-    }
+    this._refreshEffects();
   }
 
   setBypass(value) {
@@ -775,8 +946,8 @@ export class AmpAudio {
     this.source = { ...this.source, bpm, tempoApproximate: false };
     if (this.context) {
       const now = this.context.currentTime;
-      smooth(this._chainA.delay.delayTime, this._delaySeconds(), now, 0.06);
-      smooth(this._chainB.delay.delayTime, this._delaySeconds(), now, 0.06);
+      smooth(this._chainA.delay.delayTime, this._delaySeconds(this.effects.a), now, 0.06);
+      smooth(this._chainB.delay.delayTime, this._delaySeconds(this.effects.b), now, 0.06);
     }
   }
 
@@ -803,11 +974,13 @@ export class AmpAudio {
       beatPosition,
       progress: this._duration ? currentTime / this._duration : 0,
       duration: this._duration, currentTime, level: this._level,
-      queued: this._queued ? { ...this._queued, ...(this._queued.tone ? { tone: { ...this._queued.tone, dynamics: normalizeDynamics(this._queued.tone.dynamics) } } : {}), countdown: Math.max(0, this._queued.at - this.context.currentTime) } : null,
-      tone: this.tone ? { ...this.tone, dynamics: normalizeDynamics(this.tone.dynamics) } : null,
+      queued: this._queued ? { ...this._queued, ...(this._queued.tone ? { tone: cloneTone(this._queued.tone) } : {}), countdown: Math.max(0, this._queued.at - this.context.currentTime) } : null,
+      tone: this.tone ? cloneTone(this.tone) : null,
       dynamics: normalizeDynamics(this.dynamics),
+      effects: normalizeEffects(this.effects, this.presetA, this.presetB),
+      order: normalizeOrder(this.order),
       dynamicsError: this._dynamicsError,
-      compressionReduction: this._compressor?.reduction || 0,
+      compressionReduction: Math.min(this._chainA?.compressor.reduction || 0, this._chainB?.compressor.reduction || 0),
       loadingSource: this._loadingSource,
       sourceError: this._sourceError,
       source: { ...this.source, beatAnchor: { ...anchor } },
@@ -821,6 +994,9 @@ export class AmpAudio {
     this._invalidateSourceLoad();
     this.pause();
     this._disposed = true;
+    for (const bank of this._banks) this._discardBank(bank);
+    this._bank = null;
+    this._queuedBank = null;
     for (const node of this._nodes) { try { node.disconnect(); } catch { /* Already disconnected. */ } }
     this._nodes = [];
     if (this.context && this.context.state !== 'closed') this.context.close().catch(() => {});

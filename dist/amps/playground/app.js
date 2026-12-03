@@ -12,11 +12,14 @@ async function boot() {
   const { restoreLibrary, serializeLibrary, DEFAULT_SLOTS, sameTone } = await import('./presets.js');
   const { DEFAULT_DYNAMICS, normalizeDynamics } = await import('./dynamics.js');
   const { FEATURED_RECORDING } = await import('./recordings.js');
+  const { normalizeEffects, normalizeOrder, EFFECT_STAGES, DEFAULT_ORDER } = await import('./effects.js');
+  const { createEffectEditor } = await import('./effect-editor.js');
   const engine = new AmpAudio();
   engine.useRecording(FEATURED_RECORDING);
   engine.setMorph(0.5);
   engine.setVolume(0.55);
   let scene = null;
+  let editor = null;
   let finish = 'cream';
   let grid = true;
   let disposed = false;
@@ -30,6 +33,8 @@ async function boot() {
   let lastSource = '';
   let lastToneSignature = '';
   let lastTimingSignature = '';
+  let lastOrderSignature = '';
+  let draggedStage = null;
   let lastDynamicsError = null;
   let pendingCueNotice = null;
   let library = restoreLibrary(null);
@@ -49,6 +54,10 @@ async function boot() {
       if (Number.isFinite(saved.morph)) engine.setMorph(clamp(saved.morph));
       if (Number.isFinite(saved.volume)) engine.setVolume(clamp(saved.volume));
       engine.setDynamics(normalizeDynamics(saved.dynamics));
+      const restoredEffects = normalizeEffects(saved.effects, engine.presetA, engine.presetB);
+      engine.setEffectParameters('a', restoredEffects.a);
+      engine.setEffectParameters('b', restoredEffects.b);
+      engine.setEffectOrder(normalizeOrder(saved.order));
       if (['cream', 'ink', 'sage'].includes(saved.finish)) finish = saved.finish;
       if (typeof saved.grid === 'boolean') grid = saved.grid;
       library = restoreLibrary(saved.library);
@@ -64,7 +73,7 @@ async function boot() {
     const state = engine.getState();
     try {
       // Bar sync is an explicit choice for this visit, not a saved tone setting.
-      localStorage.setItem(storageKey, JSON.stringify({ a: state.presetA, b: state.presetB, morph: state.morph, dynamics: state.dynamics, volume: state.volume, finish, grid, activeTone: state.tone ? { id: state.tone.id, slot: state.tone.slot } : null, library: serializeLibrary(library) }));
+      localStorage.setItem(storageKey, JSON.stringify({ a: state.presetA, b: state.presetB, morph: state.morph, dynamics: state.dynamics, effects: state.effects, order: state.order, volume: state.volume, finish, grid, activeTone: state.tone ? { id: state.tone.id, slot: state.tone.slot } : null, library: serializeLibrary(library) }));
       return true;
     } catch { return false; }
   }
@@ -85,7 +94,7 @@ async function boot() {
   }
 
   const findPreset = id => library.presets.find(preset => preset.id === id);
-  const toneSignature = state => `${state.presetA}|${state.presetB}|${state.morph}|${state.bypass}|${state.volume}|${state.tone?.id}|${state.tone?.slot}|${JSON.stringify(state.dynamics)}`;
+  const toneSignature = state => `${state.presetA}|${state.presetB}|${state.morph}|${state.bypass}|${state.volume}|${state.tone?.id}|${state.tone?.slot}|${JSON.stringify([state.dynamics, state.effects, state.order])}`;
   function currentPreset(state) {
     const selected = findPreset(state.tone?.id);
     return selected && sameTone(selected, state) ? selected : library.presets.find(preset => sameTone(preset, state));
@@ -148,6 +157,35 @@ async function boot() {
     setText($('dynamics-note'), state.bypass ? 'Clean comparison is on. The gate, compressor, and tone effects are bypassed.' : 'Both travel with every saved preset. Clean comparison and a closed fist bypass the whole chain.');
   }
 
+  function syncOrder(state) {
+    const order = normalizeOrder(state.order);
+    const signature = order.join('|');
+    if (signature !== lastOrderSignature) {
+      lastOrderSignature = signature;
+      $('effect-order').replaceChildren(...order.map((id, index) => {
+        const stage = EFFECT_STAGES.find(item => item.id === id);
+        const row = document.createElement('li');
+        row.draggable = true; row.dataset.stage = id;
+        const number = document.createElement('span'); number.className = 'order-number'; number.textContent = index + 1; number.setAttribute('aria-hidden', 'true');
+        const name = document.createElement('strong'); name.textContent = stage.label;
+        const moves = document.createElement('div'); moves.className = 'order-moves';
+        for (const [offset, label] of [[-1, 'Earlier'], [1, 'Later']]) {
+          const button = document.createElement('button'); button.type = 'button'; button.dataset.move = offset; button.textContent = label;
+          button.setAttribute('aria-label', `Move ${stage.label.toLowerCase()} ${label.toLowerCase()}`);
+          button.disabled = index + offset < 0 || index + offset >= order.length;
+          moves.append(button);
+        }
+        row.append(number, name, moves); return row;
+      }));
+    }
+    const afterDelay = order.indexOf('gate') > order.indexOf('delay');
+    const afterReverb = order.indexOf('gate') > order.indexOf('reverb');
+    setText($('order-hint'), !state.dynamics.gate.enabled ? 'The gate is off. Enable it below to hear its position in the chain.'
+      : afterDelay && afterReverb ? 'Gate after delay and reverb: raise its threshold and shorten its release to chop the tails.'
+      : afterDelay || afterReverb ? `Gate after ${afterDelay ? 'delay' : 'reverb'}: its threshold can cut that effect’s tail.`
+      : 'Gate before delay and reverb: it cleans the input while the tails can ring out.');
+  }
+
   function syncTiming(state) {
     const signature = `${state.quantize}|${state.playing}|${state.bpm}|${state.source.tempoApproximate}`;
     if (signature === lastTimingSignature) return;
@@ -189,6 +227,8 @@ async function boot() {
     }
     $('grid-toggle').setAttribute('aria-pressed', String(grid));
     syncDynamics(state);
+    syncOrder(state);
+    editor?.sync(state);
     lastToneSignature = toneSignature(state);
   }
 
@@ -215,6 +255,34 @@ async function boot() {
     syncControls();
     setStatus('Effects off. Dry signal; the loop keeps its place.');
   }
+
+  function changeEffect(side, settings) {
+    engine.setEffectParameters(side, settings);
+    engine.setBypass(false);
+    syncControls(); saveSettings(); setStatus('');
+  }
+  function changeModel(side, id) {
+    const state = engine.getState();
+    engine.setPair(side === 'a' ? id : state.presetA, side === 'b' ? id : state.presetB);
+    engine.setBypass(false);
+    syncControls(); saveSettings(); setStatus('');
+  }
+  function changeOrder(order, moved = null) {
+    engine.setEffectOrder(order);
+    engine.setBypass(false);
+    syncControls(); saveSettings();
+    const name = EFFECT_STAGES.find(item => item.id === moved)?.label;
+    const message = name ? `${name} is now stage ${order.indexOf(moved) + 1} of ${order.length}.` : 'Signal order reset.';
+    setText($('order-status'), message); setStatus(message);
+  }
+
+  editor = createEffectEditor({
+    getState: () => engine.getState(), onChange: changeEffect, onModel: changeModel,
+    onReset: side => { engine.resetEffectParameters(side); engine.setBypass(false); syncControls(); saveSettings(); setStatus(`Tone ${side.toUpperCase()} restored to its starting settings.`); },
+    onMorph: morphTo, onPlay: togglePlayback,
+    onSave: () => { selectPanel($('tab-presets')); $('preset-name').focus(); },
+    onOrder: () => { selectPanel($('tab-dynamics')); $('reset-order').focus(); },
+  });
 
   const camera = createGestureCamera({
     video: $('camera-video'),
@@ -323,6 +391,7 @@ async function boot() {
     }
     syncTrack(state);
     syncTiming(state);
+    editor.sync(state);
     const slot = currentSlot(state);
     scene?.update({ ...state, presetSlot: slot, queuedPresetSlot: state.queued?.tone?.slot ?? null, queuedMorph: state.queued?.morph ?? null });
     const isPlaying = state.playing;
@@ -367,13 +436,9 @@ async function boot() {
   $('play-toggle').addEventListener('click', togglePlayback);
   $('morph').addEventListener('input', event => morphTo(event.target.value / 100));
   $('volume').addEventListener('input', event => { engine.setVolume(event.target.value / 100); syncControls(); saveSettings(); });
-  for (const side of ['a', 'b']) $(`preset-${side}`).addEventListener('change', () => {
-    engine.setPair($('preset-a').value, $('preset-b').value);
-    engine.setBypass(false);
-    syncControls(); saveSettings(); setStatus('');
-  });
+  for (const side of ['a', 'b']) $(`preset-${side}`).addEventListener('change', event => changeModel(side, event.target.value));
   $('bypass').addEventListener('click', () => { engine.setBypass(!engine.getState().bypass); syncControls(); setStatus(''); });
-  $('reset-tone').addEventListener('click', () => { engine.setPair('warm', 'space'); engine.setBypass(false); engine.setMorph(0.5); syncControls(); saveSettings(); setStatus('Tone blend reset to Warm room + Orbit.'); });
+  $('reset-tone').addEventListener('click', () => { engine.setPair('warm', 'space'); engine.resetEffectParameters('a'); engine.resetEffectParameters('b'); engine.setBypass(false); engine.setMorph(0.5); syncControls(); saveSettings(); setStatus('Tone blend and effect settings reset to Warm room + Orbit.'); });
   function changeDynamics(settings) {
     engine.setDynamics(settings);
     engine.setBypass(false);
@@ -388,6 +453,44 @@ async function boot() {
     changeDynamics({ [effect]: { [parameter]: value } });
   }));
   $('reset-dynamics').addEventListener('click', () => { changeDynamics(DEFAULT_DYNAMICS); setStatus('Compressor and noise gate reset.'); });
+  $('reset-order').addEventListener('click', () => changeOrder([...DEFAULT_ORDER]));
+  $('effect-order').addEventListener('click', event => {
+    const button = event.target.closest('[data-move]');
+    if (!button || button.disabled) return;
+    const id = button.closest('[data-stage]').dataset.stage;
+    const order = normalizeOrder(engine.getState().order);
+    const from = order.indexOf(id), to = from + Number(button.dataset.move);
+    if (to < 0 || to >= order.length) return;
+    order.splice(from, 1); order.splice(to, 0, id);
+    const direction = button.dataset.move;
+    changeOrder(order, id);
+    const row = $('effect-order').querySelector(`[data-stage="${id}"]`);
+    const next = row.querySelector(`[data-move="${direction}"]:not(:disabled)`) || row.querySelector('button:not(:disabled)');
+    next?.focus({ preventScroll: true });
+  });
+  $('effect-order').addEventListener('dragstart', event => {
+    const row = event.target.closest('[data-stage]');
+    if (!row) return;
+    draggedStage = row.dataset.stage;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', draggedStage);
+    row.classList.add('dragging');
+  });
+  $('effect-order').addEventListener('dragover', event => {
+    if (!draggedStage || !event.target.closest('[data-stage]')) return;
+    event.preventDefault(); event.dataTransfer.dropEffect = 'move';
+  });
+  $('effect-order').addEventListener('drop', event => {
+    const target = event.target.closest('[data-stage]');
+    if (!draggedStage || !target) return;
+    event.preventDefault();
+    const id = draggedStage; draggedStage = null;
+    const order = normalizeOrder(engine.getState().order);
+    const from = order.indexOf(id), to = order.indexOf(target.dataset.stage);
+    if (from === to) return;
+    order.splice(from, 1); order.splice(to, 0, id); changeOrder(order, id);
+  });
+  $('effect-order').addEventListener('dragend', () => { draggedStage = null; $('effect-order').querySelector('.dragging')?.classList.remove('dragging'); });
   cueButtons.forEach(button => button.addEventListener('click', () => cueSlot(Number(button.dataset.slot))));
   timingButtons.forEach(button => button.addEventListener('click', () => {
     const previous = engine.getState();
@@ -407,7 +510,7 @@ async function boot() {
     const state = engine.getState();
     if (state.bypass) { setStatus('Turn clean comparison off before saving this tone.'); return; }
     const id = `user-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
-    const preset = { id, name: name.slice(0, 40), presetA: state.presetA, presetB: state.presetB, morph: state.morph, dynamics: normalizeDynamics(state.dynamics), factory: false };
+    const preset = { id, name: name.slice(0, 40), presetA: state.presetA, presetB: state.presetB, morph: state.morph, dynamics: normalizeDynamics(state.dynamics), effects: normalizeEffects(state.effects, state.presetA, state.presetB), order: normalizeOrder(state.order), factory: false };
     library.presets.push(preset);
     syncLibrary(id);
     $('preset-name').value = '';
@@ -500,6 +603,8 @@ async function boot() {
     });
   });
   document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && editor.isOpen) { event.preventDefault(); editor.close(); return; }
+    if (event.target.closest('#effect-editor')) return;
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.target.closest('input,select,textarea,[contenteditable="true"]')) return;
     if (['1', '2', '3', '4', '5'].includes(event.key)) { event.preventDefault(); cueSlot(Number(event.key)); }
     else if (event.key === '0') { event.preventDefault(); effectsOff(); }

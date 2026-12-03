@@ -35,6 +35,7 @@
             <div class="tone-slot"><label for="preset-a"><span class="slot-letter">A</span> Tone A</label><div class="select-wrap"><select id="preset-a" aria-describedby="description-a"><option value="clean">Clean slate</option><option value="warm" selected>Warm glow</option><option value="fuzz">Velvet fuzz</option><option value="space">Space walk</option></select></div><p id="description-a">Soft drive. A little warmth.</p></div>
             <div class="tone-slot"><label for="preset-b"><span class="slot-letter">B</span> Tone B</label><div class="select-wrap"><select id="preset-b" aria-describedby="description-b"><option value="clean">Clean slate</option><option value="warm">Warm glow</option><option value="fuzz">Velvet fuzz</option><option value="space" selected>Space walk</option></select></div><p id="description-b">Drifting echoes. Room to wander.</p></div>
           </div>
+          <div class="customize-pair"><button class="customize-tone" data-edit-tone="a" aria-controls="effect-editor" aria-expanded="false"><i aria-hidden="true"></i>Customize A</button><button class="customize-tone" data-edit-tone="b" aria-controls="effect-editor" aria-expanded="false"><i aria-hidden="true"></i>Customize B</button></div>
           <div class="morph-panel">
             <div class="section-heading"><label for="morph">Find the in-between</label><output id="morph-value" for="morph">50 / 50</output></div>
             <input id="morph" type="range" min="0" max="100" step="1" value="50" aria-valuetext="50 percent Tone A, 50 percent Tone B">
@@ -59,10 +60,17 @@
 
         <section id="panel-dynamics" role="tabpanel" aria-labelledby="tab-dynamics" hidden>
           <div class="section-heading"><h2>A little more control</h2><button class="text-button" id="reset-dynamics">Reset</button></div>
-          <p class="dynamics-intro">Quiet between notes. More shape and sustain when you play.</p>
+          <p class="dynamics-intro">Shape the notes. Chop the tails. Make the order part of your sound.</p>
+          <div class="chain-card">
+            <div class="section-heading"><h3>Signal order</h3><button class="text-button" id="reset-order">Reset order</button></div>
+            <p class="chain-help">Sound flows from top to bottom in both tones. Drag a stage, or move it earlier or later.</p>
+            <ol id="effect-order" class="effect-order" aria-label="Effect signal order"></ol>
+            <p id="order-hint" class="chain-help">A gate near the start cleans the input. Move it after delay or reverb to chop the tails.</p>
+            <p id="order-status" class="visually-hidden" role="status"></p>
+          </div>
           <div class="dynamics-card" id="gate-card">
-            <div class="dynamics-heading"><div><span class="small-label">01 / CLEAN UP</span><h3>Noise gate</h3></div><button id="gate-enabled" class="effect-switch" role="switch" aria-checked="true" aria-label="Noise gate"><span>On</span><i aria-hidden="true"></i></button></div>
-            <p class="dynamics-help">Set the threshold just above the noise. A longer release lets notes fade gently.</p>
+            <div class="dynamics-heading"><div><span class="small-label">CLEAN OR CHOP</span><h3>Noise gate</h3></div><button id="gate-enabled" class="effect-switch" role="switch" aria-checked="true" aria-label="Noise gate"><span>On</span><i aria-hidden="true"></i></button></div>
+            <p class="dynamics-help">Low thresholds clean up noise. Raise the threshold and shorten the release for hard, glitchy cuts.</p>
             <div class="dynamics-controls" id="gate-controls">
               <div class="parameter"><div><label for="gate-threshold">Threshold</label><output id="gate-threshold-value" for="gate-threshold">−55 dB</output></div><input id="gate-threshold" data-dynamics="gate.threshold" type="range" min="-90" max="-15" step="1" value="-55" data-unit="dB"></div>
               <div class="parameter"><div><label for="gate-release">Release</label><output id="gate-release-value" for="gate-release">120 ms</output></div><input id="gate-release" data-dynamics="gate.release" type="range" min="20" max="1000" step="10" value="120" data-unit="ms"></div>
@@ -73,7 +81,7 @@
             </div>
           </div>
           <div class="dynamics-card" id="compressor-card">
-            <div class="dynamics-heading"><div><span class="small-label">02 / SHAPE</span><h3>Compressor</h3></div><button id="compressor-enabled" class="effect-switch" role="switch" aria-checked="true" aria-label="Compressor"><span>On</span><i aria-hidden="true"></i></button></div>
+            <div class="dynamics-heading"><div><span class="small-label">SHAPE THE ENVELOPE</span><h3>Compressor</h3></div><button id="compressor-enabled" class="effect-switch" role="switch" aria-checked="true" aria-label="Compressor"><span>On</span><i aria-hidden="true"></i></button></div>
             <p class="dynamics-help">Bring the peaks closer to the quiet notes. Add makeup gain to restore a little volume.</p>
             <div class="dynamics-controls" id="compressor-controls">
               <div class="parameter"><div><label for="compressor-threshold">Threshold</label><output id="compressor-threshold-value" for="compressor-threshold">−24 dB</output></div><input id="compressor-threshold" data-dynamics="compressor.threshold" type="range" min="-60" max="0" step="1" value="-24" data-unit="dB"></div>
@@ -85,7 +93,6 @@
               </details>
             </div>
           </div>
-          <p class="signal-order">Gate <span>→</span> Compressor <span>→</span> Tone A / B</p>
           <p class="panel-hint" id="dynamics-note">Both travel with every saved preset. Clean comparison and a closed fist bypass the whole chain.</p>
         </section>
 
@@ -95,7 +102,7 @@
           <label class="field-label" for="library-preset">Explore the library</label>
           <div class="library-picker"><div class="select-wrap"><select id="library-preset"></select></div><button id="load-preset" class="small-button">Load tone</button></div>
           <p id="library-description" class="panel-hint"></p>
-          <div class="save-preset"><label class="field-label" for="preset-name">Save the current tone</label><div class="save-preset-row"><input id="preset-name" type="text" maxlength="40" placeholder="Name your sound" autocomplete="off"><button id="save-preset" class="small-button">Save</button></div><p class="panel-hint">Saves both tones, the slider position, compressor, and noise gate to this browser’s library.</p></div>
+          <div class="save-preset"><label class="field-label" for="preset-name">Save the current tone</label><div class="save-preset-row"><input id="preset-name" type="text" maxlength="40" placeholder="Name your sound" autocomplete="off"><button id="save-preset" class="small-button">Save</button></div><p class="panel-hint">Saves both tones and their effect settings, the blend, gate, compressor, and signal order to this browser’s library.</p></div>
           <div class="section-heading slot-heading"><h2>Your gesture bank</h2><button id="reset-slots" class="text-button">Reset slots</button></div>
           <div class="slot-assignments">
             <label for="slot-1"><b>1</b><span class="visually-hidden">Preset for one finger</span><span class="select-wrap"><select id="slot-1" data-assign-slot="1"></select></span></label>
@@ -153,6 +160,31 @@
       <p class="transport-note">Interactive concept · Browser effects<span>Space to play / pause</span></p>
     </section>
   </main>
+  <section id="effect-editor" class="effect-editor" role="dialog" aria-modal="false" aria-labelledby="editor-title" hidden>
+    <header class="editor-heading"><div><p class="eyebrow">MAKE IT YOURS</p><h2 id="editor-title">Shape Tone A</h2></div><button id="close-editor" class="editor-close" aria-label="Close effect editor">×</button></header>
+    <div class="editor-scroll">
+      <div class="editor-side" role="group" aria-label="Tone to customize"><button data-editor-side="a" aria-pressed="true">Tone A</button><button data-editor-side="b" aria-pressed="false">Tone B</button></div>
+      <label class="field-label" for="editor-model">Starting tone</label><div class="select-wrap"><select id="editor-model"></select></div>
+      <div class="editor-knobs">
+        <div class="knob-control"><span id="drive-label">Drive / fuzz</span><div class="effect-knob" id="drive-knob" role="slider" tabindex="0" aria-labelledby="drive-label" aria-describedby="knob-help" aria-valuemin="0" aria-valuemax="100" aria-valuenow="24" data-knob="drive" data-max="100"><i></i></div><output id="drive-amount">24%</output></div>
+        <div class="knob-control"><span id="reverb-label">Reverb</span><div class="effect-knob" id="reverb-knob" role="slider" tabindex="0" aria-labelledby="reverb-label" aria-describedby="knob-help" aria-valuemin="0" aria-valuemax="80" aria-valuenow="15" data-knob="reverb" data-max="80"><i></i></div><output id="reverb-amount">15%</output></div>
+      </div>
+      <p class="knob-help" id="knob-help">Drag knobs up or down. Arrow keys fine-tune.</p>
+      <div class="editor-section"><div class="parameter"><div><label for="effect-tone">Tone filter</label><output id="effect-tone-value" for="effect-tone"></output></div><input id="effect-tone" data-effect="tone" type="range" min="200" max="12000" step="50" value="3900"></div><p class="editor-help">Lower for a darker sound. Higher for more bite.</p></div>
+      <div class="editor-section"><h3>Delay</h3>
+        <div class="parameter"><div><label for="effect-delay">Mix</label><output id="effect-delay-value" for="effect-delay"></output></div><input id="effect-delay" data-effect="delay" type="range" min="0" max="80" step="1" value="8" data-scale="100"></div>
+        <div class="parameter"><div><label for="effect-feedback">Repeats</label><output id="effect-feedback-value" for="effect-feedback"></output></div><input id="effect-feedback" data-effect="feedback" type="range" min="0" max="80" step="1" value="19" data-scale="100"></div>
+        <div class="delay-sync-row"><span>Sync delay to BPM</span><button id="delay-sync" class="effect-switch" role="switch" aria-checked="true" aria-label="Sync delay to BPM"><span>On</span><i aria-hidden="true"></i></button></div>
+        <div id="delay-beat-control"><label class="field-label" for="delay-beats">Echo spacing</label><div class="select-wrap"><select id="delay-beats"><option value="0.25">Sixteenth note</option><option value="0.5">Eighth note</option><option value="0.75" selected>Dotted eighth</option><option value="1">Quarter note</option><option value="1.5">Dotted quarter</option><option value="2">Half note</option></select></div></div>
+        <div class="parameter" id="delay-time-control" hidden><div><label for="effect-delayTime">Time</label><output id="effect-delayTime-value" for="effect-delayTime"></output></div><input id="effect-delayTime" data-effect="delayTime" type="range" min="40" max="1500" step="5" value="310" data-scale="1000"></div>
+        <p class="editor-help" id="delay-time-help"></p>
+      </div>
+      <div class="editor-section editor-blend"><div class="parameter"><div><label for="editor-morph">A / B blend</label><output id="editor-morph-value" for="editor-morph"></output></div><input id="editor-morph" type="range" min="0" max="100" step="1" value="50"></div><p id="editor-audition" class="editor-help"></p><div class="audition-buttons"><button data-audition="a">Hear A</button><button data-audition="b">Hear B</button></div></div>
+      <div class="editor-links"><button id="editor-order" class="text-button">Change effect order</button><button id="reset-effects" class="text-button">Reset this tone</button></div>
+      <p class="editor-help">Edits apply as you move. Save your sound to keep it in the preset library.</p>
+    </div>
+    <footer class="editor-footer"><button id="editor-play" class="small-button">Play riff</button><button id="editor-save" class="small-button">Save sound</button></footer>
+  </section>
   <noscript><div class="noscript">Enable JavaScript to play with QUAD. <a href="../">You can still explore the amp collection.</a></div></noscript>
   <script type="module" src="./app.js"></script>
 </body>

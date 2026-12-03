@@ -1,13 +1,19 @@
 // The library owns sounds. The performance bank contains exactly five library IDs.
 // Saved presets remain browser-local and never contain imported audio or camera data.
 import { normalizeDynamics, DEFAULT_DYNAMICS } from './dynamics.js';
+import { PRESETS, normalizeEffects, normalizeOrder } from './effects.js';
 
 const tone = (id, name, presetA, presetB, morph) => {
   const dynamics = normalizeDynamics(DEFAULT_DYNAMICS);
   Object.freeze(dynamics.compressor);
   Object.freeze(dynamics.gate);
   Object.freeze(dynamics);
-  return Object.freeze({ id, name, presetA, presetB, morph, dynamics, factory: true });
+  const effects = normalizeEffects(null, presetA, presetB);
+  Object.freeze(effects.a);
+  Object.freeze(effects.b);
+  Object.freeze(effects);
+  const order = Object.freeze(normalizeOrder());
+  return Object.freeze({ id, name, presetA, presetB, morph, dynamics, effects, order, factory: true });
 };
 export const FACTORY_PRESETS = Object.freeze([
   tone('warm-room', 'Warm room', 'warm', 'clean', 0),
@@ -20,12 +26,12 @@ export const FACTORY_PRESETS = Object.freeze([
   tone('distant-sparks', 'Distant sparks', 'clean', 'space', 0.75),
 ]);
 export const DEFAULT_SLOTS = Object.freeze(['warm-room', 'velvet-fuzz', 'orbit', 'fuzz-in-space', 'glass-house']);
-const effects = new Set(['clean', 'warm', 'fuzz', 'space']);
+const models = new Set(PRESETS.map(preset => preset.id));
 
 export function validTone(value) {
-  // Dynamics are normalized at the persistence boundary so pre-dynamics saves
-  // remain valid; malformed routing or blend values still reject the entry.
-  return value && typeof value === 'object' && !Array.isArray(value) && effects.has(value.presetA) && effects.has(value.presetB)
+  // Optional settings normalize at the persistence boundary so older saves stay
+  // valid; malformed model selection or blend values still reject the entry.
+  return value && typeof value === 'object' && !Array.isArray(value) && models.has(value.presetA) && models.has(value.presetB)
     && typeof value.morph === 'number' && Number.isFinite(value.morph) && value.morph >= 0 && value.morph <= 1;
 }
 
@@ -40,16 +46,26 @@ export function sameTone(a, b) {
       if (typeof x === 'number' ? Math.abs(x - y) > 1e-6 : x !== y) return false;
     }
   }
+  const leftEffects = normalizeEffects(a.effects, a.presetA, a.presetB);
+  const rightEffects = normalizeEffects(b.effects, b.presetA, b.presetB);
+  for (const side of ['a', 'b']) {
+    for (const key of Object.keys(leftEffects[side])) {
+      const x = leftEffects[side][key], y = rightEffects[side][key];
+      if (typeof x === 'number' ? Math.abs(x - y) > 1e-6 : x !== y) return false;
+    }
+  }
+  const leftOrder = normalizeOrder(a.order), rightOrder = normalizeOrder(b.order);
+  if (leftOrder.some((stage, index) => stage !== rightOrder[index])) return false;
   return true;
 }
 
 export function restoreLibrary(saved) {
-  const presets = FACTORY_PRESETS.map(p => ({ ...p, dynamics: normalizeDynamics(p.dynamics) }));
+  const presets = FACTORY_PRESETS.map(p => ({ ...p, dynamics: normalizeDynamics(p.dynamics), effects: normalizeEffects(p.effects, p.presetA, p.presetB), order: normalizeOrder(p.order) }));
   const ids = new Set(presets.map(p => p.id));
   for (const candidate of Array.isArray(saved?.custom) ? saved.custom : []) {
     if (!validTone(candidate) || typeof candidate.id !== 'string' || !/^user-[A-Za-z0-9-]{1,90}$/.test(candidate.id)
       || ids.has(candidate.id) || typeof candidate.name !== 'string' || !candidate.name.trim()) continue;
-    presets.push({ id: candidate.id, name: candidate.name.trim().slice(0, 40), presetA: candidate.presetA, presetB: candidate.presetB, morph: candidate.morph, dynamics: normalizeDynamics(candidate.dynamics), factory: false });
+    presets.push({ id: candidate.id, name: candidate.name.trim().slice(0, 40), presetA: candidate.presetA, presetB: candidate.presetB, morph: candidate.morph, dynamics: normalizeDynamics(candidate.dynamics), effects: normalizeEffects(candidate.effects, candidate.presetA, candidate.presetB), order: normalizeOrder(candidate.order), factory: false });
     ids.add(candidate.id);
   }
   const slots = DEFAULT_SLOTS.map((fallback, index) => ids.has(saved?.slots?.[index]) ? saved.slots[index] : fallback);
@@ -62,7 +78,7 @@ export function serializeLibrary(library) {
   const candidates = Array.isArray(library?.presets) ? library.presets.filter(p => p && !p.factory) : [];
   const normalized = restoreLibrary({ custom: candidates, slots: library?.slots });
   return {
-    custom: normalized.presets.filter(p => !p.factory).map(({ id, name, presetA, presetB, morph, dynamics }) => ({ id, name, presetA, presetB, morph, dynamics })),
+    custom: normalized.presets.filter(p => !p.factory).map(({ id, name, presetA, presetB, morph, dynamics, effects, order }) => ({ id, name, presetA, presetB, morph, dynamics, effects, order })),
     slots: normalized.slots,
   };
 }

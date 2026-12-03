@@ -48,17 +48,24 @@ COOP/COEP headers and reloads once where the host does not supply them.
 **[Play QUAD](https://enormousbrain.com/lil-bot/amps/playground/)** · [Meet the amp collection](https://enormousbrain.com/lil-bot/amps/)
 
 QUAD brings the same tactile design to a browser instrument: an interactive 3D amp,
-two selectable effect chains, an A/B morph slider, clean comparison, and instant
-preset changes. “On the next bar” is an optional switch in Tone and Camera; it
-starts off each visit and syncs changes to beat one when playback has a known BPM.
-The featured riff is Jesse’s original guitar
-stem from “Weird & Pretty,” with a direct link to the full song on Spotify.
-The synthesized demo and local audio imports remain available.
-Save tones in a browser-local library and assign any five to the performance bank.
-Each tone includes an adjustable compressor and noise gate, with threshold,
-envelope timing, ratio, and makeup gain controls in the Dynamics tab.
-Optional on-device hand tracking maps one to five fingers to those slots; a closed
-fist bypasses effects. The same controls work with touch and keys.
+two selectable effect chains, an A/B morph slider, and clean comparison. Play
+Jesse’s guitar stem from “Weird & Pretty,” follow its Spotify link, try the
+synthesized demo, or open your own audio.
+
+Customize A/B opens a small slide-out editor with independent drive/fuzz, tone
+filter, delay, and reverb controls. Knobs and sliders apply edits as you move them;
+delay can use a manual time or a tempo division. In Dynamics, adjust the gate and
+compressor, then drag the six-stage signal chain or use Earlier/Later to reorder
+it. A gate after delay or reverb can deliberately chop the tails. Reordering
+rebuilds effect history with a short transition.
+
+Save complete sounds—including both sides’ parameters and signal order—in a
+browser-local library, then assign any five to the performance bank. Optional
+on-device hand tracking maps one to five fingers to those slots; a closed fist
+bypasses effects. Touch and keyboard controls work too. Presets change immediately
+by default. The optional “On the next bar” switch in Tone and Camera starts off
+each visit and syncs changes to beat one when playback has a known BPM.
+
 The app falls back to an interactive illustration when WebGL2 is unavailable.
 
 For a fresh checkout, `npm run prepare:amp` restores the verified camera WASM
