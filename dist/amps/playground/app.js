@@ -2,6 +2,8 @@ const $ = id => document.getElementById(id);
 const clamp = value => Math.max(0, Math.min(1, Number(value) || 0));
 const setText = (element, text) => { if (element.textContent !== String(text)) element.textContent = text; };
 const timeLabel = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+// Decoding at the device rate can make a 20-second file one sample shorter.
+const durationLabel = seconds => timeLabel(Math.round(seconds));
 const storageKey = 'enormousbrain.amp-playground.v1';
 
 async function boot() {
@@ -9,7 +11,9 @@ async function boot() {
   const { createGestureCamera } = await import('./camera.js');
   const { restoreLibrary, serializeLibrary, DEFAULT_SLOTS, sameTone } = await import('./presets.js');
   const { DEFAULT_DYNAMICS, normalizeDynamics } = await import('./dynamics.js');
+  const { FEATURED_RECORDING } = await import('./recordings.js');
   const engine = new AmpAudio();
+  engine.useRecording(FEATURED_RECORDING);
   engine.setMorph(0.5);
   engine.setVolume(0.55);
   let scene = null;
@@ -157,7 +161,7 @@ async function boot() {
     setText($('volume-value'), `${Math.round(state.volume * 100)}%`);
     $('bypass').setAttribute('aria-pressed', String(state.bypass));
     setText($('bypass-label'), state.bypass ? 'Effects off · dry signal' : 'Compare clean');
-    setText($('cue-mode'), state.bpm ? 'Playing: next bar · Paused: immediate' : 'Unknown tempo · changes apply immediately');
+    setText($('cue-mode'), state.bpm ? `Playing: next bar · ${state.source.tempoApproximate ? '≈' : ''}${state.bpm} BPM` : 'Unknown tempo · changes apply immediately');
     for (const button of document.querySelectorAll('[data-finish]')) {
       const selected = button.dataset.finish === finish;
       button.classList.toggle('selected', selected);
@@ -222,26 +226,39 @@ async function boot() {
   });
 
   function syncTrack(state) {
-    const signature = `${state.source.kind}|${state.source.title}|${state.bpm}|${state.duration}`;
+    const signature = `${state.source.kind}|${state.source.id}|${state.source.title}|${state.bpm}|${state.source.tempoApproximate}|${state.duration}`;
     if (signature === lastSource) return;
     lastSource = signature;
     const isDemo = state.source.kind === 'demo';
+    const isRecording = state.source.kind === 'recording';
+    const isFeatured = isRecording && state.source.id === FEATURED_RECORDING.id;
     setText($('track-title'), state.source.title);
-    setText($('track-credit'), isDemo ? `Synthesized demo · ${state.bpm} BPM · 4 bars` : `Local audio · ${state.bpm ? `${state.bpm} BPM` : 'Set BPM for bar sync'}`);
+    const tempoText = state.bpm ? `${state.source.tempoApproximate ? '≈' : ''}${state.bpm} BPM` : '';
+    setText($('track-credit'), isDemo ? `Synthesized demo · ${tempoText} · 4 bars` : isRecording ? `${state.source.artist} · ${tempoText || 'Guitar stem'}` : `Local audio · ${tempoText || 'Set BPM for bar sync'}`);
     $('demo-loop').classList.toggle('selected', isDemo);
     $('demo-loop').setAttribute('aria-pressed', String(isDemo));
+    $('recorded-loop').classList.toggle('selected', isFeatured);
+    $('recorded-loop').setAttribute('aria-pressed', String(isFeatured));
+    setText($('recorded-loop-credit'), `${FEATURED_RECORDING.artist} · ${FEATURED_RECORDING.duration} sec guitar stem`);
+    $('recorded-timing').hidden = !isFeatured;
+    setText($('recorded-timing'), `Pickup on 3 &${tempoText ? ` · ${tempoText}` : ''}. ${state.bpm ? 'Preset changes land on the next 1.' : 'Set a tempo for changes on the next 1.'}`);
     $('local-tempo').hidden = isDemo;
     $('tempo').value = state.bpm || '';
-    $('waveform').setAttribute('aria-label', `${state.source.title}, ${timeLabel(state.duration)} loop. Orange marks playback progress.`);
+    setText($('tempo-help'), isFeatured ? 'The first played note anchors the count at 3 &. Adjust BPM to fine-tune preset and echo timing. Playback speed stays the same; blank means preset changes apply immediately.' : 'Set the BPM for bar-synced changes. Use a seamless 4/4 loop that begins on beat one. This sets sync, not playback speed. Blank means changes happen immediately.');
+    $('waveform').setAttribute('aria-label', `${state.source.title}, ${durationLabel(state.duration)} loop. Orange marks playback progress.`);
     // Only verified, explicitly supplied track URLs become outbound song links.
     let songUrl = null;
     try {
       const parsed = new URL(state.source.spotifyUrl);
       if (parsed.protocol === 'https:' && parsed.hostname === 'open.spotify.com' && /^\/track\/[A-Za-z0-9]+/.test(parsed.pathname)) songUrl = parsed.href;
     } catch { /* The built-in demo and local files have no song link. */ }
-    $('spotify-link').hidden = !songUrl;
-    if (songUrl) $('spotify-link').href = songUrl;
-    else $('spotify-link').removeAttribute('href');
+    for (const id of ['spotify-link', 'track-song-link']) {
+      $(id).hidden = !songUrl;
+      if (songUrl) {
+        $(id).href = songUrl;
+        $(id).setAttribute('aria-label', `Listen to ${state.source.title} by ${state.source.artist} on Spotify`);
+      } else { $(id).removeAttribute('href'); $(id).removeAttribute('aria-label'); }
+    }
     waveformDirty = true;
   }
 
@@ -289,12 +306,14 @@ async function boot() {
     scene?.update({ ...state, presetSlot: slot, queuedPresetSlot: state.queued?.tone?.slot ?? null, queuedMorph: state.queued?.morph ?? null });
     const isPlaying = state.playing;
     $('audio-state').dataset.playing = String(isPlaying);
-    setText($('audio-state'), isPlaying ? state.bypass ? 'Playing clean' : 'Playing' : state.currentTime > 0 ? 'Paused' : 'Ready when you are');
-    setText($('play-label'), isPlaying ? 'Pause' : 'Play riff');
-    $('play-toggle').setAttribute('aria-label', isPlaying ? 'Pause riff' : 'Play riff');
+    const startingAudio = playingRequest && !isPlaying;
+    setText($('audio-state'), state.loadingSource ? 'Loading riff…' : isPlaying ? state.bypass ? 'Playing clean' : 'Playing' : startingAudio ? 'Starting audio…' : state.currentTime > 0 ? 'Paused' : 'Ready when you are');
+    setText($('play-label'), startingAudio ? 'Loading…' : isPlaying ? 'Pause' : 'Play riff');
+    $('play-toggle').setAttribute('aria-label', startingAudio ? 'Loading riff' : isPlaying ? 'Pause riff' : 'Play riff');
+    $('play-toggle').setAttribute('aria-busy', String(startingAudio));
     $('play-toggle').querySelector('.play-glyph').hidden = isPlaying;
     $('play-toggle').querySelector('.pause-glyph').hidden = !isPlaying;
-    setText($('position'), `${timeLabel(state.currentTime)} / ${timeLabel(state.duration)}`);
+    setText($('position'), `${timeLabel(state.currentTime)} / ${durationLabel(state.duration)}`);
     setText($('now-tone'), state.bypass ? 'DRY' : currentPreset(state)?.name || describeMorph(state.morph));
     setText($('next-tone'), state.queued ? `${state.queued.tone?.name || describeMorph(state.queued.morph)} · ${state.queued.countdown.toFixed(1)}s` : '—');
     $('cancel-cue').hidden = !state.queued;
@@ -316,8 +335,8 @@ async function boot() {
       // This call resumes audio synchronously inside the user's click/key event.
       const playing = engine.play();
       $('play-toggle').disabled = true;
-      await playing;
-      setStatus('');
+      const started = await playing;
+      if (started) setStatus('');
     } catch (error) { setStatus(error.message || 'The audio could not start. Tap Play to try again.'); }
     finally { playingRequest = false; $('play-toggle').disabled = loadingAudio; }
   }
@@ -378,6 +397,7 @@ async function boot() {
     setStatus('Five slots restored. Your saved sounds stay in the library.');
   });
   $('cancel-cue').addEventListener('click', () => { engine.cancelQueued(); setStatus('Queued change canceled.'); });
+  $('recorded-loop').addEventListener('click', () => { engine.useRecording(FEATURED_RECORDING); syncControls(); syncTrack(engine.getState()); setStatus(`${FEATURED_RECORDING.title} is ready. Tap Play when you are.`); });
   $('demo-loop').addEventListener('click', () => { engine.useDemo(); syncControls(); syncTrack(engine.getState()); setStatus('Demo riff ready. Tap Play when you are.'); });
   $('audio-file').addEventListener('change', async event => {
     const file = event.target.files?.[0];
@@ -385,6 +405,7 @@ async function boot() {
     loadingAudio = true;
     $('play-toggle').disabled = true;
     $('demo-loop').disabled = true;
+    $('recorded-loop').disabled = true;
     $('audio-file').disabled = true;
     setStatus(`Opening ${file.name} on your device…`);
     try {
@@ -393,8 +414,9 @@ async function boot() {
     } catch (error) { setStatus(error.message || 'That audio could not be opened. Try a short WAV or MP3 loop.'); }
     finally {
       loadingAudio = false;
-      $('play-toggle').disabled = false;
+      $('play-toggle').disabled = playingRequest;
       $('demo-loop').disabled = false;
+      $('recorded-loop').disabled = false;
       $('audio-file').disabled = false;
       event.target.value = '';
     }

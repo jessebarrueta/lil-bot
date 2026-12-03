@@ -15,7 +15,7 @@ const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_FILE_SECONDS = 120;
 const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, Number.isFinite(Number(value)) ? Number(value) : min));
 const presetById = id => PRESETS.find(preset => preset.id === id);
-const demoMetadata = () => ({ id: 'workshop-riff', title: 'Workshop riff', artist: 'Synthesized demo · not a recorded song', kind: 'demo', bpm: DEMO_BPM, bars: 4, spotifyUrl: null });
+const demoMetadata = () => ({ id: 'workshop-riff', title: 'Workshop riff', artist: 'Synthesized demo · not a recorded song', kind: 'demo', bpm: DEMO_BPM, bars: 4, beatAnchor: { time: 0, beat: 0 }, tempoApproximate: false, spotifyUrl: null });
 
 // Convex gain weights keep correlated A/B paths from becoming louder at the center.
 export function mixGains(morph) {
@@ -29,16 +29,25 @@ export function nextBarTime(now, origin, bpm, beatsPerBar = 4, minimumLead = 0.0
   return origin + Math.ceil((now + minimumLead - origin) / barSeconds) * barSeconds;
 }
 
-// A local file can end partway through a bar. Its first sample is still the
-// declared downbeat, so restart the cue grid at every loop, like the beat display.
-export function nextLoopBarTime(now, origin, bpm, duration, beatsPerBar = 4, minimumLead = 0.065) {
+// Restart the cue grid at each loop, preserving a recording's pickup phase.
+// downbeatOffset is the audio position of beat one, and can precede the file.
+// Returning now explicitly requests immediate application when no downbeat can
+// exist inside a very short anchored loop; the file seam is never invented as one.
+export function nextLoopBarTime(now, origin, bpm, duration, beatsPerBar = 4, minimumLead = 0.065, downbeatOffset = 0) {
   if (!Number.isFinite(duration) || duration <= 0) return nextBarTime(now, origin, bpm, beatsPerBar, minimumLead);
+  if (!Number.isFinite(bpm) || bpm <= 0) return now;
+  const barSeconds = beatsPerBar * 60 / bpm;
+  const offset = Number.isFinite(downbeatOffset) ? downbeatOffset : 0;
+  let firstDownbeat = ((offset % barSeconds) + barSeconds) % barSeconds;
+  if (firstDownbeat < 1e-9 || barSeconds - firstDownbeat < 1e-9) firstDownbeat = 0;
+  if (firstDownbeat >= duration - 1e-9) return now;
   const earliest = now + minimumLead;
   const cycle = Math.max(0, Math.floor((earliest - origin) / duration));
   const loopOrigin = origin + cycle * duration;
-  if (loopOrigin >= now && loopOrigin >= earliest - 1e-9) return loopOrigin;
-  const bar = nextBarTime(now, loopOrigin, bpm, beatsPerBar, minimumLead);
-  return Math.min(bar, loopOrigin + duration);
+  const barIndex = Math.max(0, Math.ceil((earliest - loopOrigin - firstDownbeat - 1e-9) / barSeconds));
+  const candidate = loopOrigin + firstDownbeat + barIndex * barSeconds;
+  if (candidate < loopOrigin + duration - 1e-9) return candidate;
+  return loopOrigin + duration + firstDownbeat;
 }
 
 function randomGenerator(seed) {
@@ -184,6 +193,12 @@ export class AmpAudio {
     this._gate = null;
     this._dynamicsPromise = null;
     this._dynamicsError = null;
+    this._recordingUrl = null;
+    this._recordingCache = new Map();
+    this._sourceLoad = null;
+    this._sourceAbort = null;
+    this._loadingSource = false;
+    this._sourceError = null;
   }
 
   _ensureContext() {
@@ -408,6 +423,11 @@ export class AmpAudio {
 
   _delaySeconds() { return this.bpm ? 60 / this.bpm * 0.75 : 0.31; }
 
+  _downbeatOffset() {
+    const anchor = this.source.beatAnchor || { time: 0, beat: 0 };
+    return this.bpm ? anchor.time - anchor.beat * 60 / this.bpm : 0;
+  }
+
   _ensureBuffer() {
     if (!this._buffer && this.source.kind === 'demo') {
       this._buffer = this.context.createBuffer(2, this._demo.channels[0].length, this._demo.sampleRate);
@@ -415,12 +435,104 @@ export class AmpAudio {
     }
   }
 
+  _invalidateSourceLoad() {
+    ++this._loadGeneration;
+    this._sourceAbort?.abort();
+    this._sourceAbort = null;
+    this._sourceLoad = null;
+    this._loadingSource = false;
+    this._sourceError = null;
+  }
+
+  useRecording(recording) {
+    if (this._disposed) throw new Error('This audio session has closed. Reload the playground to start again.');
+    if (!recording || typeof recording.url !== 'string' || !recording.url || typeof recording.title !== 'string') throw new Error('Choose a recording from the riff collection.');
+    const base = new URL(import.meta.url);
+    const url = new URL(recording.url, base);
+    if (url.origin !== base.origin || url.protocol !== base.protocol || url.username || url.password) throw new Error('Riff recordings must come from this site.');
+    const duration = Number(recording.duration);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_FILE_SECONDS) throw new Error('This recording needs a valid duration of up to two minutes.');
+    const waveform = recording.waveform;
+    if ((!Array.isArray(waveform) && !ArrayBuffer.isView(waveform)) || waveform.length !== 160 || !Array.from(waveform).every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)) throw new Error('This recording needs its preview waveform.');
+    const anchor = recording.beatAnchor || { time: 0, beat: 0 };
+    if (typeof anchor !== 'object' || !Number.isFinite(anchor.time) || anchor.time < 0 || anchor.time >= duration || !Number.isFinite(anchor.beat) || anchor.beat < 0 || anchor.beat >= this.beatsPerBar) throw new Error('This recording needs a valid beat anchor within the clip and its 4/4 bar.');
+    this.pause();
+    this._invalidateSourceLoad();
+    const bpm = typeof recording.bpm === 'number' && Number.isFinite(recording.bpm) && recording.bpm >= 40 && recording.bpm <= 240 ? recording.bpm : null;
+    this.source = {
+      id: String(recording.id || url.pathname), kind: 'recording', title: recording.title,
+      artist: String(recording.artist || ''), url: recording.url,
+      bpm, bars: Number.isInteger(recording.bars) && recording.bars > 0 ? recording.bars : null,
+      beatAnchor: { time: anchor.time, beat: anchor.beat }, tempoApproximate: recording.tempoApproximate === true,
+      duration, spotifyUrl: typeof recording.spotifyUrl === 'string' ? recording.spotifyUrl : null,
+    };
+    this.bpm = bpm;
+    this._recordingUrl = url.href;
+    this._buffer = this._recordingCache.get(url.href) || null;
+    this._duration = this._buffer?.duration || duration;
+    this._offset = 0;
+    this._waveform = Float32Array.from(waveform);
+    if (this.context) {
+      this._applyPreset(this._chainA, this.presetA);
+      this._applyPreset(this._chainB, this.presetB);
+    }
+  }
+
+  async _loadRecordingBuffer() {
+    if (this.source.kind !== 'recording' || this._buffer) return true;
+    if (this._sourceLoad) return this._sourceLoad;
+    const generation = this._loadGeneration;
+    const url = this._recordingUrl;
+    const title = this.source.title;
+    const context = this._ensureContext();
+    const controller = new AbortController();
+    this._sourceAbort = controller;
+    this._loadingSource = true;
+    this._sourceError = null;
+    const current = () => !this._disposed && generation === this._loadGeneration && this.source.kind === 'recording' && this._recordingUrl === url;
+    this._sourceLoad = (async () => {
+      try {
+        // Install the in-flight promise before even a synchronous fetch failure.
+        await Promise.resolve();
+        if (!current()) return false;
+        const response = await fetch(url, { signal: controller.signal, credentials: 'same-origin', mode: 'same-origin' });
+        if (!current()) return false;
+        if (!response.ok) throw new Error(`The audio request returned ${response.status}.`);
+        const announcedSize = Number(response.headers?.get('content-length'));
+        if (Number.isFinite(announcedSize) && announcedSize > MAX_FILE_BYTES) throw new Error('The recording is larger than the 30 MB playback limit.');
+        const bytes = await response.arrayBuffer();
+        if (!current()) return false;
+        if (!bytes.byteLength || bytes.byteLength > MAX_FILE_BYTES) throw new Error('The recording is empty or larger than the 30 MB playback limit.');
+        const buffer = await context.decodeAudioData(bytes);
+        if (!current()) return false;
+        if (!buffer.duration || buffer.duration > MAX_FILE_SECONDS) throw new Error('The recording must be no longer than two minutes.');
+        this._buffer = buffer;
+        this._duration = buffer.duration;
+        this.source = { ...this.source, duration: buffer.duration };
+        this._recordingCache.set(url, buffer);
+        if (this._recordingCache.size > 3) this._recordingCache.delete(this._recordingCache.keys().next().value);
+        return true;
+      } catch (error) {
+        if (!current() || error.name === 'AbortError') return false;
+        this._sourceError = `${title} could not load. Check your connection and tap Play to retry. ${error.message || ''}`;
+        throw new Error(this._sourceError);
+      } finally {
+        if (current()) {
+          this._loadingSource = false;
+          this._sourceLoad = null;
+          this._sourceAbort = null;
+        }
+      }
+    })();
+    return this._sourceLoad;
+  }
+
   async play() {
     // The context and resume request happen before any await, preserving user activation.
     const context = this._ensureContext();
     const generation = ++this._playGeneration;
     const unlock = context.state !== 'running' ? context.resume() : Promise.resolve();
-    await Promise.all([unlock, this._prepareDynamics()]);
+    await Promise.all([unlock, this._prepareDynamics(), this._loadRecordingBuffer()]);
     if (this._disposed || generation !== this._playGeneration) return false;
     if (this._dynamicsError) throw new Error(this._dynamicsError);
     if (context.state !== 'running') throw new Error('Audio is paused by your browser. Tap Play again to enable sound.');
@@ -474,7 +586,9 @@ export class AmpAudio {
     if (!file || typeof file.arrayBuffer !== 'function') throw new Error('Choose an audio file from your device.');
     if (file.size > MAX_FILE_BYTES) throw new Error('Choose an audio file smaller than 30 MB. A short dry guitar loop works best.');
     if (file.size === 0) throw new Error('That file is empty. Choose an audio recording.');
-    const generation = ++this._loadGeneration;
+    this.pause();
+    this._invalidateSourceLoad();
+    const generation = this._loadGeneration;
     // Decoding may create a suspended context; importing never starts playback.
     const context = this._ensureContext();
     let buffer;
@@ -488,10 +602,11 @@ export class AmpAudio {
     if (!buffer.duration || buffer.duration > MAX_FILE_SECONDS) throw new Error('Use a loop up to two minutes long. Trim the stem and try again.');
     this.pause();
     this._buffer = buffer;
+    this._recordingUrl = null;
     this._duration = buffer.duration;
     this._offset = 0;
     this.bpm = null;
-    this.source = { id: 'local-file', title: file.name || 'Your audio', artist: 'Local audio · stays on this device', kind: 'local', bpm: null, bars: null, spotifyUrl: null };
+    this.source = { id: 'local-file', title: file.name || 'Your audio', artist: 'Local audio · stays on this device', kind: 'local', bpm: null, bars: null, beatAnchor: { time: 0, beat: 0 }, tempoApproximate: false, spotifyUrl: null };
     this._waveform = makeWaveform(Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, index) => buffer.getChannelData(index)));
     this._applyPreset(this._chainA, this.presetA);
     this._applyPreset(this._chainB, this.presetB);
@@ -499,8 +614,9 @@ export class AmpAudio {
   }
 
   useDemo() {
-    ++this._loadGeneration;
+    this._invalidateSourceLoad();
     this.pause();
+    this._recordingUrl = null;
     this.source = demoMetadata();
     this.bpm = DEMO_BPM;
     this._buffer = null;
@@ -570,7 +686,8 @@ export class AmpAudio {
     }
     if (Math.abs(this.morph - morph) < 0.001) return null;
     const now = this.context.currentTime;
-    const at = nextLoopBarTime(now, this._origin, this.bpm, this._duration, this.beatsPerBar);
+    const at = nextLoopBarTime(now, this._origin, this.bpm, this._duration, this.beatsPerBar, 0.065, this._downbeatOffset());
+    if (at <= now) { this.setMorph(morph); return null; }
     const [a, b] = mixGains(morph);
     // These events run on the audio clock, even if rendering is delayed.
     this._chainA.blend.gain.setTargetAtTime(a, at, 0.012);
@@ -591,16 +708,18 @@ export class AmpAudio {
       dynamics: normalizeDynamics(value.dynamics),
     };
     this.cancelQueued();
-    if (!this.context || !this.playing || !this.bpm) {
+    const applyImmediately = () => {
       this.setPair(tone.presetA, tone.presetB);
       this.setMorph(tone.morph);
       this.setDynamics(tone.dynamics);
       this.setBypass(false);
       this.tone = tone;
       return null;
-    }
+    };
+    if (!this.context || !this.playing || !this.bpm) return applyImmediately();
     const now = this.context.currentTime;
-    const at = nextLoopBarTime(now, this._origin, this.bpm, this._duration, this.beatsPerBar);
+    const at = nextLoopBarTime(now, this._origin, this.bpm, this._duration, this.beatsPerBar, 0.065, this._downbeatOffset());
+    if (at <= now) return applyImmediately();
     this._applyPreset(this._chainA, tone.presetA, at);
     this._applyPreset(this._chainB, tone.presetB, at);
     this._applyDynamics(tone.dynamics, at);
@@ -640,7 +759,7 @@ export class AmpAudio {
     if (bpm !== null && (!Number.isFinite(bpm) || bpm < 40 || bpm > 240)) throw new Error('Enter a tempo between 40 and 240 BPM.');
     this.cancelQueued();
     this.bpm = bpm;
-    this.source = { ...this.source, bpm };
+    this.source = { ...this.source, bpm, tempoApproximate: false };
     if (this.context) {
       const now = this.context.currentTime;
       smooth(this._chainA.delay.delayTime, this._delaySeconds(), now, 0.06);
@@ -660,12 +779,15 @@ export class AmpAudio {
       this._level = Math.min(1, rms * 5.5) * 0.6 + this._level * 0.4;
     } else this._level *= 0.78;
     const currentTime = this._position();
-    const beatPosition = this.bpm ? currentTime * this.bpm / 60 : 0;
+    const anchor = this.source.beatAnchor || { time: 0, beat: 0 };
+    const beatPosition = this.bpm ? (currentTime - anchor.time) * this.bpm / 60 + anchor.beat : 0;
+    const wholeBeat = Math.floor(beatPosition + 1e-9);
     return {
       playing: Boolean(running), morph: this.morph, presetA: this.presetA, presetB: this.presetB,
       bypass: this.bypass, volume: this.volume, bpm: this.bpm, beatsPerBar: this.beatsPerBar,
-      beat: this.bpm ? Math.floor(beatPosition) % this.beatsPerBar + 1 : 0,
-      bar: this.bpm ? Math.floor(beatPosition / this.beatsPerBar) + 1 : 0,
+      beat: this.bpm ? ((wholeBeat % this.beatsPerBar) + this.beatsPerBar) % this.beatsPerBar + 1 : 0,
+      bar: this.bpm ? Math.floor((beatPosition + 1e-9) / this.beatsPerBar) + 1 : 0,
+      beatPosition,
       progress: this._duration ? currentTime / this._duration : 0,
       duration: this._duration, currentTime, level: this._level,
       queued: this._queued ? { ...this._queued, ...(this._queued.tone ? { tone: { ...this._queued.tone, dynamics: normalizeDynamics(this._queued.tone.dynamics) } } : {}), countdown: Math.max(0, this._queued.at - this.context.currentTime) } : null,
@@ -673,7 +795,9 @@ export class AmpAudio {
       dynamics: normalizeDynamics(this.dynamics),
       dynamicsError: this._dynamicsError,
       compressionReduction: this._compressor?.reduction || 0,
-      source: { ...this.source },
+      loadingSource: this._loadingSource,
+      sourceError: this._sourceError,
+      source: { ...this.source, beatAnchor: { ...anchor } },
     };
   }
 
@@ -681,12 +805,13 @@ export class AmpAudio {
 
   dispose() {
     if (this._disposed) return;
-    ++this._loadGeneration;
+    this._invalidateSourceLoad();
     this.pause();
     this._disposed = true;
     for (const node of this._nodes) { try { node.disconnect(); } catch { /* Already disconnected. */ } }
     this._nodes = [];
     if (this.context && this.context.state !== 'closed') this.context.close().catch(() => {});
     this._buffer = null;
+    this._recordingCache.clear();
   }
 }

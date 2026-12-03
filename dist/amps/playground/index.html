@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="description" content="Meet QUAD. Play a riff, blend two tones, and cue your next sound with a gesture in the Enormous Brain amp playground.">
+  <meta name="description" content="Play a guitar stem from Weird &amp; Pretty by Jesse from the Future. Blend tones, shape the dynamics, and cue your next sound with QUAD.">
   <meta name="theme-color" content="#f6f5f0">
   <title>Amp Playground — Enormous Brain</title>
   <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
@@ -106,11 +106,14 @@
 
         <section id="panel-loop" role="tabpanel" aria-labelledby="tab-loop" hidden>
           <div class="section-heading"><h2>Something to play with</h2></div>
-          <button class="loop-choice selected" id="demo-loop" aria-pressed="true"><span class="record-icon" aria-hidden="true"><i></i></span><span><strong>Workshop riff</strong><small>Synthesized demo · 92 BPM · 4 bars</small></span><span class="choice-check" aria-hidden="true">✓</span></button>
-          <p class="body-copy">A plucked-string sketch for trying the amp. Jesse’s recorded guitar stems and their full-song links will join the collection here.</p>
+          <p class="eyebrow featured-label">FROM JESSE’S SONGBOOK</p>
+          <button class="loop-choice selected featured-loop" id="recorded-loop" aria-pressed="true"><span class="record-icon" aria-hidden="true"><i></i></span><span><strong>Weird &amp; Pretty</strong><small id="recorded-loop-credit">Jesse from the Future · 20 sec guitar stem</small></span><span class="choice-check" aria-hidden="true">✓</span></button>
+          <a id="spotify-link" class="full-song" href="https://open.spotify.com/track/66VwW48NhOrtKDOPIcr5PQ" target="_blank" rel="noopener noreferrer">Listen to the full song on Spotify</a>
+          <p class="panel-hint" id="recorded-timing">Pickup on 3 &amp; · ≈107 BPM. Preset changes land on the next 1.</p>
+          <p class="body-copy">A piece of the original guitar recording, straight from Jesse’s session. Keep it playing while you find your sound, then follow the riff back to the full song.</p>
+          <button class="loop-choice" id="demo-loop" aria-pressed="false"><span class="record-icon" aria-hidden="true"><i></i></span><span><strong>Workshop riff</strong><small>Synthesized demo · 92 BPM · 4 bars</small></span><span class="choice-check" aria-hidden="true">✓</span></button>
           <div class="import-card"><h3>Bring your own riff</h3><p>Open a dry guitar loop and give it a new personality. Audio stays on your device.</p><label class="file-button" for="audio-file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 15v5h14v-5"/></svg>Choose an audio file</label><input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" class="visually-hidden"><small>WAV, MP3, or another supported audio file.<br>Up to 30 MB / 2 minutes.</small></div>
-          <div class="local-tempo" id="local-tempo" hidden><label for="tempo">Your loop’s tempo <span>BPM</span></label><input id="tempo" type="number" min="40" max="240" step="1" inputmode="numeric" placeholder="e.g. 92" aria-describedby="tempo-help"><p id="tempo-help">Set the BPM for bar-synced changes. Use a seamless 4/4 loop that begins on beat one. This sets sync, not playback speed. Blank means changes happen immediately.</p></div>
-          <a id="spotify-link" class="full-song" target="_blank" rel="noopener noreferrer" hidden>Listen to the full song on Spotify</a>
+          <div class="local-tempo" id="local-tempo" hidden><label for="tempo">Loop tempo <span>BPM</span></label><input id="tempo" type="number" min="40" max="240" step="1" inputmode="numeric" placeholder="e.g. 92" aria-describedby="tempo-help"><p id="tempo-help">Set the BPM for bar-synced changes. Use a seamless 4/4 loop that begins on beat one. This sets sync, not playback speed. Blank means changes happen immediately.</p></div>
           <details class="about"><summary>About the experiment</summary><p>QUAD is an amp concept from Jesse’s workbench. This playground uses browser effects to explore its controls; the physical amp is still in development.</p><p>The orange slider blends two independent effect chains. Clean comparison keeps the loop in the same place. The big knob controls the volume.</p><a href="../">Meet QUAD, DUO, and SUB</a></details>
         </section>
 
@@ -137,8 +140,8 @@
     </section>
 
     <section class="transport" aria-label="Loop player">
-      <div class="transport-top"><button id="play-toggle" class="play-toggle" disabled aria-label="Play riff"><svg class="play-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7Z"/></svg><svg class="pause-glyph" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 5v14M16 5v14"/></svg><span id="play-label">Play riff</span></button><div class="track-info"><strong id="track-title">Workshop riff</strong><span id="track-credit">Synthesized demo · 92 BPM · 4 bars</span></div><div class="volume-control"><label for="volume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 5-6 5H2v4h3l6 5ZM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span class="visually-hidden">Master volume</span></label><input id="volume" type="range" min="0" max="100" step="1" value="55"><output id="volume-value" for="volume">55%</output></div></div>
-      <div class="waveform-row"><div class="waveform-wrap"><canvas id="waveform" role="img" aria-label="Loop waveform and playback position"></canvas><div class="waveform-playhead" id="waveform-playhead"></div></div><output id="position">0:00 / 0:10</output><div class="beat-lights" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
+      <div class="transport-top"><button id="play-toggle" class="play-toggle" disabled aria-label="Play riff"><svg class="play-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7Z"/></svg><svg class="pause-glyph" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 5v14M16 5v14"/></svg><span id="play-label">Play riff</span></button><div class="track-info"><strong id="track-title">Weird &amp; Pretty</strong><span id="track-credit">Jesse from the Future · ≈107 BPM</span><a id="track-song-link" class="track-song-link" href="https://open.spotify.com/track/66VwW48NhOrtKDOPIcr5PQ" target="_blank" rel="noopener noreferrer">Full song on Spotify</a></div><div class="volume-control"><label for="volume"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 5-6 5H2v4h3l6 5ZM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span class="visually-hidden">Master volume</span></label><input id="volume" type="range" min="0" max="100" step="1" value="55"><output id="volume-value" for="volume">55%</output></div></div>
+      <div class="waveform-row"><div class="waveform-wrap"><canvas id="waveform" role="img" aria-label="Loop waveform and playback position"></canvas><div class="waveform-playhead" id="waveform-playhead"></div></div><output id="position">0:00 / 0:20</output><div class="beat-lights" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
       <p class="transport-note">Interactive concept · Browser effects<span>Space to play / pause</span></p>
     </section>
   </main>

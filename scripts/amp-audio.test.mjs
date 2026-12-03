@@ -379,3 +379,237 @@ test('unsupported worklets report a gate startup error instead of silently playi
     assert.match(amp.getState().dynamicsError, /noise gate/);
   } finally { amp.dispose(); globalThis.AudioContext = previous; }
 });
+
+const RECORDING = Object.freeze({ id: 'weird-pretty-riff', kind: 'recording', title: 'Weird & Pretty', artist: 'Jesse from the Future', url: './audio/weird-pretty-riff.wav', bpm: null, bars: null, duration: 20, waveform: Array(160).fill(0.12), spotifyUrl: 'https://open.spotify.com/track/66VwW48NhOrtKDOPIcr5PQ' });
+const turn = () => new Promise(resolve => setImmediate(resolve));
+const audioResponse = () => ({ ok: true, status: 200, headers: { get: () => '20' }, arrayBuffer: async () => new ArrayBuffer(20) });
+
+test('recording selection is lazy, keeps honest metadata, and rejects off-site URLs', () => {
+  const originalFetch = globalThis.fetch;
+  let requests = 0; globalThis.fetch = () => { requests++; throw new Error('must not fetch'); };
+  const amp = new AmpAudio();
+  try {
+    amp.useRecording(RECORDING);
+    const state = amp.getState();
+    assert.equal(requests, 0);
+    assert.equal(amp.context, null);
+    assert.equal(state.playing, false);
+    assert.equal(state.loadingSource, false);
+    assert.equal(state.duration, 20);
+    assert.equal(state.bpm, null);
+    assert.equal(state.source.bars, null);
+    assert.equal(state.source.kind, 'recording');
+    assert.equal(state.source.title, 'Weird & Pretty');
+    assert.equal(state.source.artist, 'Jesse from the Future');
+    assert.equal(state.source.spotifyUrl, RECORDING.spotifyUrl);
+    assert.equal(amp.getWaveform().length, 160);
+    assert.throws(() => amp.useRecording({ ...RECORDING, url: 'https://unrelated.example/riff.wav' }), /this site/);
+    amp.useDemo();
+    assert.equal(amp.getState().source.kind, 'demo');
+    assert.equal(amp.getState().source.spotifyUrl, null);
+  } finally { amp.dispose(); globalThis.fetch = originalFetch; }
+});
+
+test('Play unlocks first, lazily fetches and decodes the recording, then reuses its buffer', async () => {
+  const originalContext = globalThis.AudioContext, originalFetch = globalThis.fetch;
+  globalThis.AudioContext = AudioContextFixture;
+  let requests = 0, requestOptions, requestUrl;
+  globalThis.fetch = async (url, options) => { requests++; requestOptions = options; requestUrl = url; return audioResponse(); };
+  const amp = new AmpAudio();
+  try {
+    amp.useRecording(RECORDING);
+    const playing = amp.play();
+    assert.equal(typeof amp.context.finishResume, 'function', 'unlock must already be requested inside Play');
+    assert.equal(amp.getState().loadingSource, true);
+    assert.equal(amp.context.sources.length, 0);
+    amp.context.finishResume();
+    await turn();
+    amp.context.finishDecode(amp.context.createBuffer(2, 160000, 8000));
+    assert.equal(await playing, true);
+    assert.equal(amp.getState().loadingSource, false);
+    assert.equal(amp.getState().source.kind, 'recording');
+    assert.equal(amp.getState().source.spotifyUrl, RECORDING.spotifyUrl);
+    assert.equal(amp.getState().duration, 20);
+    assert.equal(requestOptions.mode, 'same-origin');
+    assert.match(requestUrl, /\/playground\/audio\/weird-pretty-riff\.wav$/);
+    amp.pause(); await amp.play();
+    assert.equal(requests, 1, 'pause/resume must not download again');
+    amp.useDemo(); amp.useRecording(RECORDING); await amp.play();
+    assert.equal(requests, 1, 'returning to this recording can reuse its decoded buffer');
+  } finally { amp.dispose(); globalThis.AudioContext = originalContext; globalThis.fetch = originalFetch; }
+});
+
+test('source changes abort recorded fetching and ignore late decoding without autoplay', async () => {
+  const originalContext = globalThis.AudioContext, originalFetch = globalThis.fetch;
+  globalThis.AudioContext = AudioContextFixture;
+  let resolveFetch, signal;
+  globalThis.fetch = (url, options) => { signal = options.signal; return new Promise(resolve => { resolveFetch = resolve; }); };
+  const amp = new AmpAudio();
+  try {
+    amp.useRecording(RECORDING);
+    const pending = amp.play(); amp.context.finishResume(); await turn();
+    amp.useDemo();
+    assert.equal(signal.aborted, true);
+    resolveFetch(audioResponse());
+    assert.equal(await pending, false);
+    assert.equal(amp.getState().source.kind, 'demo');
+    assert.equal(amp.getState().source.spotifyUrl, null);
+    assert.equal(amp.context.sources.length, 0);
+    globalThis.fetch = async () => audioResponse();
+    amp.useRecording(RECORDING);
+    const decoding = amp.play(); await turn();
+    const finishDecode = amp.context.finishDecode;
+    amp.useDemo();
+    finishDecode(amp.context.createBuffer(2, 160000, 8000));
+    assert.equal(await decoding, false);
+    assert.equal(amp.getState().source.kind, 'demo');
+    assert.equal(amp.getState().loadingSource, false);
+    assert.equal(amp.context.sources.length, 0);
+  } finally { amp.dispose(); globalThis.AudioContext = originalContext; globalThis.fetch = originalFetch; }
+});
+
+test('pausing during a recording load prevents late playback while retaining the useful decoded buffer', async () => {
+  const originalContext = globalThis.AudioContext, originalFetch = globalThis.fetch;
+  globalThis.AudioContext = AudioContextFixture;
+  let requests = 0; globalThis.fetch = async () => { requests++; return audioResponse(); };
+  const amp = new AmpAudio();
+  try {
+    amp.useRecording(RECORDING);
+    const playing = amp.play(); amp.context.finishResume(); await turn();
+    amp.pause();
+    amp.context.finishDecode(amp.context.createBuffer(2, 160000, 8000));
+    assert.equal(await playing, false);
+    assert.equal(amp.context.sources.length, 0);
+    assert.equal(amp.getState().source.kind, 'recording');
+    assert.equal(amp.getState().loadingSource, false);
+    assert.equal(await amp.play(), true);
+    assert.equal(requests, 1);
+  } finally { amp.dispose(); globalThis.AudioContext = originalContext; globalThis.fetch = originalFetch; }
+});
+
+test('recording failures are clear and retryable; local imports discard recording links', async () => {
+  const originalContext = globalThis.AudioContext, originalFetch = globalThis.fetch;
+  globalThis.AudioContext = AudioContextFixture;
+  globalThis.fetch = () => { throw new Error('connection failed'); };
+  const amp = new AmpAudio();
+  try {
+    amp.useRecording(RECORDING);
+    const failed = amp.play(); amp.context.finishResume();
+    await assert.rejects(failed, /Weird & Pretty could not load.*retry/);
+    assert.equal(amp.getState().loadingSource, false);
+    assert.match(amp.getState().sourceError, /connection failed/);
+    assert.equal(amp.getState().source.kind, 'recording');
+    globalThis.fetch = async () => audioResponse();
+    const retry = amp.play(); await turn();
+    amp.context.finishDecode(amp.context.createBuffer(2, 160000, 8000));
+    assert.equal(await retry, true);
+    assert.equal(amp.getState().sourceError, null);
+    const imported = amp.loadFile({ name: 'private-riff.wav', size: 20, arrayBuffer: async () => new ArrayBuffer(20) });
+    await turn();
+    amp.context.finishDecode(amp.context.createBuffer(1, 8000, 8000));
+    assert.equal(await imported, true);
+    assert.equal(amp.getState().source.kind, 'local');
+    assert.equal(amp.getState().source.title, 'private-riff.wav');
+    assert.equal(amp.getState().source.spotifyUrl, null);
+    assert.equal(amp.getState().playing, false);
+  } finally { amp.dispose(); globalThis.AudioContext = originalContext; globalThis.fetch = originalFetch; }
+});
+
+test('disposing during a recording fetch aborts it and prevents source resurrection', async () => {
+  const originalContext = globalThis.AudioContext, originalFetch = globalThis.fetch;
+  globalThis.AudioContext = AudioContextFixture;
+  let finish, signal;
+  globalThis.fetch = (url, options) => { signal = options.signal; return new Promise(resolve => { finish = resolve; }); };
+  const amp = new AmpAudio();
+  try {
+    amp.useRecording(RECORDING);
+    const playing = amp.play(); amp.context.finishResume(); await turn();
+    amp.dispose();
+    assert.equal(signal.aborted, true);
+    finish(audioResponse());
+    assert.equal(await playing, false);
+    assert.equal(amp.context.sources.length, 0);
+    assert.equal(amp.getState().loadingSource, false);
+  } finally { amp.dispose(); globalThis.AudioContext = originalContext; globalThis.fetch = originalFetch; }
+});
+
+const PICKUP = Object.freeze({ ...RECORDING, bpm: 107, tempoApproximate: true, beatAnchor: { time: 39211 / 48000, beat: 2.5 } });
+
+test('pickup metadata is validated and cloned; manual tempo retains the anchor but clears approximate status', () => {
+  const amp = new AmpAudio();
+  try {
+    amp.useRecording(PICKUP);
+    let state = amp.getState();
+    assert.equal(state.source.tempoApproximate, true);
+    assert.deepEqual(state.source.beatAnchor, PICKUP.beatAnchor);
+    assert.equal(state.beat, 2, 'the preserved file lead-in begins during beat two, not on a fabricated downbeat');
+    state.source.beatAnchor.time = 0;
+    assert.equal(amp.getState().source.beatAnchor.time, 39211 / 48000);
+    assert.throws(() => amp.useRecording({ ...PICKUP, beatAnchor: { time: -1, beat: 2.5 } }), /valid beat anchor/);
+    assert.throws(() => amp.useRecording({ ...PICKUP, beatAnchor: { time: 0.8, beat: 4 } }), /valid beat anchor/);
+    amp.setTempo(106);
+    state = amp.getState();
+    assert.equal(state.source.tempoApproximate, false);
+    assert.deepEqual(state.source.beatAnchor, PICKUP.beatAnchor);
+    amp.useDemo();
+    assert.deepEqual(amp.getState().source.beatAnchor, { time: 0, beat: 0 });
+  } finally { amp.dispose(); }
+});
+
+test('anchored downbeats follow the pickup through the file seam and never invent a seam downbeat', () => {
+  const offset = PICKUP.beatAnchor.time - PICKUP.beatAnchor.beat * 60 / PICKUP.bpm;
+  const first = PICKUP.beatAnchor.time + (4 - PICKUP.beatAnchor.beat) * 60 / PICKUP.bpm;
+  assert.ok(Math.abs(offset - -0.5849733255451714) < 1e-9);
+  assert.ok(Math.abs(first - 1.6580173286604363) < 1e-9);
+  assert.ok(Math.abs(nextLoopBarTime(0.9, 0, 107, 20, 4, 0.065, offset) - first) < 1e-9);
+  assert.ok(Math.abs(nextLoopBarTime(19.8, 0, 107, 20, 4, 0.065, offset) - (20 + first)) < 1e-9);
+  assert.ok(Math.abs(nextLoopBarTime(20.1, 0, 107, 20, 4, 0.065, offset) - (20 + first)) < 1e-9);
+  assert.equal(nextLoopBarTime(0.2, 0, 107, 1, 4, 0.065, offset), 0.2, 'a short loop with no valid downbeat requests immediate application');
+});
+
+test('the first recorded note is on 3&, and queued tone activation matches beat one before and after wrapping', async () => {
+  const originalContext = globalThis.AudioContext, originalFetch = globalThis.fetch;
+  globalThis.AudioContext = AudioContextFixture; globalThis.fetch = async () => audioResponse();
+  const amp = new AmpAudio();
+  try {
+    amp.useRecording(PICKUP);
+    const playing = amp.play(); amp.context.finishResume(); await turn();
+    amp.context.finishDecode(amp.context.createBuffer(2, 160000, 8000)); await playing;
+    amp.context.currentTime = PICKUP.beatAnchor.time;
+    assert.ok(Math.abs(amp.getState().beatPosition - 2.5) < 1e-9);
+    assert.equal(amp.getState().beat, 3);
+    amp.context.currentTime = 0.9;
+    const tone = amp.queueTone({ id: 'pickup-test', name: 'Pickup test', slot: 3, presetA: 'clean', presetB: 'space', morph: 0.8 });
+    assert.ok(Math.abs(tone.at - 1.6580173286604363) < 1 / 48000);
+    amp.context.currentTime = tone.at;
+    assert.equal(amp.getState().beat, 1);
+    assert.equal(amp.getState().tone.id, 'pickup-test');
+    amp.context.currentTime = 19.8;
+    const wrapped = amp.queueMorph(0.2);
+    assert.ok(Math.abs(wrapped.at - 21.6580173286604363) < 1 / 48000);
+    amp.context.currentTime = 20.001;
+    assert.equal(amp.getState().beat, 2, 'file wrap preserves the pickup phase, not beat one');
+    assert.equal(amp.getState().morph, 0.8);
+    amp.context.currentTime = wrapped.at;
+    assert.equal(amp.getState().beat, 1);
+    assert.equal(amp.getState().morph, 0.2);
+    assert.equal(amp.getState().duration, 20, 'the supplied sample must remain untrimmed');
+  } finally { amp.dispose(); globalThis.AudioContext = originalContext; globalThis.fetch = originalFetch; }
+});
+
+test('a very short anchored loop with no downbeat applies tones immediately instead of queuing forever', async () => {
+  const originalContext = globalThis.AudioContext, originalFetch = globalThis.fetch;
+  globalThis.AudioContext = AudioContextFixture; globalThis.fetch = async () => audioResponse();
+  const amp = new AmpAudio();
+  try {
+    amp.useRecording({ ...PICKUP, duration: 1 });
+    const playing = amp.play(); amp.context.finishResume(); await turn();
+    amp.context.finishDecode(amp.context.createBuffer(2, 8000, 8000)); await playing;
+    amp.context.currentTime = 0.2;
+    assert.equal(amp.queueMorph(0.7), null);
+    assert.equal(amp.getState().morph, 0.7);
+    assert.equal(amp.queueTone({ id: 'short', name: 'Short', slot: 1, presetA: 'fuzz', presetB: 'warm', morph: 0.1 }), null);
+    assert.equal(amp.getState().tone.id, 'short');
+    assert.equal(amp.getState().queued, null);
+  } finally { amp.dispose(); globalThis.AudioContext = originalContext; globalThis.fetch = originalFetch; }
+});

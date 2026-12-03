@@ -49,13 +49,14 @@ COOP/COEP headers and reloads once where the host does not supply them.
 
 QUAD brings the same tactile design to a browser instrument: an interactive 3D amp,
 two selectable effect chains, an A/B morph slider, clean comparison, and tone cues
-on the next bar. Try the original synthesized demo or open a local audio loop.
+on the next bar when tempo is known. The featured riff is Jesse’s original guitar
+stem from “Weird & Pretty,” with a direct link to the full song on Spotify.
+The synthesized demo and local audio imports remain available.
 Save tones in a browser-local library and assign any five to the performance bank.
 Each tone includes an adjustable compressor and noise gate, with threshold,
 envelope timing, ratio, and makeup gain controls in the Dynamics tab.
 Optional on-device hand tracking maps one to five fingers to those slots; a closed
-fist bypasses effects. The same controls work with touch and keys. Jesse's recorded
-stems and song links are pending.
+fist bypasses effects. The same controls work with touch and keys.
 The app falls back to an interactive illustration when WebGL2 is unavailable.
 
 For a fresh checkout, `npm run prepare:amp` restores the verified camera WASM

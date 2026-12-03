@@ -1,0 +1,28 @@
+{
+  "sourceName": "Weird&Pretty_Riff.wav",
+  "sourceSha256": "5403d2cbd1d361ffb1dce266c575951386d5c6cfe483667a10241c8bb139befa",
+  "sourceBytes": 5783260,
+  "deliverySha256": "09b646f72aecd1221d6e9b3c34e6e78610ac0647137015820c7c7919409ddca9",
+  "deliveryBytes": 2880068,
+  "delivery": {
+    "channels": 1,
+    "sampleRate": 48000,
+    "sampleWidth": 3,
+    "frames": 960000
+  },
+  "originalChannelsSampleIdentical": true,
+  "deliverySamplesEqualOriginalBothChannels": true,
+  "leadingSilentFrames": 39211,
+  "trailingSilentFrames": 1668,
+  "edits": "Identical stereo channels stored once as mono; metadata stripped. No trimming, gain adjustment, resampling, or lossy encoding.",
+  "timing": {
+    "bpm": 107,
+    "tempoApproximate": true,
+    "basis": "Jesse supplied a working tempo and said the first played note is on the and after beat 3.",
+    "beatAnchorSeconds": 0.8168958333333334,
+    "beatAnchorZeroBased": 2.5,
+    "firstDownbeatSeconds": 1.6580173286604363,
+    "barCount": null,
+    "musicalLoopTrimApplied": false
+  }
+}
