@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import {robotColour,palettes} from './colours.js';
 import {SoftwareRenderer} from './software-renderer.js';
 import {OrbitControls} from './vendor/three/OrbitControls.js';
+import {createGroundGrid} from './ground-grid.js';
+import {personality,paintFace} from './personality.js';
 
 async function loadSTL(path){
  const res=await fetch(new URL(path,import.meta.url));if(!res.ok)throw Error('Could not load design part: '+path);
@@ -28,7 +30,7 @@ export async function createScene(container,model,data){
  const light=new THREE.DirectionalLight('#fff9ea',3.5);light.position.set(.3,-.4,.8);light.castShadow=true;light.shadow.mapSize.set(2048,2048);Object.assign(light.shadow.camera,{left:-.35,right:.35,top:.35,bottom:-.35,near:.01,far:3});light.shadow.bias=-.00012;light.shadow.normalBias=.0003;light.shadow.radius=4;scene.add(light,light.target);
  const fill=new THREE.DirectionalLight('#eaf1fa',1.8);fill.position.set(-.3,.4,.6);scene.add(fill);
  const floor=new THREE.Mesh(new THREE.PlaneGeometry(20,20),new THREE.MeshStandardMaterial({color:'#e0e5d8',roughness:.95}));floor.position.z=-.0003;floor.receiveShadow=true;scene.add(floor);
- const grid=new THREE.GridHelper(10,100,'#a9b49b','#b7c2a9');grid.rotation.x=Math.PI/2;grid.position.z=.0002;grid.material.transparent=true;grid.material.opacity=.28;grid.visible=false;scene.add(grid);
+ const grid=createGroundGrid();scene.add(grid);
  // Large faint circle establishes scale without pretending to constrain the robot.
  const ring=new THREE.Mesh(new THREE.RingGeometry(.18,.18035,100),new THREE.MeshBasicMaterial({color:'#bac4ae',transparent:true,opacity:.45,side:THREE.DoubleSide}));ring.position.z=.0003;scene.add(ring);
  const geometries=new Map(),meshes=[];
@@ -45,9 +47,10 @@ export async function createScene(container,model,data){
  const trim=new THREE.Group();trim.matrixAutoUpdate=false;scene.add(trim);
  const names=['01_radio_lid','02_visor_bezel','03_side_grille','04_dial_cap'];
  const gs=await Promise.all(names.map(n=>loadSTL('./assets/studio/'+n+'.stl')));
- const additions=[];
+ const additions=[];let dial;
  for(let i=0;i<gs.length;i++){
   const role=['body','visor','grille','accent'][i];const mesh=new THREE.Mesh(gs[i],new THREE.MeshStandardMaterial({color:role==='visor'?'#222a25':palettes.signal[role],roughness:role==='visor'?.38:.7,metalness:.03}));mesh.castShadow=true;mesh.receiveShadow=true;trim.add(mesh);additions.push({mesh,role});
+  if(i===3){dial=mesh;const pivot=new THREE.Vector3(-.012,0,.1728-.117);mesh.geometry.translate(-pivot.x,-pivot.y,-pivot.z);mesh.position.copy(pivot);}
   if(i===2){const second=mesh.clone();second.scale.y=-1;trim.add(second);additions.push({mesh:second,role});}
  }
  // The emissive canvas stays inside the original active OLED area (27 × 14 mm).
@@ -56,18 +59,11 @@ export async function createScene(container,model,data){
  face.position.set(.0387,0,.1497-.117);face.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0,1,0),new THREE.Vector3(0,0,1),new THREE.Vector3(1,0,0)));trim.add(face);
  // Tiny two-tone trim tabs echo the reference instrument; they are not wired controls.
  for(const [y,color] of [[-.008,'#ed623c'],[.004,'#287b72']]){const tab=new THREE.Mesh(new THREE.BoxGeometry(.001,.010,.002),new THREE.MeshStandardMaterial({color,roughness:.55}));tab.position.set(.0377,y,.132);tab.position.z-=.117;trim.add(tab);additions.push({mesh:tab,role:'detail'});}
- let palette='signal',edition='radio',mechanism=false,mood='curious',lastFace=-1;
+ let palette='signal',edition='radio',mechanism=false,mood='curious',mischief=0,lastFace=-1;
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
  function drawFace(t){
   if(t-lastFace<.06)return;lastFace=t;
-  ctx.fillStyle='#121a16';ctx.fillRect(0,0,270,140);ctx.fillStyle='#fff5df';
-  const phase=t%4.8,blink=reduced?1:(phase<.13?Math.max(.12,Math.abs(phase-.065)/.065):1);
-  const look=reduced?0:Math.sin(t*.7)*8;
-  for(const cx of [83,187]){
-   if(mood==='happy'){ctx.strokeStyle='#fff5df';ctx.lineWidth=10;ctx.lineCap='round';ctx.beginPath();ctx.arc(cx,82,25,Math.PI,2*Math.PI);ctx.stroke();continue;}
-   const h=(mood==='sleepy'?12:48)*blink;const yy=mood==='sleepy'?77:70;
-   ctx.beginPath();ctx.roundRect(cx-18+look,yy-h/2,36,h,Math.min(7,h/2));ctx.fill();
-  }
+  paintFace(ctx,{time:t,mood,mischief,reducedMotion:reduced});
   tex.needsUpdate=true;
  }
  function updateAppearance(){
@@ -87,7 +83,7 @@ export async function createScene(container,model,data){
  const resize=()=>{const {width,height}=container.getBoundingClientRect();if(!width||!height)return;renderer.setSize(width,height);camera.aspect=width/height;camera.fov=parseFloat(getComputedStyle(container).getPropertyValue('--scene-fov'))||34;camera.updateProjectionMatrix();};
  new ResizeObserver(resize).observe(container);resize();setCamera();updateAppearance();
  controls.addEventListener('start',()=>document.querySelectorAll('[data-camera]').forEach(b=>{b.classList.remove('selected');b.setAttribute('aria-pressed','false');}));
- return {count:meshes.length,setPalette(p){if(!palettes[p])return;palette=p;updateAppearance();},setEdition(e){edition=e;updateAppearance();},setMechanism(v){mechanism=v;updateAppearance();},setGrid(v){grid.visible=v;},setMood(m){mood=m;lastFace=-1;},setCamera,draw(follow=true){
+ return {count:meshes.length,setPalette(p){if(!palettes[p])return;palette=p;updateAppearance();},setEdition(e){edition=e;updateAppearance();},setMechanism(v){mechanism=v;updateAppearance();},setGrid(v){grid.visible=v;},setMood(m){mood=m;lastFace=-1;},setMischief(v){const p=personality(v);mischief=p.amount;dial.rotation.z=-p.angle*Math.PI/180;lastFace=-1;},setCamera,draw(follow=true){
   for(const {mesh,id:i} of meshes){const r=data.geom_xmat,p=data.geom_xpos,ri=i*9,pi=i*3;mesh.matrix.set(r[ri],r[ri+1],r[ri+2],p[pi],r[ri+3],r[ri+4],r[ri+5],p[pi+1],r[ri+6],r[ri+7],r[ri+8],p[pi+2],0,0,0,1);mesh.matrixWorldNeedsUpdate=true;}
   bodyMatrix(trim.matrix,data,torsoId);trim.matrixWorldNeedsUpdate=true;
   const now=new THREE.Vector3(data.qpos[0],data.qpos[1],0);if(follow){const delta=now.clone().sub(previous);controls.target.add(delta);camera.position.add(delta);}previous.copy(now);

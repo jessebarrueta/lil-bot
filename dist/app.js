@@ -2,6 +2,7 @@ import loadMujoco from './vendor/mujoco/mujoco.js';
 import {Simulation} from './simulation.js';
 import {createScene} from './scene.js';
 import {palettes} from './colours.js';
+import {personality} from './personality.js';
 const $=id=>document.getElementById(id);
 let sim,view,running=false,last=0,accumulator=0,lastMetric=0,speed=1;
 async function get(path,type='json'){const r=await fetch(new URL(path,import.meta.url));if(!r.ok)throw Error(`Loading failed (${r.status}): ${path}`);return r[type]();}
@@ -28,11 +29,21 @@ export async function boot(){
  for(const b of document.querySelectorAll('[data-palette]'))b.addEventListener('click',()=>{view.setPalette(b.dataset.palette);$('palette-label').textContent=palettes[b.dataset.palette].name;selectGroup('[data-palette]',b);saveDesign();});
  for(const b of document.querySelectorAll('[data-edition]'))b.addEventListener('click',()=>{view.setEdition(b.dataset.edition);$('model-name').textContent=b.dataset.edition==='radio'?'Radio / 01':'Duckbert / Original';selectGroup('[data-edition]',b);saveDesign();});
  for(const b of document.querySelectorAll('[data-mood]'))b.addEventListener('click',()=>{view.setMood(b.dataset.mood);selectGroup('[data-mood]',b);saveDesign();});
+ function setMischief(value,persist=true){
+  const p=personality(value);view.setMischief(p.amount);$('mischief').value=p.amount;
+  $('mischief').setAttribute('aria-valuetext',`${p.name}, ${p.amount}% evil`);
+  $('personality-name').textContent=p.name;$('personality-line').textContent=p.line;
+  $('personality-dial').style.setProperty('--dial-angle',p.angle+'deg');
+  $('personality-dial').style.setProperty('--evil',p.evil);if(persist)saveDesign();
+ }
+ $('mischief').addEventListener('input',event=>setMischief(event.target.value));
+ for(const b of document.querySelectorAll('[data-mischief]'))b.addEventListener('click',()=>setMischief(b.dataset.mischief));
  for(const b of document.querySelectorAll('[data-camera]'))b.addEventListener('click',()=>{view.setCamera(b.dataset.camera);selectGroup('[data-camera]',b);});
  for(const b of document.querySelectorAll('[data-speed]'))b.addEventListener('click',()=>{speed=Number(b.dataset.speed);selectGroup('[data-speed]',b);});
  for(const [id,fn] of [['mechanism',v=>view.setMechanism(v)],['grid',v=>view.setGrid(v)]])$(id).addEventListener('click',()=>{const value=$(id).getAttribute('aria-pressed')!=='true';$(id).setAttribute('aria-pressed',String(value));fn(value);});
- function saveDesign(){try{localStorage.setItem('lil-bot-design',JSON.stringify(Object.fromEntries(['palette','edition','mood'].map(k=>[k,document.querySelector(`[data-${k}].selected`).dataset[k]]))));}catch{}}
- try{const saved=JSON.parse(localStorage.getItem('lil-bot-design')||'null');if(saved&&typeof saved==='object'){const buttons=['palette','edition','mood'].map(k=>[...document.querySelectorAll(`[data-${k}]`)].find(b=>b.dataset[k]===saved[k]));for(const b of buttons)b?.click();}}catch{}
+ function saveDesign(){try{localStorage.setItem('lil-bot-design',JSON.stringify({...Object.fromEntries(['palette','edition','mood'].map(k=>[k,document.querySelector(`[data-${k}].selected`).dataset[k]])),mischief:personality($('mischief').value).amount}));}catch{}}
+ setMischief(0,false);
+ try{const saved=JSON.parse(localStorage.getItem('lil-bot-design')||'null');if(saved&&typeof saved==='object'){const buttons=['palette','edition','mood'].map(k=>[...document.querySelectorAll(`[data-${k}]`)].find(b=>b.dataset[k]===saved[k]));for(const b of buttons)b?.click();setMischief(saved.mischief??0);}}catch{}
  const keys=new Set();const steer=(drive,turn)=>{if(sim.fallen)return;sim.settling=false;sim.drive=drive;sim.turn=turn;playback(true);};
  for(const b of document.querySelectorAll('[data-drive]'))b.addEventListener('click',()=>steer(Number(b.dataset.drive),Number(b.dataset.turn)));
  $('pause').addEventListener('click',()=>{keys.clear();playback(false);});

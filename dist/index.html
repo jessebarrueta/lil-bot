@@ -40,6 +40,13 @@
  </section>
  <section class="panel" id="panel-design" aria-label="Design controls" hidden>
   <div class="section-label"><h2>Make it yours</h2><span class="mini-label">APPEARANCE</span></div>
+  <div class="personality-card" id="personality-dial">
+   <label class="field-label" for="mischief">Disposition dial <span>VERY SERIOUS TECHNOLOGY</span></label>
+   <div class="personality-readout"><span class="dial-knob" aria-hidden="true"><i></i></span><div><output id="personality-name" for="mischief">Sweetheart</output><p id="personality-line">I made you a tiny imaginary sandwich.</p></div></div>
+   <input id="mischief" type="range" min="0" max="100" step="1" value="0" aria-valuetext="Sweetheart, 0% evil" aria-describedby="dial-help">
+   <div class="dial-stops"><button type="button" data-mischief="0" aria-label="Turn dial to love">LOVE</button><button type="button" data-mischief="100" aria-label="Turn dial to evil">EVIL</button></div>
+   <p id="dial-help">Slide to turn the knob. Radio eyes get the attitude.</p>
+  </div>
   <p class="field-label">Edition</p><div class="segmented wide"><button data-edition="radio" class="selected" aria-pressed="true">Radio / 01</button><button data-edition="original" aria-pressed="false">Original</button></div>
   <p class="field-label">Colorway <span id="palette-label">Warm signal</span></p>
   <div class="swatches" role="group" aria-label="Robot colorway">
@@ -49,7 +56,7 @@
    <button class="swatch" data-palette="bordeaux" aria-label="Bordeaux: original red" aria-pressed="false" style="--swatch:#802139;--accent-swatch:#e1bca1"><i></i></button>
   </div>
   <p class="field-label">A little expression</p><div class="mood-grid"><button data-mood="curious" class="selected" aria-pressed="true"><span class="eye-preview curious">••</span>Curious</button><button data-mood="happy" aria-pressed="false"><span class="eye-preview">⌒⌒</span>Happy</button><button data-mood="sleepy" aria-pressed="false"><span class="eye-preview">––</span>Sleepy</button></div>
-  <div class="detail-card"><span class="detail-kicker">THE RADIO EDITION</span><p>Soft cream. Ribbed side panels. An orange dial cap. Familiar little eyes in a wider charcoal frame.</p><span class="muted">The dial is decorative in this prototype. Expressions preview the OLED look.</span></div>
+  <div class="detail-card"><span class="detail-kicker">THE RADIO EDITION</span><p>Soft cream. Ribbed side panels. An orange dial cap. A suspicious amount of ambition.</p><span class="muted">The screen dial previews personality. The physical cap is still decorative; eyebrows also work on a monochrome OLED.</span></div>
  </section>
  <section class="panel" id="panel-build" aria-label="Build files" hidden>
   <div class="section-label"><h2>From screen to workbench</h2></div>
@@ -69,7 +76,7 @@
  <div id="viewport" aria-label="3D robot; drag to orbit and scroll or pinch to zoom" tabindex="0"></div>
  <div id="loading" role="status"><span class="loader"></span><strong>Waking up the little machine</strong><span id="load-detail">Loading the physics engine…</span></div>
  <div id="error" role="alert" hidden></div>
- <div class="view-tools" aria-label="View options"><div class="camera-views"><button data-camera="three" class="selected" aria-label="Three-quarter view" title="Three-quarter view" aria-pressed="true">3/4</button><button data-camera="front" aria-pressed="false">Front</button><button data-camera="side" aria-pressed="false">Side</button></div><button id="mechanism" aria-pressed="false">Mechanism</button><button id="grid" aria-pressed="false">Grid</button></div>
+ <div class="view-tools" aria-label="View options"><div class="camera-views"><button data-camera="three" class="selected" aria-label="Three-quarter view" title="Three-quarter view" aria-pressed="true">3/4</button><button data-camera="front" aria-pressed="false">Front</button><button data-camera="side" aria-pressed="false">Side</button></div><button id="mechanism" aria-pressed="false">Mechanism</button><button id="grid" aria-pressed="true" title="10 cm squares; bold lines every 50 cm">Grid</button></div>
  <div class="view-caption"><span>DRAG TO ORBIT · SCROLL TO ZOOM</span><label class="toggle"><input id="follow" type="checkbox" checked><i></i>Follow robot</label></div>
  <div class="telemetry" aria-label="Live simulation measurements"><div><span>Elapsed</span><strong id="time">0.0 <small>s</small></strong></div><div><span>Displacement</span><strong id="distance">0.0 <small>cm</small></strong></div><div><span>Speed</span><strong id="velocity">0.0 <small>cm/s</small></strong></div><div class="contact-metric"><span>Foot contact</span><strong id="contact">—</strong><div class="foot-indicators"><i id="foot-left">L</i><i id="foot-right">R</i></div></div></div>
  <div class="model-note"><span>MODEL NOTE</span><p>New trim is visual only here. Physics uses the original v1.2 mass and flat feet; the physical v1.3 build uses curved shoes.</p><button id="about-model">Simulation details</button></div>

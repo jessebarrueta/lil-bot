@@ -1,6 +1,7 @@
 // Canvas2D fallback for devices where WebGL is disabled. Renders the actual
 // Three.js mesh transforms from MuJoCo; physics and controls are unchanged.
 import * as THREE from 'three';
+import {gridStyle,projectGridLine} from './ground-grid.js';
 export class SoftwareRenderer {
  constructor(){this.domElement=document.createElement('canvas');this.ctx=this.domElement.getContext('2d',{alpha:false});if(!this.ctx)throw Error('Neither WebGL nor Canvas2D is available.');this.shadowMap={};this.pixelRatio=1;this.width=1;this.height=1;this.last=0;this.software=true;}
  setPixelRatio(r){this.pixelRatio=1;}
@@ -13,11 +14,15 @@ export class SoftwareRenderer {
   const project=v=>{v.applyMatrix4(vp);return[(v.x+1)*w/2,(1-v.y)*h/2,v.z];};
   const root=scene.children.find(o=>o.type==='Group');const center=root?new THREE.Vector3().setFromMatrixPosition(root.matrixWorld):new THREE.Vector3();
   const foot=project(new THREE.Vector3(center.x,center.y,0));c.save();c.translate(foot[0],foot[1]);c.scale(1,.32);const sh=c.createRadialGradient(0,0,5,0,0,w*.12);sh.addColorStop(0,'rgba(72,82,61,.20)');sh.addColorStop(1,'rgba(72,82,61,0)');c.fillStyle=sh;c.beginPath();c.arc(0,0,w*.12,0,Math.PI*2);c.fill();c.restore();
-  const grid=scene.children.find(o=>o.type==='GridHelper');
-  if(grid?.visible){c.strokeStyle='#b7c2a977';c.lineWidth=.6;for(let a=-10;a<=10;a++)for(let dir=0;dir<2;dir++){const p=project(new THREE.Vector3(dir?a*.1:-1,dir?-1:a*.1,0));const q=project(new THREE.Vector3(dir?a*.1:1,dir?1:a*.1,0));if(p[2]>1||q[2]>1||p[2]<0||q[2]<0)continue;c.beginPath();c.moveTo(p[0],p[1]);c.lineTo(q[0],q[1]);c.stroke();}}
+  const grid=scene.getObjectByName('ground-grid');
+  if(grid?.visible){const {halfSize,spacing,majorEvery}=gridStyle;c.globalAlpha=.7;for(let a=-halfSize/spacing;a<=halfSize/spacing;a++)for(let dir=0;dir<2;dir++){
+   const line=projectGridLine([dir?a*spacing:-halfSize,dir?-halfSize:a*spacing,0],[dir?a*spacing:halfSize,dir?halfSize:a*spacing,0],vp,w,h);
+   if(!line)continue;const [p,q]=line,major=a%majorEvery===0;c.strokeStyle=major?gridStyle.major:gridStyle.minor;c.lineWidth=major?1.8:1.15;
+   c.beginPath();c.moveTo(...p);c.lineTo(...q);c.stroke();
+  }c.globalAlpha=1;}
   const draws=[],v=new THREE.Vector3(),a=new THREE.Vector3(),b=new THREE.Vector3(),n=new THREE.Vector3(),light=new THREE.Vector3(.35,-.5,1).normalize();
   scene.traverseVisible(mesh=>{
-   if(!mesh.isMesh||!mesh.geometry.attributes.position)return;
+   if(!mesh.isMesh||!mesh.geometry.attributes.position||mesh.name==='ground-grid')return;
    const g=mesh.geometry;if(g.type==='RingGeometry'||g.parameters?.width>=10)return;
    const mat=mesh.material;if(!mat||Array.isArray(mat))return;
    const ps=g.attributes.position,ix=g.index?.array,count=ix?ix.length:ps.count;
