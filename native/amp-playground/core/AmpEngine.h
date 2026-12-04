@@ -17,7 +17,7 @@ public:
     void setParameters(const Values& values) noexcept;
     void setOrder(const Order& order) noexcept;
     void applySnapshot(const Snapshot& snapshot) noexcept;
-    void process(float* const* channels, int numChannels, int numSamples, double bpm = 120.0) noexcept;
+    void process(float* const* channels, int numChannels, int numSamples, double bpm = 0.0) noexcept;
     int latencySamples() const noexcept;
     float trackingFrequency(int side) const noexcept;
     float trackingConfidence(int side) const noexcept;

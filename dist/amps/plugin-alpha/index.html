@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Try the Amp Playground native plug-in alpha. Download Live and Studio for macOS Audio Units and VST3, Windows VST3, or Linux VST3.">
+  <meta name="theme-color" content="#f6f5f0">
+  <title>Amp Playground plug-in alpha — Enormous Brain</title>
+  <link rel="canonical" href="https://enormousbrain.com/lil-bot/amps/plugin-alpha/">
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to plug-in downloads</a>
+  <header class="masthead wrap">
+    <a class="brand" href="../" aria-label="Amp studio collection">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span>amp studio<small>ENORMOUS BRAIN</small></span>
+    </a>
+    <nav aria-label="Project navigation"><a class="back-link" href="../playground/">Playground</a></nav>
+  </header>
+
+  <main id="main" class="wrap" tabindex="-1">
+    <div class="release-banner" role="note" aria-label="Release status">
+      <span class="alpha-label">ALPHA / PRE-RELEASE</span>
+      <p><strong>0.1.0-alpha.1</strong> · An early testing build. Try it in a copy of your session.</p>
+    </div>
+
+    <section class="hero" aria-labelledby="page-title">
+      <div class="hero-copy">
+        <p class="eyebrow">FROM THE PLAYGROUND TO YOUR TRACKS</p>
+        <h1 id="page-title">The playground,<br> inside your DAW<span>.</span></h1>
+        <p class="lead">Two complete tones. One orange slider. Shape your guitar with native effects and a two-oscillator synth, then record the in-between.</p>
+        <a class="button primary" href="#downloads">Download the alpha</a>
+        <p class="format-note">VST3 + Audio Units<br> macOS · Windows · Linux</p>
+      </div>
+      <figure class="editor-preview">
+        <a href="./amp-playground-live.png" aria-label="Open the full-size native plug-in screenshot">
+          <img src="./amp-playground-live.png" width="1000" height="760" alt="Amp Playground Live native editor showing the Deep current sound, two independent synth voices, five performance slots, an orange Morph fader, and a reorderable effect chain." fetchpriority="high" decoding="async">
+        </a>
+        <figcaption><span>The native editor · Deep current</span><span>Tap to enlarge</span></figcaption>
+      </figure>
+    </section>
+
+    <section id="downloads" class="downloads section" aria-labelledby="downloads-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">VERSION 0.1.0-alpha.1</p><h2 id="downloads-title">Pick your platform.</h2></div>
+        <p>Every package includes <strong>Live</strong> and <strong>Studio</strong>.<br> A desktop DAW is required.</p>
+      </div>
+      <!-- Publish this page only after all three immutable release assets exist. -->
+      <div class="download-grid">
+        <article class="download-card" aria-labelledby="mac-title">
+          <div class="platform-heading"><h3 id="mac-title">macOS</h3><span class="format-tag">AU + VST3</span></div>
+          <p>macOS 11 or later. Universal build for Apple silicon and Intel; use the Audio Unit in Logic.</p>
+          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.1/Amp_Playground_0.1.0-alpha.1_macOS.zip">Download for macOS</a>
+          <a class="install-link" href="#install-macos">macOS installation</a>
+        </article>
+        <article class="download-card" aria-labelledby="windows-title">
+          <div class="platform-heading"><h3 id="windows-title">Windows</h3><span class="format-tag">VST3</span></div>
+          <p>Windows 10 version 1607 or later. 64-bit x64 build for VST3-compatible DAWs.</p>
+          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.1/Amp_Playground_0.1.0-alpha.1_Windows.zip">Download for Windows</a>
+          <a class="install-link" href="#install-windows">Windows installation</a>
+        </article>
+        <article class="download-card" aria-labelledby="linux-title">
+          <div class="platform-heading"><h3 id="linux-title">Linux</h3><span class="format-tag">VST3</span></div>
+          <p>64-bit x64 build with an Ubuntu 24.04 baseline. Check the runtime requirements below.</p>
+          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.1/Amp_Playground_0.1.0-alpha.1_Linux.zip">Download for Linux</a>
+          <a class="install-link" href="#install-linux">Linux installation</a>
+        </article>
+      </div>
+      <div class="download-meta">
+        <p>Unsigned development builds. The macOS package is not notarized; your system or DAW may block it.</p>
+        <nav aria-label="Release resources">
+          <a href="https://github.com/jessebarrueta/lil-bot/releases/tag/amp-playground-v0.1.0-alpha.1">Release notes</a>
+          <a href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.1/SHA256SUMS.txt">SHA-256 checksums</a>
+          <a href="https://github.com/jessebarrueta/lil-bot/tree/amp-playground-v0.1.0-alpha.1/native/amp-playground">Source code</a>
+        </nav>
+      </div>
+    </section>
+
+    <section class="versions section" aria-labelledby="versions-title">
+      <div class="section-heading"><div><p class="eyebrow">TWO VERSIONS, TWO JOBS</p><h2 id="versions-title">Start with Live.<br> Reach for Studio to shift the guitar.</h2></div></div>
+      <div class="version-grid">
+        <article class="version live" aria-labelledby="live-title">
+          <div class="version-heading"><span class="mode-label">LIVE</span><h3 id="live-title">For playing and recording.</h3></div>
+          <p>Explore the amp effects, blend two chains, and turn single-note guitar into synth voices. Both oscillators have their own octave controls.</p>
+          <p class="latency"><strong>0 samples</strong><span>fixed processing buffer</span></p>
+          <p class="latency-detail">The synth still needs time to identify a note: about <strong>37 ms in controlled tests</strong>. Playing style, note register, envelope settings, and your audio interface affect the response.</p>
+          <p class="version-note">Live’s octave controls shift the synth oscillators. Transposing the original guitar audio is a Studio feature.</p>
+        </article>
+        <article class="version studio" aria-labelledby="studio-title">
+          <div class="version-heading"><span class="mode-label">STUDIO</span><h3 id="studio-title">For pitch, editing, and mixing.</h3></div>
+          <p>Add spectral pitch shifting to the original guitar audio, including chords. Use larger audio buffers or offline rendering while exploring this first build.</p>
+          <p class="latency"><strong>42.7 ms</strong><span>of fixed delay at 48 kHz · 2,048 samples</span></p>
+          <p class="latency-detail">Studio reports its fixed delay to the DAW for compensation and aligns the dry and A/B paths. Pitch processing can soften attacks or color the sound.</p>
+          <p class="version-note">The guitar synth remains monophonic in both versions. Two oscillators follow the same detected note.</p>
+        </article>
+      </div>
+      <p class="shared-features">Both include automatable Morph, drive, tone, delay, reverb, shared gate and compressor controls, an editable effect order, 14 starting sounds, and five performance slots saved with your DAW session.</p>
+    </section>
+
+    <section class="installation section" aria-labelledby="install-title">
+      <div class="section-heading"><div><p class="eyebrow">GET IT INTO YOUR SESSION</p><h2 id="install-title">Install, then make a little noise.</h2></div><p>Quit your DAW before installing.<br> Unzip the package for your operating system.</p></div>
+      <div class="install-grid">
+        <article id="install-macos" class="install-panel" aria-labelledby="mac-install-title">
+          <h3 id="mac-install-title">macOS / Logic</h3>
+          <ol>
+            <li>Open a Terminal in the extracted package folder and run <code>bash install-macos.sh</code>. The included script installs both formats into your account and backs up existing copies.</li>
+            <li>Reopen Logic. On an audio track, choose <strong>Audio FX · Audio Units · Enormous Brain · Amp Playground Live</strong>.</li>
+            <li>For other DAWs, rescan VST3 plug-ins if needed. Begin with a dry guitar recording or your audio interface’s monitored input.</li>
+          </ol>
+          <details><summary>Install manually</summary><p>Copy the complete <code>.component</code> bundles from <code>Audio_Units</code> to <code>~/Library/Audio/Plug-Ins/Components/</code>. Copy the <code>.vst3</code> bundles from <code>VST3</code> to <code>~/Library/Audio/Plug-Ins/VST3/</code>. Create the destination folders if needed.</p></details>
+        </article>
+        <div class="other-installs">
+          <article id="install-windows" class="install-panel" aria-labelledby="windows-install-title">
+            <h3 id="windows-install-title">Windows</h3>
+            <p>Copy the complete <code>.vst3</code> bundles from the package’s <code>VST3</code> folder into your DAW’s VST3 plug-in location. The standard shared location is <code>C:\Program Files\Common Files\VST3</code>. Reopen your DAW and rescan plug-ins.</p>
+            <p>The Microsoft Visual C++ v14 x64 Redistributable may be required. The installation guide below includes the runtime download and troubleshooting steps.</p>
+          </article>
+          <article id="install-linux" class="install-panel" aria-labelledby="linux-install-title">
+            <h3 id="linux-install-title">Linux</h3>
+            <p>Copy the complete <code>.vst3</code> directories into <code>~/.vst3/</code>, or another VST3 folder your host scans. Create the folder if needed, then reopen your DAW and rescan plug-ins.</p>
+            <p>Built against Ubuntu 24.04. Requires <code>GLIBC 2.38+</code> and <code>GLIBCXX_3.4.32</code> (GCC 13 runtime); older distributions may need a source build. See the installation guide for library requirements.</p>
+          </article>
+        </div>
+      </div>
+      <p class="install-note">For scanning issues and build details, see the <a href="https://github.com/jessebarrueta/lil-bot/blob/amp-playground-v0.1.0-alpha.1/native/amp-playground/docs/BUILDING.md">installation guide</a>. These downloads are desktop plug-ins; Logic uses the Audio Unit rather than VST3.</p>
+    </section>
+
+    <section class="alpha-notes section" aria-labelledby="alpha-title">
+      <div><p class="eyebrow">STILL ON THE WORKBENCH</p><h2 id="alpha-title">A proper alpha.<br> Bring your curiosity.</h2></div>
+      <div class="alpha-copy">
+        <p>Keep an untouched copy of your session and start at a comfortable monitoring level. This is an early build for testing sounds, controls, and DAW compatibility.</p>
+        <p>Expect differences from the browser’s sound and response. Native preset recall is immediate. Camera gestures, the browser loop player, and next-bar preset changes remain in the web playground.</p>
+        <p>Found something odd? Include your OS, DAW, Live or Studio version, sample rate, buffer size, and the steps that reproduced it.</p>
+        <a class="button secondary" href="https://github.com/jessebarrueta/lil-bot/issues/new">Report a problem</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap"><span>ENORMOUS BRAIN / AMP PLAYGROUND<br> <small>0.1.0-alpha.1 · ALPHA / PRE-RELEASE</small></span><nav aria-label="Footer navigation"><a href="../playground/">Back to the playground</a><a href="../">The amp collection</a></nav></footer>
+</body>
+</html>

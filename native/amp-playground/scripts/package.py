@@ -110,7 +110,7 @@ def main() -> None:
                     raise RuntimeError(f"Expected one {product}.{extension}; found {matches}")
                 group = "Audio_Units" if extension == "component" else "VST3"
                 shutil.copytree(matches[0], staging / group / matches[0].name, symlinks=True)
-        for name in ("README.md", "THIRD_PARTY_NOTICES.md"):
+        for name in ("README.md", "THIRD_PARTY_NOTICES.md", "LICENSE_ALPHA.md"):
             if (project / name).exists():
                 shutil.copy2(project / name, staging / name)
         if (project / "docs").is_dir():

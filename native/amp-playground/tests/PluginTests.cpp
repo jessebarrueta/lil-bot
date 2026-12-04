@@ -85,6 +85,80 @@ void stateAndSlots() {
     check(restored.getStageOrder() == order, "Invalid routing change accepted");
 }
 
+std::vector<float> renderDelayImpulse(bool sync, float manualSeconds, juce::AudioPlayHead* playhead, int& latency) {
+    AmpAudioProcessor processor;
+    processor.setPlayHead(playhead);
+    auto values = amp::defaultValues();
+    values[amp::GateEnabled] = values[amp::CompressorEnabled] = values[amp::EffectsBypass] = 0.f;
+    values[amp::Morph] = 0.f;
+    values[amp::OutputGain] = 1.f;
+    for (int side = 0; side < 2; ++side) {
+        values[amp::sideIndex(side, amp::Drive)] = values[amp::sideIndex(side, amp::ReverbMix)] = 0.f;
+        values[amp::sideIndex(side, amp::SynthEnabled)] = values[amp::sideIndex(side, amp::PitchEnabled)] = 0.f;
+        values[amp::sideIndex(side, amp::ToneCutoff)] = 12000.f;
+        values[amp::sideIndex(side, amp::DelayMix)] = .5f;
+        values[amp::sideIndex(side, amp::DelayFeedback)] = 0.f;
+        values[amp::sideIndex(side, amp::DelayTime)] = manualSeconds;
+        values[amp::sideIndex(side, amp::DelayDivision)] = 3.f; // Quarter note.
+        values[amp::sideIndex(side, amp::DelaySync)] = sync ? 1.f : 0.f;
+    }
+    for (std::size_t i = 0; i < values.size(); ++i) set(processor, i, values[i]);
+    processor.setRateAndBufferSizeDetails(48000, 64);
+    processor.prepareToPlay(48000, 64);
+    latency = processor.getLatencySamples();
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> empty(2, 0);
+    processor.processBlock(empty, midi); // A zero-length callback is not the first audio block.
+    std::vector<float> output(48000, 0.f);
+    for (int frame = 0; frame < static_cast<int>(output.size()); frame += 64) {
+        const int count = std::min(64, static_cast<int>(output.size()) - frame);
+        juce::AudioBuffer<float> audio(2, count);
+        audio.clear();
+        if (frame == 0) { audio.setSample(0, 0, .5f); audio.setSample(1, 0, .5f); }
+        processor.processBlock(audio, midi);
+        for (int i = 0; i < count; ++i) output[static_cast<std::size_t>(frame + i)] = audio.getSample(0, i);
+    }
+    processor.releaseResources();
+    return output;
+}
+
+void delayTempoFallback() {
+    int latency = 0, comparisonLatency = 0;
+    const auto syncedWithoutTempo = renderDelayImpulse(true, .04f, nullptr, latency);
+    const auto manual = renderDelayImpulse(false, .04f, nullptr, comparisonLatency);
+    check(latency == comparisonLatency, "Delay sync changed host latency");
+    for (std::size_t i = 0; i < manual.size(); ++i)
+        check(std::abs(syncedWithoutTempo[i] - manual[i]) < 1e-6f, "Missing host tempo did not use manual delay from the first sample");
+    float echoPeak = 0.f;
+    for (int i = latency + 1915; i < latency + 1985; ++i)
+        echoPeak = std::max(echoPeak, std::abs(syncedWithoutTempo[static_cast<std::size_t>(i)]));
+    check(echoPeak > .01f, "Manual 40 ms fallback echo is missing");
+
+    struct KnownTempo final : juce::AudioPlayHead {
+        juce::Optional<PositionInfo> getPosition() const override {
+            PositionInfo position;
+            position.setBpm(120.0);
+            return position;
+        }
+    } host;
+    const auto syncedWithTempo = renderDelayImpulse(true, .04f, &host, latency);
+    const auto halfSecond = renderDelayImpulse(false, .5f, nullptr, comparisonLatency);
+    float difference = 0.f;
+    for (std::size_t i = 0; i < halfSecond.size(); ++i)
+        difference = std::max(difference, std::abs(syncedWithTempo[i] - halfSecond[i]));
+    const auto echoPeakAt = [latency](const std::vector<float>& audio) {
+        int peak = latency + 23000;
+        for (int i = peak + 1; i < latency + 25000; ++i)
+            if (std::abs(audio[static_cast<std::size_t>(i)]) > std::abs(audio[static_cast<std::size_t>(peak)])) peak = i;
+        return peak;
+    };
+    // The skewed float manual-time parameter round trip can turn 0.5 seconds
+    // into 0.50000006 (about 0.003 samples). Allow that interpolation difference,
+    // but require the first echo peak at the same sample, with no startup glide.
+    check(difference < 1e-4f && std::abs(echoPeakAt(syncedWithTempo) - echoPeakAt(halfSecond)) <= 1,
+          "Known host tempo did not initialize the first echo at its beat division");
+}
+
 void audioContract() {
     for (const double rate : { 44100.0, 48000.0, 96000.0 }) {
         AmpAudioProcessor processor;
@@ -138,6 +212,7 @@ int main() {
         parameterContract(); std::cout << "PASS: stable parameters and supported bus layouts\n";
         stateAndSlots(); std::cout << "PASS: complete session, routing and slot state; malformed-state handling\n";
         audioContract(); std::cout << "PASS: changing host blocks, rates, automation, fixed latency and aligned unity bypass\n";
+        delayTempoFallback(); std::cout << "PASS: manual delay fallback and known host tempo from the first audio sample\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n'; return 1;

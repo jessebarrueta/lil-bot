@@ -144,7 +144,7 @@ void AmpAudioProcessor::process(juce::AudioBuffer<float>& audio, bool hostBypass
             appliedSnapshot = next;
         }
     }
-    double bpm = 120.0;
+    double bpm = 0.0; // Missing host tempo selects the manual echo time.
     if (auto* playhead = getPlayHead())
         if (const auto position = playhead->getPosition())
             if (const auto hostBpm = position->getBpm(); hostBpm && std::isfinite(*hostBpm) && *hostBpm > 0.0) bpm = *hostBpm;

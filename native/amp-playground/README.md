@@ -1,6 +1,6 @@
 # Amp Playground — native plug-ins
 
-**Version 0.1.0 · development build**
+**Version 0.1.0-alpha.1 · ALPHA / PRE-RELEASE**
 
 The native instrument from Enormous Brain's Amp Playground: two independent
 guitar effect chains, a continuous A/B morph fader, and a two-oscillator guitar
@@ -107,7 +107,8 @@ warm white/orange/charcoal style. It does not embed the Three.js scene. Camera
 gestures, the browser loop player/importer, a user preset-file library,
 bar-queued recall, a WASM build and commercial signing/notarization are outside
 this alpha. The architecture leaves the C++ engine reusable for a later WASM
-AudioWorklet; no browser production files are changed by this work.
+AudioWorklet. The browser audio engine remains separate; the playground links
+to the native alpha downloads.
 
 ## Build and verify
 

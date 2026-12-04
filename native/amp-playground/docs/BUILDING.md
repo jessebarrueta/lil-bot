@@ -24,6 +24,22 @@ The project builds two distinct plug-ins, with different stable identifiers:
 Both are audio effects. Neither needs a MIDI track, camera, browser, account,
 or microphone permission from its editor. The DAW supplies input audio.
 
+## Published alpha download targets
+
+| Download | Architecture and runtime |
+| --- | --- |
+| macOS AU and VST3 | Universal `arm64` + `x86_64`, deployment target macOS 11.0 or newer |
+| Windows VST3 | `x86_64`, Windows 10 or 11; Microsoft Visual C++ v14 x64 runtime |
+| Linux VST3 | `x86_64`, built and tested on Ubuntu 24.04 |
+
+The current Linux CI modules require GLIBC 2.38 and GLIBCXX 3.4.32, plus
+fontconfig/freetype and the JUCE desktop runtime dependencies. Older Linux
+distributions may need a build from source. The Windows modules import the
+Microsoft C++ runtime; use Microsoft's
+[supported x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)
+if it is not already installed. These targets describe the packaged builds,
+not a compatibility test of every supported operating system or DAW.
+
 ## macOS: universal Audio Units and VST3
 
 Install Xcode or its Command Line Tools and CMake. From this directory:
@@ -113,8 +129,9 @@ python3 scripts/package.py build --output-dir packages
 For an externally supplied JUCE checkout, append
 `--juce-source /path/to/JUCE`. On macOS use `build-macos` as the build directory.
 Packaging preserves bundle directories, symlinks, and executable file modes,
-and includes the JUCE and VST3 notices. The macOS package also includes the
-user-scope install script.
+and includes `LICENSE_ALPHA.md`, the README, release/build/validation notes,
+and the JUCE and VST3 notices. The macOS package also includes the user-scope
+install script.
 
 Each package contains `BuildManifest.json` with the product version, platform,
 source commit (`GITHUB_SHA` in CI, otherwise the local Git HEAD), pinned JUCE
@@ -130,6 +147,21 @@ Windows VST3, and macOS universal AU/VST3. It runs the native tests on all three
 systems, `auval` on macOS, and pinned pluginval v1.0.4 on Linux before uploading
 packages. A workflow definition is not evidence that a platform build passed;
 check the corresponding run and logs.
+
+On the disposable macOS CI runner, the workflow checks the installed bundle
+metadata and both architectures, refreshes that runner user's Audio Unit
+registrar, and waits up to 15 discovery attempts for the new components. Both
+`auval` runs remain hard gates; failed validation is not retried or ignored.
+The user installer does not reset caches or change security settings.
+
+The public alpha release job runs only after all three build jobs succeed, for
+a push to `feat/amp-native-plugin` whose head commit includes `[publish-alpha]`.
+It verifies each downloaded package's source commit, clean source flag, JUCE
+pin, module hashes, and matching alpha licence/notices before naming the downloads
+`Amp_Playground_0.1.0-alpha.1_{macOS,Windows,Linux}.zip`. The internal plug-in
+version remains `0.1.0`. The release includes `SHA256SUMS.txt` and links its exact
+source revision and validation run. Its built-in GitHub token is scoped to the
+release job; an existing tag for another commit is never moved or overwritten.
 
 ## Official references
 

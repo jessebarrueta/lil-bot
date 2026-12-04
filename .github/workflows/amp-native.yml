@@ -36,7 +36,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -76,12 +76,35 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           bash native/amp-playground/scripts/install-macos.sh build/amp
-          auval -v aufx AmLv EnBr
-          auval -v aufx AmSt EnBr
+          mkdir -p build/amp/validation
           for product in 'Amp Playground Live' 'Amp Playground Studio'; do
+            plutil -lint "$HOME/Library/Audio/Plug-Ins/Components/$product.component/Contents/Info.plist"
+            plutil -p "$HOME/Library/Audio/Plug-Ins/Components/$product.component/Contents/Info.plist"
             lipo -verify_arch arm64 x86_64 "$HOME/Library/Audio/Plug-Ins/Components/$product.component/Contents/MacOS/$product"
             lipo -verify_arch arm64 x86_64 "$HOME/Library/Audio/Plug-Ins/VST3/$product.vst3/Contents/MacOS/$product"
           done
+          # A fresh CI runner can retain its pre-install AU registry. Refresh
+          # this runner user's registrar only; leave installed bundles intact.
+          killall -9 -u "$(id -un)" AudioComponentRegistrar 2>/dev/null || true
+          registered=false
+          for attempt in {1..15}; do
+            if auval -a > build/amp/validation/au-discovery.log 2>&1 && \
+                awk '$1 == "aufx" && $2 == "AmLv" && $3 == "EnBr" { live = 1 }
+                     $1 == "aufx" && $2 == "AmSt" && $3 == "EnBr" { studio = 1 }
+                     END { exit !(live && studio) }' build/amp/validation/au-discovery.log; then
+              registered=true
+              break
+            fi
+            sleep 1
+          done
+          cat build/amp/validation/au-discovery.log
+          if [[ "$registered" != true ]]; then
+            echo '::error::Audio Unit registration did not discover both Amp Playground products.'
+            exit 1
+          fi
+          # Only discovery is retried. A validation failure remains fatal.
+          auval -v aufx AmLv EnBr 2>&1 | tee build/amp/validation/au-Live.log
+          auval -v aufx AmSt EnBr 2>&1 | tee build/amp/validation/au-Studio.log
 
       - name: Validate VST3 with pluginval
         if: runner.os == 'Linux'
@@ -101,7 +124,7 @@ jobs:
         run: python3 native/amp-playground/scripts/package.py build/amp --platform '${{ matrix.platform }}' --output-dir packages
 
       - name: Upload plug-in package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Amp-Playground-${{ matrix.platform }}-${{ github.sha }}
           path: packages/*.zip
@@ -110,9 +133,55 @@ jobs:
 
       - name: Upload test logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Amp-Playground-${{ matrix.platform }}-test-logs-${{ github.sha }}
-          path: build/amp/Testing/Temporary/*.log
+          path: |
+            build/amp/Testing/Temporary/*.log
+            build/amp/validation/*.log
           if-no-files-found: ignore
           retention-days: 30
+
+  release:
+    name: Publish alpha download
+    needs: build
+    if: >-
+      ${{ needs.build.result == 'success' &&
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/feat/amp-native-plugin' &&
+          contains(github.event.head_commit.message, '[publish-alpha]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download tested macOS package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Amp-Playground-macOS-${{ github.sha }}
+          path: release-downloads/macOS
+
+      - name: Download tested Windows package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Amp-Playground-Windows-${{ github.sha }}
+          path: release-downloads/Windows
+
+      - name: Download tested Linux package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Amp-Playground-Linux-${{ github.sha }}
+          path: release-downloads/Linux
+
+      - name: Verify provenance and prepare alpha assets
+        run: python3 native/amp-playground/scripts/alpha-release.py prepare --artifact-dir release-downloads --output-dir release-assets
+
+      - name: Publish exact tested revision as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 native/amp-playground/scripts/alpha-release.py publish --output-dir release-assets

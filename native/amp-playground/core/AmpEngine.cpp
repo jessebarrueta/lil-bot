@@ -546,7 +546,7 @@ struct Bank {
 struct Engine::Impl {
     double rate = 48000;
     Mode mode = Mode::Live;
-    bool prepared = false;
+    bool prepared = false, firstProcess = true;
     std::array<Bank, 2> banks;
     int active = 0, fadeRemaining = 0, fadeLength = 576, warmRemaining = 0;
     Snapshot pendingSnapshot;
@@ -554,7 +554,7 @@ struct Engine::Impl {
     std::array<History, 2> dryDelay;
     std::size_t dryWrite = 0;
     int latency = 0;
-    double bypass = 0, output = .6, bypassCoefficient = 0, outputCoefficient = 0, bpm = 120;
+    double bypass = 0, output = .6, bypassCoefficient = 0, outputCoefficient = 0, bpm = 0;
     void beginSnapshot(const Snapshot& requested) noexcept {
         const int next = 1 - active;
         banks[next].snapshot = requested;
@@ -591,6 +591,7 @@ void Engine::reset() noexcept {
     for (auto& b : impl->banks) { b.parameters(impl->bpm, true); b.reset(); }
     for (auto& d : impl->dryDelay) d.reset();
     impl->dryWrite = 0; impl->fadeRemaining = 0; impl->warmRemaining = 0; impl->hasPendingSnapshot = false;
+    impl->firstProcess = true;
     impl->bypass = impl->banks[impl->active].snapshot.values[EffectsBypass]; impl->output = impl->banks[impl->active].snapshot.values[OutputGain];
 }
 void Engine::setParameters(const Values& values) noexcept {
@@ -613,8 +614,11 @@ void Engine::process(float* const* channels, int numChannels, int numSamples, do
     if (numChannels <= 0 || numSamples <= 0 || channels == nullptr || channels[0] == nullptr) return;
     if (!impl->prepared) return;
     impl->bpm = std::isfinite(bpm) && bpm > 0 ? bpm : 0;
-    impl->banks[impl->active].parameters(impl->bpm);
-    if (impl->fadeRemaining > 0) impl->banks[1 - impl->active].parameters(impl->bpm);
+    // The first audio block supplies the actual host tempo (or unavailable=0).
+    // Initialize its tap directly; later tempo changes retain smooth movement.
+    impl->banks[impl->active].parameters(impl->bpm, impl->firstProcess);
+    if (impl->fadeRemaining > 0) impl->banks[1 - impl->active].parameters(impl->bpm, impl->firstProcess);
+    impl->firstProcess = false;
     for (int i = 0; i < numSamples; ++i) {
         // Match the prototype's fixed input trim. The final soft peak guard is
         // causal and has no lookahead; it cannot certify an interface round trip.
