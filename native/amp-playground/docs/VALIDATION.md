@@ -73,21 +73,50 @@ The wrapper tests exercise all 64 automatable IDs and AU version hints,
 mono/stereo bus layouts, complete session and five-slot restore, routing,
 malformed state, synchronous host state requests during recall, changing
 block sizes/rates, nonfinite input, automation, stable latency and aligned
-unity host bypass. Editor checks exercise both directions of parameter
-attachments and inspect actual native snapshots.
+unity host bypass. Performance controls recall the complete saved slot,
+re-enable effects after Clean comparison, and preserve output gain. Editor
+checks exercise both directions of parameter attachments and inspect actual
+native snapshots.
+
+The camera bridge suite exercises all embedded asset routes, including the
+14,665,716-byte WASM, and checks session authentication, Origin/Host validation,
+client/instance isolation, replay rejection, bounded requests and command
+queues, message-thread delivery, stale-command expiry, and shutdown during a
+partial request or abandoned large download. Its background-host teardown
+regression checks that destruction drains an active callback and discards
+pending commands without requiring the main thread to pump messages.
+
+The JavaScript suites use controlled hand landmarks and browser/transport
+fixtures. They cover recognition and hold timing, uncertain-hand behavior,
+camera permission/cancellation, hidden-page cleanup, keyboard filters,
+serialized controls, stale events, and companion disconnect behavior. These
+tests do not establish recognition quality with a physical camera.
 
 Record actual outcomes here when each gate finishes. A CMake target or
 workflow file does not by itself prove a successful platform build.
 
 - Linux VST3 compilation: both Live and Studio built successfully.
-- Native CTest: all three suites passed (18 DSP groups plus both wrapper suites).
+- Native CTest: all four suites passed (18 DSP groups, both wrapper suites,
+  and the camera companion bridge suite).
+- Camera JavaScript: all 20 tests passed (11 classifier/lifecycle tests and
+  nine companion-controller tests).
+- Browser-to-native smoke: the actual loopback companion authenticated and
+  applied Slot 3, top-row 0 (Clean), numpad 5, then Slot 1 to a native processor.
+  The native trace confirmed Clean changed from off to on and back off on slot
+  recall. Disconnect disabled the browser controls. This cloud browser had no
+  WebGL; its camera-unavailable message and continuing manual controls were
+  verified, but MediaPipe inference with a physical webcam was not run here.
 - Linux pluginval v1.0.4, strictness 5: both real VST3 bundles passed editor,
   processing, state, automation and bus-layout checks.
-- Native editor: five host/control/state binding checks passed for each
-  product. All five settings pages were captured at 1000×760 and 880×680 in
-  both products, with value contrast and compact control sizing corrected.
+- Native editor: five host/control/state binding checks and 114 focused-key
+  assertions passed for each product, plus no-focus-grab checks on editor
+  creation/showing. They cover top-row/numpad 0–5, modifiers, held-key repeats,
+  focus loss, editable controls, child events, shortcut disable, and Store
+  cancellation. All six pages were captured at 1000×760 and 880×680 in both
+  products; Camera / keys and the compact synth page were visually inspected.
 - macOS universal AU/VST3 and `auval`: use the result of the matching macOS
   workflow job; the Linux measurements above do not establish a Mac result.
 - Windows VST3: use the result of the matching Windows workflow job.
 - Logic on Jesse's Mac and physical audio-interface loopback: not run here.
+- Physical camera and gesture control inside a DAW: not run here.
 - Developer ID signing/notarization: not configured for this development build.

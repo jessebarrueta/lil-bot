@@ -5,10 +5,22 @@ on:
     paths:
       - 'native/amp-playground/**'
       - '.github/workflows/amp-native.yml'
+      - '.gitattributes'
+      - 'dist/amps/playground/camera.js'
+      - 'dist/vendor/mediapipe/**'
+      - 'vendor-cache/mediapipe/**'
+      - 'scripts/prepare-amp-runtime.mjs'
+      - 'scripts/amp-camera.test.mjs'
   pull_request:
     paths:
       - 'native/amp-playground/**'
       - '.github/workflows/amp-native.yml'
+      - '.gitattributes'
+      - 'dist/amps/playground/camera.js'
+      - 'dist/vendor/mediapipe/**'
+      - 'vendor-cache/mediapipe/**'
+      - 'scripts/prepare-amp-runtime.mjs'
+      - 'scripts/amp-camera.test.mjs'
   workflow_dispatch:
 
 permissions:
@@ -63,6 +75,9 @@ jobs:
 
       - name: Compile both products
         run: cmake --build build/amp --config Release --parallel 3
+
+      - name: Test camera classifier and companion controls
+        run: node --test scripts/amp-camera.test.mjs native/amp-playground/companion/app.test.mjs
 
       - name: Test native core and plug-in state
         if: runner.os != 'Linux'

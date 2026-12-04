@@ -4,12 +4,15 @@
 #include "AmpEngine.h"
 #include <array>
 #include <atomic>
+#include <memory>
 #include <mutex>
+
+class CameraCompanion;
 
 class AmpAudioProcessor final : public juce::AudioProcessor {
 public:
     AmpAudioProcessor();
-    ~AmpAudioProcessor() override = default;
+    ~AmpAudioProcessor() override;
     void prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) override;
     void releaseResources() override;
     bool isBusesLayoutSupported(const BusesLayout&) const override;
@@ -35,6 +38,11 @@ public:
     void recallFactoryPreset(int index);
     void storeSlot(int index);
     void recallSlot(int index);
+    // Message-thread performance commands: 0 = clean on, 1..5 = enable and recall a slot.
+    // Invalid commands and calls from other threads leave the sound unchanged.
+    bool applyPerformanceControl(int command);
+    std::uint64_t getPerformanceCommandSerial() const noexcept { return performanceCommandSerial.load(std::memory_order_acquire); }
+    CameraCompanion& cameraCompanion() noexcept;
     juce::String getSlotName(int index) const;
     amp::Order getStageOrder() const noexcept;
     void moveStage(int from, int to);
@@ -70,5 +78,7 @@ private:
     std::array<std::vector<float>, 2> hostBypassDelay;
     int bypassWritePosition = 0;
     float hostBypassMix = 0.f;
+    std::atomic<std::uint64_t> performanceCommandSerial { 0 }; // Transient UI cancellation signal; never saved.
+    std::unique_ptr<CameraCompanion> companion; // Destroy first, before any callback targets.
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AmpAudioProcessor)
 };

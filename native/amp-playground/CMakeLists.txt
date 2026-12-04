@@ -38,6 +38,63 @@ endif()
 
 include(cmake/JuceDependency.cmake)
 
+# The optional camera companion uses the already-vendored browser runtime.
+# Restore its pinned WASM bytes at build time; installed plug-ins need no Node.
+get_filename_component(AMP_REPOSITORY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+find_program(AMP_NODE_EXECUTABLE NAMES node nodejs REQUIRED)
+execute_process(
+    COMMAND "${AMP_NODE_EXECUTABLE}" "${AMP_REPOSITORY_DIR}/scripts/prepare-amp-runtime.mjs"
+    WORKING_DIRECTORY "${AMP_REPOSITORY_DIR}"
+    RESULT_VARIABLE AMP_CAMERA_PREPARE_RESULT
+    OUTPUT_VARIABLE AMP_CAMERA_PREPARE_OUTPUT
+    ERROR_VARIABLE AMP_CAMERA_PREPARE_ERROR)
+if(NOT AMP_CAMERA_PREPARE_RESULT EQUAL 0)
+    message(FATAL_ERROR "Could not prepare the offline camera runtime: ${AMP_CAMERA_PREPARE_ERROR}")
+endif()
+string(STRIP "${AMP_CAMERA_PREPARE_OUTPUT}" AMP_CAMERA_PREPARE_OUTPUT)
+message(STATUS "${AMP_CAMERA_PREPARE_OUTPUT}")
+
+set(AMP_CAMERA_VENDOR_DIR "${AMP_REPOSITORY_DIR}/dist/vendor/mediapipe")
+file(READ "${AMP_CAMERA_VENDOR_DIR}/manifest.json" AMP_CAMERA_MANIFEST)
+string(JSON AMP_CAMERA_PACKAGE GET "${AMP_CAMERA_MANIFEST}" package)
+string(JSON AMP_CAMERA_VERSION GET "${AMP_CAMERA_MANIFEST}" version)
+if(NOT AMP_CAMERA_PACKAGE STREQUAL "@mediapipe/tasks-vision" OR NOT AMP_CAMERA_VERSION STREQUAL "1.2.3")
+    message(FATAL_ERROR "Expected the reviewed @mediapipe/tasks-vision 1.2.3 camera assets")
+endif()
+set(AMP_CAMERA_RUNTIME_ASSETS
+    vision_bundle.mjs
+    wasm/vision_wasm_internal.js
+    wasm/vision_wasm_internal.wasm
+    hand_landmarker.task)
+set(AMP_CAMERA_RUNTIME_FILES)
+foreach(asset IN LISTS AMP_CAMERA_RUNTIME_ASSETS)
+    string(JSON expected_hash GET "${AMP_CAMERA_MANIFEST}" assets "${asset}" sha256)
+    string(JSON expected_size GET "${AMP_CAMERA_MANIFEST}" assets "${asset}" bytes)
+    file(SHA256 "${AMP_CAMERA_VENDOR_DIR}/${asset}" actual_hash)
+    file(SIZE "${AMP_CAMERA_VENDOR_DIR}/${asset}" actual_size)
+    if(NOT actual_hash STREQUAL expected_hash OR NOT actual_size EQUAL expected_size)
+        message(FATAL_ERROR "Offline camera asset does not match its reviewed manifest: ${asset}")
+    endif()
+    list(APPEND AMP_CAMERA_RUNTIME_FILES "${AMP_CAMERA_VENDOR_DIR}/${asset}")
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${AMP_REPOSITORY_DIR}/scripts/prepare-amp-runtime.mjs"
+    "${AMP_REPOSITORY_DIR}/vendor-cache/mediapipe/vision_wasm_internal.wasm.gz"
+    "${AMP_CAMERA_VENDOR_DIR}/manifest.json"
+    ${AMP_CAMERA_RUNTIME_FILES})
+juce_add_binary_data(AmpCameraAssets
+    HEADER_NAME AmpCameraAssets.h
+    NAMESPACE AmpCameraAssets
+    SOURCES
+        companion/index.html
+        companion/style.css
+        companion/app.js
+        "${AMP_REPOSITORY_DIR}/dist/amps/playground/camera.js"
+        ${AMP_CAMERA_RUNTIME_FILES}
+        "${AMP_CAMERA_VENDOR_DIR}/LICENSE"
+        "${AMP_CAMERA_VENDOR_DIR}/NOTICE.md"
+        "${AMP_CAMERA_VENDOR_DIR}/manifest.json")
+
 set(AMP_FORMATS VST3)
 if(APPLE)
     list(APPEND AMP_FORMATS AU)
@@ -60,7 +117,7 @@ function(amp_add_product target product_name plugin_code variant studio_mode)
         NEEDS_MIDI_INPUT FALSE
         NEEDS_MIDI_OUTPUT FALSE
         IS_MIDI_EFFECT FALSE
-        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS TRUE
         COPY_PLUGIN_AFTER_BUILD FALSE
         VST3_CATEGORIES Fx Distortion Modulation
         AU_MAIN_TYPE kAudioUnitType_Effect
@@ -70,7 +127,8 @@ function(amp_add_product target product_name plugin_code variant studio_mode)
 
     target_sources(${target} PRIVATE
         plugin/PluginProcessor.cpp
-        plugin/PluginEditor.cpp)
+        plugin/PluginEditor.cpp
+        plugin/CameraCompanion.cpp)
     target_include_directories(${target} PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/core"
         "${CMAKE_CURRENT_SOURCE_DIR}/plugin"
@@ -84,8 +142,14 @@ function(amp_add_product target product_name plugin_code variant studio_mode)
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_REPORT_APP_USAGE=0)
     target_link_libraries(${target}
-        PRIVATE AmpCore juce::juce_audio_utils juce::juce_dsp
+        PRIVATE AmpCore AmpCameraAssets juce::juce_audio_utils juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    if(WIN32)
+        target_link_libraries(${target} PRIVATE bcrypt)
+    elseif(APPLE)
+        find_library(AMP_SECURITY_FRAMEWORK Security REQUIRED)
+        target_link_libraries(${target} PRIVATE "${AMP_SECURITY_FRAMEWORK}")
+    endif()
 
     if(AMP_BUILD_TESTS)
         add_executable(${target}Tests tests/PluginTests.cpp)
@@ -98,3 +162,12 @@ endfunction()
 
 amp_add_product(AmpPlaygroundLive "Amp Playground Live" AmLv live 0)
 amp_add_product(AmpPlaygroundStudio "Amp Playground Studio" AmSt studio 1)
+
+if(AMP_BUILD_TESTS)
+    add_executable(AmpCameraCompanionTests tests/CameraCompanionTests.cpp)
+    target_link_libraries(AmpCameraCompanionTests PRIVATE AmpPlaygroundLive AmpCameraAssets)
+    target_compile_definitions(AmpCameraCompanionTests PRIVATE
+        $<TARGET_PROPERTY:AmpPlaygroundLive,COMPILE_DEFINITIONS>)
+    add_test(NAME AmpCameraCompanionTests COMMAND AmpCameraCompanionTests)
+    set_tests_properties(AmpCameraCompanionTests PROPERTIES TIMEOUT 30)
+endif()

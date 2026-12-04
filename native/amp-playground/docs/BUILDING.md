@@ -6,6 +6,8 @@
   Windows, or a supported GCC/Clang toolchain on Linux.
 - CMake 3.22 or newer and a native build tool (Make, Ninja, or Visual Studio).
 - Python 3.9 or newer for the portable packaging script.
+- Node.js 18 or newer to restore and verify the embedded camera WASM during
+  plug-in configuration. Installed plug-ins do not require Node.js.
 - JUCE **9.0.6**, commit `654bdbc7a9db0dae90849b44abe91f339e9f0768`.
 
 CMake downloads an immutable JUCE archive and checks SHA-256
@@ -21,8 +23,9 @@ The project builds two distinct plug-ins, with different stable identifiers:
 | Amp Playground Live | `AmLv` | `EnBr` | No spectral pitch buffering |
 | Amp Playground Studio | `AmSt` | `EnBr` | Fixed spectral-pitch alignment |
 
-Both are audio effects. Neither needs a MIDI track, camera, browser, account,
-or microphone permission from its editor. The DAW supplies input audio.
+Both are audio effects. The DAW supplies input audio; normal audio processing
+needs no MIDI track, camera, browser, or account. The optional gesture feature
+opens a local companion in the user's browser and requests camera access there.
 
 ## Published alpha download targets
 
@@ -42,7 +45,7 @@ not a compatibility test of every supported operating system or DAW.
 
 ## macOS: universal Audio Units and VST3
 
-Install Xcode or its Command Line Tools and CMake. From this directory:
+Install Xcode or its Command Line Tools, CMake, and Node.js. From this directory:
 
 ```sh
 bash scripts/build-macos.sh
@@ -78,7 +81,7 @@ Install the development packages with your distribution's package manager.
 For Debian/Ubuntu:
 
 ```sh
-sudo apt-get install cmake ninja-build g++ pkg-config libasound2-dev \
+sudo apt-get install cmake ninja-build g++ pkg-config nodejs libasound2-dev \
   libfontconfig1-dev libfreetype-dev libx11-dev libxcomposite-dev \
   libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev \
   libxrender-dev libxi-dev
@@ -93,12 +96,13 @@ The VST3 bundles are in
 Linux binaries cannot be loaded by macOS or Windows hosts.
 
 JUCE's browser, curl, and JACK integrations are disabled. The native editor
-does not require WebKit or a browser process. On headless CI, use `xvfb-run -a`
+does not embed WebKit or another browser engine. Only the optional camera
+companion opens the user's existing system browser. On headless CI, use `xvfb-run -a`
 for tests or validators that create editor windows.
 
 ## Windows: VST3
 
-Install Visual Studio with the C++ desktop workload and CMake:
+Install Visual Studio with the C++ desktop workload, CMake, and Node.js:
 
 ```sh
 cmake -S . -B build -A x64
@@ -122,6 +126,26 @@ ctest --test-dir build-core --output-on-failure
 
 ## Packages and continuous integration
 
+Build from the complete repository checkout. The native build reuses
+`dist/amps/playground/camera.js`, `dist/vendor/mediapipe/`, and the compressed
+WASM in `vendor-cache/mediapipe/`. CMake runs the existing
+`scripts/prepare-amp-runtime.mjs`, checks the four runtime/model assets against
+their committed manifest, and embeds them with the companion HTML/CSS/JS in
+the shared `AmpCameraAssets` static target. The generated header is
+`AmpCameraAssets.h`, namespace `AmpCameraAssets`; the service obtains bytes
+using `getNamedResource(name, size)`. No asset extraction or external camera
+server installation is needed at runtime.
+The repository's scoped `.gitattributes` preserves vendored bytes and companion
+line endings so a Windows checkout cannot invalidate the reviewed asset hashes.
+
+The companion listener binds only to IPv4 loopback, and gesture commands are
+delivered on the plug-in's message thread. The browser handles camera
+permission; the DAW receives control events rather than video frames. The
+plug-in does not add native camera access or modify the host's entitlements.
+JUCE's existing AU resource declarations are retained. A host that prohibits
+local listeners may reject companion startup; the native controls remain
+available and the connection error is reported in the editor.
+
 ```sh
 python3 scripts/package.py build --output-dir packages
 ```
@@ -130,13 +154,15 @@ For an externally supplied JUCE checkout, append
 `--juce-source /path/to/JUCE`. On macOS use `build-macos` as the build directory.
 Packaging preserves bundle directories, symlinks, and executable file modes,
 and includes `LICENSE_ALPHA.md`, the README, release/build/validation notes,
-and the JUCE and VST3 notices. The macOS package also includes the user-scope
+and the JUCE, VST3, and MediaPipe notices. The macOS package also includes the user-scope
 install script.
 
 Each package contains `BuildManifest.json` with the product version, platform,
 source commit (`GITHUB_SHA` in CI, otherwise the local Git HEAD), pinned JUCE
-commit, and SHA-256 and size of each plug-in module. `sourceDirty` records
-tracked or untracked changes to this native project's source and its workflow;
+commit, and SHA-256 and size of each plug-in module. The camera companion
+section records the MediaPipe version, runtime/model hashes, and classifier
+hash. `sourceDirty` records tracked or untracked changes to this native
+project's source, its workflow, and the shared camera inputs;
 unrelated repository files and ignored build outputs do not affect that flag.
 If packaging a source archive without Git metadata, unavailable revision/dirty
 fields are `null`. The manifest identifies the binaries; it does not claim
@@ -144,7 +170,8 @@ that any validation, signing, notarization, or listening test passed.
 
 The repository workflow `.github/workflows/amp-native.yml` builds Linux VST3,
 Windows VST3, and macOS universal AU/VST3. It runs the native tests on all three
-systems, `auval` on macOS, and pinned pluginval v1.0.4 on Linux before uploading
+systems, the gesture classifier tests, `auval` on macOS, and pinned pluginval
+v1.0.4 on Linux before uploading
 packages. A workflow definition is not evidence that a platform build passed;
 check the corresponding run and logs.
 
@@ -158,7 +185,7 @@ The public alpha release job runs only after all three build jobs succeed, for
 a push to `feat/amp-native-plugin` whose head commit includes `[publish-alpha]`.
 It verifies each downloaded package's source commit, clean source flag, JUCE
 pin, module hashes, and matching alpha licence/notices before naming the downloads
-`Amp_Playground_0.1.0-alpha.1_{macOS,Windows,Linux}.zip`. The internal plug-in
+`Amp_Playground_0.1.0-alpha.2_{macOS,Windows,Linux}.zip`. The internal plug-in
 version remains `0.1.0`. The release includes `SHA256SUMS.txt` and links its exact
 source revision and validation run. Its built-in GitHub token is scoped to the
 release job; an existing tag for another commit is never moved or overwritten.
@@ -170,3 +197,6 @@ release job; an existing tag for another commit is never moved or overwritten.
 - [JUCE 9.0.6 release](https://github.com/juce-framework/JUCE/releases/tag/9.0.6)
 - [pluginval](https://github.com/Tracktion/pluginval/releases/tag/v1.0.4)
 - [Apple Audio Unit validation tutorial](https://developer.apple.com/library/archive/documentation/MusicAudio/Conceptual/AudioUnitProgrammingGuide/Tutorial-BuildingASimpleEffectUnitWithAGenericView/Tutorial-BuildingASimpleEffectUnitWithAGenericView.html)
+- [Apple plug-in entitlement inheritance](https://developer.apple.com/documentation/security/hardened-runtime)
+- [Apple Audio Component resource declarations](https://developer.apple.com/library/archive/technotes/tn2247/_index.html)
+- [W3C loopback secure-context rules](https://www.w3.org/TR/secure-contexts/)

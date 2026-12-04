@@ -10,7 +10,7 @@ The native wrapper and editor use JUCE, copyright Raw Material Software Limited.
 - Archive SHA-256: `152ac7a137bf738454ee49309ae969d0ae3abdeef7ebf1fb0c479c1f9ccc39b9`
 
 JUCE framework modules are dual licensed under AGPLv3 and the JUCE EULA. For
-the public **Amp Playground 0.1.0-alpha.1** binaries, the project owner selected
+the public **Amp Playground 0.1.0-alpha.2** binaries, the project owner selected
 the **JUCE 9 Starter** licence. This is the distribution basis for this alpha;
 the original Amp Playground source has not been relicensed under AGPLv3.
 
@@ -50,6 +50,27 @@ in the Amp Playground products.
 
 - https://github.com/Tracktion/pluginval/releases/tag/v1.0.4
 - https://github.com/Tracktion/pluginval/blob/v1.0.4/LICENSE
+
+## Offline MediaPipe camera companion
+
+The optional camera controller embeds the existing Amp Playground
+`@mediapipe/tasks-vision` **1.2.3** browser runtime and HandLandmarker model.
+The JavaScript, WASM, and model are loaded from the plug-in's loopback server;
+enabling the camera does not download code or models from an external service.
+
+The upstream runtime is distributed under **Apache License 2.0**. Its exact
+licence, the vendor notice, and the asset manifest are included as
+`Licenses/MediaPipe-LICENSE.txt`, `MediaPipe-NOTICE.md`, and
+`MediaPipe-manifest.json`. Their original notices remain intact. The native
+package's `BuildManifest.json` also records the runtime/model hashes and the
+hash of the reused gesture classifier.
+
+- Package: https://www.npmjs.com/package/@mediapipe/tasks-vision/v/1.2.3
+- Source: https://github.com/google-ai-edge/mediapipe
+- Hand model: https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/resolve/main/hand_landmarker.task
+- Model SHA-256: `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1`
+- WASM SHA-256: `225bc06c0f51a9cf31fea0e9e0b0243e9e01fb5ef332cc1a7fa6656dbdfdaabf`
+- Official integration guide: https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker?tab=Web
 
 ## Sound references
 

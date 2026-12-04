@@ -35,7 +35,10 @@ def source_provenance(project: Path) -> dict:
             commit, origin = revision, "git"
         changes = subprocess.check_output(
             ["git", "status", "--porcelain", "--untracked-files=all", "--",
-             project.relative_to(repo).as_posix(), ".github/workflows/amp-native.yml"],
+             project.relative_to(repo).as_posix(), ".github/workflows/amp-native.yml", ".gitattributes",
+             "dist/amps/playground/camera.js", "dist/vendor/mediapipe",
+             "vendor-cache/mediapipe", "scripts/prepare-amp-runtime.mjs",
+             "scripts/amp-camera.test.mjs"],
             cwd=repo, stderr=subprocess.DEVNULL)
         dirty = bool(changes.strip())
     except (OSError, subprocess.CalledProcessError, ValueError):
@@ -127,13 +130,35 @@ def main() -> None:
         for name in ("LICENSE.txt", "LICENSE", "README.md"):
             if (sdk / name).is_file():
                 shutil.copy2(sdk / name, licenses / f"VST3-{name}")
+        vendor = project.parents[1] / "dist/vendor/mediapipe"
+        for source, destination in (("LICENSE", "MediaPipe-LICENSE.txt"),
+                                    ("NOTICE.md", "MediaPipe-NOTICE.md"),
+                                    ("manifest.json", "MediaPipe-manifest.json")):
+            shutil.copy2(vendor / source, licenses / destination)
+        vision_manifest = json.loads((vendor / "manifest.json").read_text())
+        if (vision_manifest.get("package") != "@mediapipe/tasks-vision"
+                or vision_manifest.get("version") != "1.2.3"):
+            raise RuntimeError("Unexpected camera companion runtime version")
+        camera_assets = {}
+        for name in ("vision_bundle.mjs", "wasm/vision_wasm_internal.js",
+                     "wasm/vision_wasm_internal.wasm", "hand_landmarker.task"):
+            data = (vendor / name).read_bytes()
+            actual = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            if actual != vision_manifest["assets"][name]:
+                raise RuntimeError(f"Camera asset changed from its reviewed manifest: {name}")
+            camera_assets[name] = actual
+        classifier = project.parents[1] / "dist/amps/playground/camera.js"
+        camera = {"transport": "loopback-http", "visionPackage": "@mediapipe/tasks-vision",
+                  "visionVersion": "1.2.3", "runtimeAssets": camera_assets,
+                  "classifierSha256": hashlib.sha256(classifier.read_bytes()).hexdigest()}
         modules = binary_hashes(staging)
         expected_modules = 4 if system == "macOS" else 2
         if len(modules) != expected_modules:
             raise RuntimeError(f"Expected {expected_modules} executable modules; found {len(modules)}")
         manifest = {"schemaVersion": 1, "product": "Amp Playground", "version": version,
                     "platform": system, **source_provenance(project),
-                    "juceCommit": juce_commit_match.group(1), "binaries": modules}
+                    "juceCommit": juce_commit_match.group(1), "cameraCompanion": camera,
+                    "binaries": modules}
         (staging / "BuildManifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         zip_tree(staging, output)
     print(output)

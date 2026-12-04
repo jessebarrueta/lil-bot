@@ -14,7 +14,7 @@ import zipfile
 
 
 VERSION = "0.1.0"
-ALPHA = "0.1.0-alpha.1"
+ALPHA = "0.1.0-alpha.2"
 TAG = f"amp-playground-v{ALPHA}"
 TITLE = f"Amp Playground {ALPHA} — pre-release"
 PLATFORMS = ("macOS", "Windows", "Linux")
@@ -43,6 +43,13 @@ def verify_package(path: Path, platform: str, commit: str) -> None:
                 raise RuntimeError(f"{path.name}: missing or different release notice: {notice}")
         if not archive.read(root + "Licenses/JUCE-LICENSE.md").strip():
             raise RuntimeError(f"{path.name}: empty upstream JUCE licence")
+        vendor = PROJECT.parents[1] / "dist/vendor/mediapipe"
+        for source, packaged in (("LICENSE", "MediaPipe-LICENSE.txt"),
+                                 ("NOTICE.md", "MediaPipe-NOTICE.md"),
+                                 ("manifest.json", "MediaPipe-manifest.json")):
+            actual = archive.read(root + "Licenses/" + packaged).decode("utf-8").replace("\r\n", "\n")
+            if actual != (vendor / source).read_text(encoding="utf-8"):
+                raise RuntimeError(f"{path.name}: missing or different MediaPipe notice: {packaged}")
         manifest = json.loads(archive.read(root + "BuildManifest.json"))
         expected = {"version": VERSION, "platform": platform,
                     "sourceCommit": commit, "sourceCommitOrigin": "github-actions",
@@ -54,6 +61,8 @@ def verify_package(path: Path, platform: str, commit: str) -> None:
                         (PROJECT / "cmake/JuceDependency.cmake").read_text()).group(1)
         if manifest.get("juceCommit") != pin:
             raise RuntimeError(f"{path.name}: unexpected JUCE source revision")
+        if manifest.get("cameraCompanion", {}).get("visionVersion") != "1.2.3":
+            raise RuntimeError(f"{path.name}: missing the reviewed offline camera companion")
         binaries = manifest.get("binaries", [])
         if len(binaries) != (4 if platform == "macOS" else 2):
             raise RuntimeError(f"{path.name}: missing plug-in modules")

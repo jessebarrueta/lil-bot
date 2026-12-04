@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#f6f5f0">
+  <title>Amp Playground · Camera companion</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="wrap masthead">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Amp playground<small>CAMERA COMPANION</small></span></div>
+    <span class="alpha">0.1.0-alpha.2</span>
+  </header>
+  <main class="wrap">
+    <section class="intro" aria-labelledby="page-title">
+      <div><p class="eyebrow">YOUR HANDS. YOUR NEXT SOUND.</p><h1 id="page-title">Keep playing<span>.</span></h1></div>
+      <p>Use number keys, buttons, or your camera to control the plug-in that opened this window. Your audio stays in the DAW.</p>
+    </section>
+    <div class="connection-bar">
+      <div><span id="connection-badge" class="connection-badge" data-state="connecting">Connecting</span><p id="connection-status" role="status">Connecting to your Amp Playground instance…</p></div>
+      <button id="disconnect" class="quiet-button" disabled>Disconnect</button>
+    </div>
+    <div class="companion-grid">
+      <section class="card performance" aria-labelledby="performance-title">
+        <div class="section-heading"><h2 id="performance-title">Your five slots</h2><span class="tag">KEYS + BUTTONS</span></div>
+        <p class="section-copy">Use the sounds stored in the five slots at the top of your plug-in.</p>
+        <div class="slot-grid" aria-label="Performance controls">
+          <button class="slot-button" data-command="1" disabled><kbd>1</kbd><span>Slot 1</span></button>
+          <button class="slot-button" data-command="2" disabled><kbd>2</kbd><span>Slot 2</span></button>
+          <button class="slot-button" data-command="3" disabled><kbd>3</kbd><span>Slot 3</span></button>
+          <button class="slot-button" data-command="4" disabled><kbd>4</kbd><span>Slot 4</span></button>
+          <button class="slot-button" data-command="5" disabled><kbd>5</kbd><span>Slot 5</span></button>
+          <button class="slot-button clean-slot" data-command="0" disabled><kbd>0</kbd><span>Clean guitar</span></button>
+        </div>
+        <p id="last-action" class="last-action" role="status">Ready when you are.</p>
+        <label class="keyboard-switch"><input id="keyboard-enabled" type="checkbox" checked><span>Number-key shortcuts</span></label>
+        <p class="hint">Top-row or numpad <strong>1–5</strong> recalls a slot. <strong>0</strong> turns effects off. Click this window to use its keys. The native plug-in also has its own shortcuts when focused.</p>
+        <div class="mapping-note"><span class="key-label">1–5</span><p>Raised fingers select a slot.<br> A closed fist selects Clean after a steady hold.</p></div>
+      </section>
+      <section class="card camera-card" aria-labelledby="camera-title">
+        <div class="section-heading"><h2 id="camera-title">Optional camera</h2><span class="tag">ON THIS COMPUTER</span></div>
+        <div class="camera-preview">
+          <video id="camera-video" autoplay playsinline muted aria-label="Your mirrored camera preview"></video>
+          <canvas id="camera-overlay" aria-hidden="true"></canvas>
+          <div id="camera-placeholder" class="camera-placeholder"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="14" width="34" height="25" rx="6"/><path d="m17 14 3-5h8l3 5"/><circle cx="24" cy="26" r="7"/></svg><span>Camera is off</span></div>
+          <span id="gesture-badge" class="gesture-badge" hidden></span>
+          <div class="gesture-progress" aria-hidden="true"><i id="gesture-progress"></i></div>
+        </div>
+        <button id="camera-toggle" class="primary-button" disabled>Enable camera</button>
+        <p id="camera-status" class="camera-status" role="status">Your camera starts only when you enable it and allow access in your browser.</p>
+        <p class="hint camera-hint">Face your whole palm toward the camera in good light. Hold a pose until the orange bar fills. Keep this tab and window visible while tracking; hiding the tab stops the camera.</p>
+      </section>
+    </div>
+    <aside class="privacy" aria-labelledby="privacy-title"><h2 id="privacy-title">Local control. Native audio.</h2><p>Hand tracking runs on this computer. Video is not recorded or uploaded; only gestures and connection status reach the plug-in. No microphone permission is requested. Disabling the camera stops its capture; number keys and buttons still work.</p></aside>
+  </main>
+  <footer class="wrap"><span>ENORMOUS BRAIN / QUAD</span><span>ALPHA / PRE-RELEASE · 0.1.0-alpha.2</span></footer>
+</body>
+</html>

@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "CameraCompanion.h"
 #include "Parameters.h"
 
 #include <algorithm>
@@ -15,6 +16,12 @@ const juce::Colour paleOrange(0xfff6e3d6), sage(0xffecefe5), dark(0xff29342e);
 
 juce::Font font(float size, bool bold = false) {
     return juce::Font(juce::FontOptions(size, bold ? juce::Font::bold : juce::Font::plain));
+}
+
+const std::array<int, 6>& performanceNumpadKeys() {
+    static const std::array<int, 6> keys { juce::KeyPress::numberPad0, juce::KeyPress::numberPad1, juce::KeyPress::numberPad2,
+                                          juce::KeyPress::numberPad3, juce::KeyPress::numberPad4, juce::KeyPress::numberPad5 };
+    return keys;
 }
 
 class AmpLookAndFeel final : public juce::LookAndFeel_V4 {
@@ -427,7 +434,7 @@ void drawBrand(juce::Graphics& g, juce::Rectangle<float> area) {
 
 } // namespace
 
-struct AmpAudioProcessorEditor::Impl {
+struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     AmpLookAndFeel look;
     AmpAudioProcessorEditor& editor;
     AmpAudioProcessor& processor;
@@ -439,7 +446,11 @@ struct AmpAudioProcessorEditor::Impl {
     juce::Label morphReadout, status, outputLabel;
     LevelMeter meter;
     std::array<std::unique_ptr<SlotButton>, 5> slots;
-    std::array<juce::TextButton, 5> pages;
+    std::array<juce::TextButton, 6> pages;
+    juce::TextButton cameraOpen { "Open camera companion" }, cameraDisconnect { "Disconnect" };
+    juce::TextButton keyboardToggle { "Shortcuts on" }, keyboardFocus { "Focus for keys" };
+    juce::Label cameraStatus, cameraMessage, keyboardHint, gestureReadout, lastAction;
+    CameraCompanion::State cameraState;
     std::array<juce::TextButton, 8> stages;
     juce::TextButton earlier { "Earlier" }, later { "Later" };
     std::array<std::unique_ptr<ParameterControl>, amp::parameterCount> controls;
@@ -453,11 +464,16 @@ struct AmpAudioProcessorEditor::Impl {
     bool storing = false;
     int statusTicks = 0;
     juce::String transientStatus;
+    std::uint64_t lastPerformanceSerial = 0;
+    std::array<bool, 6> heldPerformanceKeys {};
 
     Impl(AmpAudioProcessorEditor& e, AmpAudioProcessor& p)
         : editor(e), processor(p), tooltip(&e, 700) {
         editor.setLookAndFeel(&look);
         editor.setOpaque(true);
+        editor.setWantsKeyboardFocus(true);
+        editor.addKeyListener(this);
+        lastPerformanceSerial = processor.getPerformanceCommandSerial();
         for (std::size_t i = 3; i < amp::parameterCount; ++i) {
             controls[i] = std::make_unique<ParameterControl>(processor.parameters, i);
             editor.addChildComponent(*controls[i]);
@@ -486,6 +502,7 @@ struct AmpAudioProcessorEditor::Impl {
             slots[(std::size_t)i] = std::make_unique<SlotButton>(i + 1);
             slots[(std::size_t)i]->setTooltip("Recall slot " + juce::String(i + 1) + ". Use Store first to save the current sound here.");
             slots[(std::size_t)i]->onClick = [this, i] {
+                syncPerformanceCommand();
                 if (storing) {
                     processor.storeSlot(i);
                     setStoring(false);
@@ -499,7 +516,7 @@ struct AmpAudioProcessorEditor::Impl {
             editor.addAndMakeVisible(*slots[(std::size_t)i]);
         }
         storeButton.setTooltip("Store the complete current sound into one of the five project-saved performance slots.");
-        storeButton.onClick = [this] { setStoring(!storing); };
+        storeButton.onClick = [this] { syncPerformanceCommand(); setStoring(!storing); };
         editor.addAndMakeVisible(storeButton);
 
         clean.getProperties().set("compare", true);
@@ -549,13 +566,56 @@ struct AmpAudioProcessorEditor::Impl {
         editor.addAndMakeVisible(outputLabel);
         editor.addAndMakeVisible(meter);
 
-        constexpr const char* pageTitles[] { "Effects", "Synth voice", "Synth shape", "Pitch / octave", "Dynamics" };
-        for (int i = 0; i < 5; ++i) {
+        constexpr const char* pageTitles[] { "Effects", "Synth voice", "Synth shape", "Pitch / octave", "Dynamics", "Camera / keys" };
+        for (int i = 0; i < (int)pages.size(); ++i) {
             pages[(std::size_t)i].setButtonText(pageTitles[i]);
             pages[(std::size_t)i].getProperties().set("tab", true);
             pages[(std::size_t)i].onClick = [this, i] { selectPage(i); };
             editor.addAndMakeVisible(pages[(std::size_t)i]);
         }
+
+        cameraOpen.setTooltip("Open the local companion for this plug-in instance. Camera permission is requested there only after you choose Enable camera.");
+        cameraOpen.onClick = [this] {
+            const bool opened = processor.cameraCompanion().open();
+            flashStatus(opened ? "Camera companion opened. Enable camera there, or use its number buttons."
+                               : "The companion could not open. Check its status on this page.");
+            refresh();
+        };
+        cameraDisconnect.setTooltip("Disconnect this plug-in from the companion. If the browser is no longer responding, turn its camera off there.");
+        cameraDisconnect.onClick = [this] {
+            processor.cameraCompanion().stop();
+            flashStatus("Gesture control disconnected. Check the companion to confirm its camera has stopped.");
+            refresh();
+        };
+        keyboardToggle.setClickingTogglesState(true);
+        keyboardToggle.setToggleState(true, juce::dontSendNotification);
+        keyboardToggle.setTooltip("Use top-row or numpad 1-5 for slots and 0 for Clean while this editor has focus. Text, slider and menu entry keep their normal keys.");
+        keyboardToggle.onClick = [this] {
+            heldPerformanceKeys.fill(false);
+            keyboardToggle.setButtonText(keyboardToggle.getToggleState() ? "Shortcuts on" : "Shortcuts off");
+            refresh();
+        };
+        keyboardFocus.setTooltip("Focus this plug-in for number-key performance shortcuts. No camera companion is needed.");
+        keyboardFocus.onClick = [this] { editor.grabKeyboardFocus(); refresh(); };
+        for (auto* button : { &cameraOpen, &cameraDisconnect, &keyboardToggle, &keyboardFocus }) {
+            button->getProperties().set("small", true);
+            editor.addChildComponent(*button);
+        }
+        for (auto* label : { &cameraStatus, &cameraMessage, &keyboardHint, &gestureReadout, &lastAction }) {
+            label->setColour(juce::Label::textColourId, muted);
+            label->setFont(font(12.f));
+            label->setJustificationType(juce::Justification::centredLeft);
+            label->setInterceptsMouseClicks(false, false);
+            editor.addChildComponent(*label);
+        }
+        cameraStatus.setFont(font(15.f, true));
+        cameraStatus.setColour(juce::Label::textColourId, ink);
+        gestureReadout.setFont(font(14.f, true));
+        gestureReadout.setColour(juce::Label::textColourId, ink);
+        cameraStatus.setTitle("Camera connection status");
+        cameraMessage.setTitle("Camera permission and tracking status");
+        gestureReadout.setTitle("Current hand gesture");
+        lastAction.setTitle("Current performance sound");
 
         for (int i = 0; i < 8; ++i) {
             stages[(std::size_t)i].getProperties().set("small", true);
@@ -587,6 +647,54 @@ struct AmpAudioProcessorEditor::Impl {
         refresh();
     }
 
+    ~Impl() override { editor.removeKeyListener(this); }
+
+    bool hasPerformanceKeyFocus() const {
+        if (!editor.hasKeyboardFocus(true) || editor.isCurrentlyBlockedByAnotherModalComponent()) return false;
+        for (auto* target = juce::Component::getCurrentlyFocusedComponent(); target != nullptr; target = target->getParentComponent()) {
+            if (dynamic_cast<juce::TextEditor*>(target) != nullptr
+                || dynamic_cast<juce::Slider*>(target) != nullptr
+                || dynamic_cast<juce::ComboBox*>(target) != nullptr) return false;
+            if (target == &editor) return true;
+        }
+        return false;
+    }
+
+    bool keyPressed(const juce::KeyPress& key, juce::Component*) override {
+        if (!keyboardToggle.getToggleState() || key.getModifiers().isAnyModifierKeyDown() || !hasPerformanceKeyFocus()) return false;
+        for (int command = 0; command <= 5; ++command) {
+            if (!key.isKeyCode('0' + command) && !key.isKeyCode(performanceNumpadKeys()[(std::size_t)command])) continue;
+            if (heldPerformanceKeys[(std::size_t)command]) return true;
+            if (!processor.applyPerformanceControl(command)) return false;
+            heldPerformanceKeys[(std::size_t)command] = true;
+            syncPerformanceCommand();
+            refresh();
+            return true;
+        }
+        return false;
+    }
+
+    bool keyStateChanged(bool isKeyDown, juce::Component*) override {
+        if (!isKeyDown) {
+            for (std::size_t i = 0; i < heldPerformanceKeys.size(); ++i)
+                if (!juce::KeyPress::isKeyCurrentlyDown('0' + (int)i)
+                    && !juce::KeyPress::isKeyCurrentlyDown(performanceNumpadKeys()[i])) heldPerformanceKeys[i] = false;
+        }
+        return false;
+    }
+
+    void syncPerformanceCommand() {
+        const auto serial = processor.getPerformanceCommandSerial();
+        if (serial == lastPerformanceSerial) return;
+        lastPerformanceSerial = serial;
+        if (storing) setStoring(false);
+        const auto slot = processor.getSelectedSlot();
+        if (processor.parameters.getRawParameterValue("effects.bypass")->load() > 0.5f)
+            flashStatus("Clean guitar: effects off.");
+        else if (slot >= 0)
+            flashStatus("Slot " + juce::String(slot + 1) + ": " + processor.getSlotName(slot));
+    }
+
     void flashStatus(juce::String message) {
         transientStatus = std::move(message);
         statusTicks = 160;
@@ -599,7 +707,7 @@ struct AmpAudioProcessorEditor::Impl {
         storeButton.setToggleState(storing, juce::dontSendNotification);
         for (auto& slot : slots) slot->setStoring(storing);
         if (storing) flashStatus("Choose a slot to store the current A/B sound, morph position, dynamics, and stage order.");
-        else { statusTicks = 0; refresh(); }
+        else statusTicks = 0;
     }
 
     void moveSelected(int direction) {
@@ -616,8 +724,11 @@ struct AmpAudioProcessorEditor::Impl {
     }
 
     void selectPage(int nextPage) {
-        page = juce::jlimit(0, 4, nextPage);
-        for (int i = 0; i < 5; ++i) pages[(std::size_t)i].setToggleState(i == page, juce::dontSendNotification);
+        page = juce::jlimit(0, (int)pages.size() - 1, nextPage);
+        for (int i = 0; i < (int)pages.size(); ++i) pages[(std::size_t)i].setToggleState(i == page, juce::dontSendNotification);
+        for (auto* component : std::initializer_list<juce::Component*> { &cameraOpen, &cameraDisconnect, &keyboardToggle, &keyboardFocus,
+                                                                      &cameraStatus, &cameraMessage, &keyboardHint, &gestureReadout, &lastAction })
+            component->setVisible(page == 5);
         for (auto& control : controls) if (control) control->setVisible(false);
         visibleLeft.clear(); visibleRight.clear();
         auto addSides = [this](std::initializer_list<amp::SideParameter> list) {
@@ -632,7 +743,7 @@ struct AmpAudioProcessorEditor::Impl {
                                        amp::SynthWave, amp::SynthOctave, amp::SynthWave2, amp::SynthOctave2 });
         else if (page == 2) addSides({ amp::SynthCutoff, amp::SynthResonance, amp::SynthAttack, amp::SynthRelease, amp::SynthGlide });
         else if (page == 3) addSides({ amp::PitchEnabled, amp::PitchSemitones, amp::PitchCents, amp::PitchMix });
-        else {
+        else if (page == 4) {
             visibleLeft = { amp::GateEnabled, amp::GateThreshold, amp::GateAttack, amp::GateHold, amp::GateRelease };
             visibleRight = { amp::CompressorEnabled, amp::CompressorThreshold, amp::CompressorRatio,
                              amp::CompressorAttack, amp::CompressorRelease, amp::CompressorMakeup };
@@ -708,10 +819,24 @@ struct AmpAudioProcessorEditor::Impl {
         morphReadout.setBounds(morphBounds.getRight() - 295, morphBounds.getY() + 12, 148, 20);
 
         auto tabArea = pageBounds;
-        const int tabWidth = juce::jmin(153, (tabArea.getWidth() - 8 * 4) / 5);
+        const int tabWidth = juce::jmin(153, (tabArea.getWidth() - 8 * ((int)pages.size() - 1)) / (int)pages.size());
         for (auto& tab : pages) { tab.setBounds(tabArea.removeFromLeft(tabWidth)); tabArea.removeFromLeft(8); }
         layoutControls(visibleLeft, leftPanel);
         layoutControls(visibleRight, rightPanel);
+
+        auto cameraLeft = leftPanel.reduced(17, 0);
+        cameraStatus.setBounds(cameraLeft.withY(leftPanel.getY() + 45).withHeight(24));
+        cameraMessage.setBounds(cameraLeft.withY(leftPanel.getY() + 71).withHeight(42));
+        auto cameraButtons = cameraLeft.withY(leftPanel.getY() + 121).withHeight(32);
+        cameraDisconnect.setBounds(cameraButtons.removeFromRight(96));
+        cameraButtons.removeFromRight(9);
+        cameraOpen.setBounds(cameraButtons);
+        auto cameraRight = rightPanel.reduced(17, 0);
+        keyboardToggle.setBounds(cameraRight.getRight() - 108, rightPanel.getY() + 45, 108, 28);
+        keyboardFocus.setBounds(cameraRight.getX(), rightPanel.getY() + 83, 112, 30);
+        keyboardHint.setBounds(cameraRight.getX() + 121, rightPanel.getY() + 78, cameraRight.getWidth() - 121, 40);
+        gestureReadout.setBounds(cameraRight.getX() + 67, rightPanel.getY() + 144, cameraRight.getWidth() - 76, 48);
+        lastAction.setBounds(cameraRight.withY(rightPanel.getY() + 218).withHeight(30));
 
         auto chain = chainBounds.reduced(0, 5);
         auto heading = chain.removeFromTop(24);
@@ -726,6 +851,31 @@ struct AmpAudioProcessorEditor::Impl {
     }
 
     void refresh() {
+        syncPerformanceCommand();
+        if (!hasPerformanceKeyFocus()) heldPerformanceKeys.fill(false);
+        cameraState = processor.cameraCompanion().getState();
+        cameraDisconnect.setEnabled(cameraState.enabled);
+        cameraOpen.setButtonText(cameraState.enabled ? "Reopen companion" : "Open camera companion");
+        const juce::String connection = !cameraState.enabled ? "Camera gestures are off"
+            : cameraState.connected ? "Companion connected" : "Waiting for the companion";
+        cameraStatus.setText(connection, juce::dontSendNotification);
+        cameraMessage.setText(cameraState.message.isNotEmpty() ? cameraState.message
+            : "Open the companion, then choose Enable camera there.", juce::dontSendNotification);
+        keyboardHint.setText(!keyboardToggle.getToggleState() ? "Number-key shortcuts are paused."
+            : hasPerformanceKeyFocus() ? "Ready: top-row or numpad 1-5 and 0."
+                                      : "Click Focus for keys. Finish any number or menu entry first.", juce::dontSendNotification);
+        const bool handCandidate = cameraState.connected && cameraState.candidate >= 0 && cameraState.candidate <= 5;
+        const auto candidate = cameraState.candidate;
+        gestureReadout.setText(handCandidate ? (candidate == 0 ? "Closed fist\nClean guitar"
+                : "Slot " + juce::String(candidate) + "\n" + processor.getSlotName(candidate - 1))
+            : cameraState.cameraState == "ready" || cameraState.cameraState == "tracking"
+                ? "Show your whole hand\nHold a pose steady."
+                : "Camera preview stays\nin the companion.", juce::dontSendNotification);
+        const auto currentSlot = processor.getSelectedSlot();
+        lastAction.setText(clean.getToggleState() ? "NOW  Clean guitar / effects off"
+            : currentSlot >= 0 ? "NOW  " + juce::String(currentSlot + 1) + "  " + processor.getSlotName(currentSlot)
+                               : "NOW  " + processor.getPresetName(), juce::dontSendNotification);
+        if (page == 5) editor.repaint(leftPanel.getUnion(rightPanel));
         const auto blend = juce::roundToInt(morph.getValue() * 100.0);
         morphReadout.setText(juce::String(100 - blend) + "% A  /  " + juce::String(blend) + "% B", juce::dontSendNotification);
         meter.setLevels(processor.getInputPeak(), processor.getOutputPeak());
@@ -798,6 +948,53 @@ struct AmpAudioProcessorEditor::Impl {
         }
     }
 
+    void paintCameraPanel(juce::Graphics& g, juce::Rectangle<int> area, bool keyboard) {
+        g.setColour(panel);
+        g.fillRoundedRectangle(area.toFloat(), 12.f);
+        g.setColour(line);
+        g.drawRoundedRectangle(area.toFloat().reduced(0.5f), 12.f, 1.f);
+        const auto content = area.reduced(17, 0);
+        g.setColour(ink);
+        g.setFont(font(15.f, true));
+        g.drawText(keyboard ? "Keys + gestures" : "Camera companion", content.withY(area.getY() + 13).withHeight(25),
+                   juce::Justification::centredLeft);
+        if (!keyboard) {
+            g.setColour(muted);
+            g.setFont(font(11.5f));
+            g.drawFittedText("Camera permission is requested in your browser. Hand tracking stays on this computer. Video is not recorded or uploaded; only gestures reach this plug-in.",
+                             content.withY(area.getY() + 165).withHeight(66), juce::Justification::topLeft, 4, 1.f);
+            g.setFont(font(11.f));
+            g.drawFittedText("Keep the companion visible while tracking.\nAudio stays in your DAW.",
+                             content.withY(area.getBottom() - 46).withHeight(31), juce::Justification::topLeft, 2, 1.f);
+            return;
+        }
+        g.setColour(ink);
+        g.setFont(font(12.f, true));
+        g.drawText("Number-key shortcuts", content.withY(area.getY() + 46).withHeight(26).withTrimmedRight(116),
+                   juce::Justification::centredLeft);
+        const auto readout = content.withY(area.getY() + 132).withHeight(78);
+        g.setColour(sage);
+        g.fillRoundedRectangle(readout.toFloat(), 8.f);
+        const auto number = juce::Rectangle<float>((float)readout.getX() + 10.f, (float)readout.getY() + 10.f, 45.f, 45.f);
+        const bool candidate = cameraState.connected && cameraState.candidate >= 0 && cameraState.candidate <= 5;
+        g.setColour(candidate ? paleOrange : line);
+        g.fillRoundedRectangle(number, 7.f);
+        g.setColour(candidate ? orange.darker(0.1f) : muted);
+        g.setFont(font(24.f, true));
+        g.drawText(candidate ? juce::String(cameraState.candidate) : "-", number, juce::Justification::centred);
+        const auto rail = readout.reduced(10, 0).withY(readout.getBottom() - 10).withHeight(4).toFloat();
+        g.setColour(line);
+        g.fillRoundedRectangle(rail, 2.f);
+        if (candidate) {
+            g.setColour(orange);
+            g.fillRoundedRectangle(rail.withWidth(rail.getWidth() * juce::jlimit(0.f, 1.f, cameraState.progress)), 2.f);
+        }
+        g.setColour(muted);
+        g.setFont(font(11.f));
+        g.drawFittedText("1-5 recall slots. 0 or a closed fist turns effects off.\nChanges apply immediately after recognition.",
+                         content.withY(area.getBottom() - 38).withHeight(30), juce::Justification::topLeft, 2, 1.f);
+    }
+
     void paint(juce::Graphics& g) {
         g.fillAll(paper);
         drawBrand(g, juce::Rectangle<float>(24.f, 23.f, 39.f, 39.f));
@@ -806,7 +1003,7 @@ struct AmpAudioProcessorEditor::Impl {
         g.drawText("Amp playground", 76, 18, 230, 32, juce::Justification::centredLeft);
         g.setColour(muted);
         g.setFont(font(9.5f, true));
-        g.drawText("ENORMOUS BRAIN / QUAD / ALPHA 0.1.0", 78, 51, 245, 17, juce::Justification::centredLeft);
+        g.drawText("ENORMOUS BRAIN / QUAD / 0.1.0-alpha.2", 78, 51, 245, 17, juce::Justification::centredLeft);
         const auto badge = juce::Rectangle<float>(317.f, 28.f, processor.isStudio() ? 66.f : 53.f, 24.f);
         g.setColour(processor.isStudio() ? sage : paleOrange);
         g.fillRoundedRectangle(badge, 12.f);
@@ -827,8 +1024,13 @@ struct AmpAudioProcessorEditor::Impl {
         g.drawText("Two complete tones. One continuous blend.", morphBounds.getRight() - 305, morphBounds.getBottom() - 19,
                     285, 14, juce::Justification::centredRight);
 
-        paintPanel(g, leftPanel, false);
-        paintPanel(g, rightPanel, true);
+        if (page == 5) {
+            paintCameraPanel(g, leftPanel, false);
+            paintCameraPanel(g, rightPanel, true);
+        } else {
+            paintPanel(g, leftPanel, false);
+            paintPanel(g, rightPanel, true);
+        }
         g.setColour(ink);
         g.setFont(font(12.f, true));
         g.drawText("Signal order", chainBounds.getX(), chainBounds.getY() + 7, 100, 20, juce::Justification::centredLeft);
@@ -858,3 +1060,9 @@ AmpAudioProcessorEditor::~AmpAudioProcessorEditor() {
 void AmpAudioProcessorEditor::paint(juce::Graphics& g) { impl->paint(g); }
 void AmpAudioProcessorEditor::resized() { if (impl) impl->layout(); }
 void AmpAudioProcessorEditor::timerCallback() { impl->refresh(); }
+void AmpAudioProcessorEditor::focusLost(FocusChangeType) {
+    if (impl) impl->heldPerformanceKeys.fill(false);
+}
+void AmpAudioProcessorEditor::focusOfChildComponentChanged(FocusChangeType) {
+    if (impl && !impl->hasPerformanceKeyFocus()) impl->heldPerformanceKeys.fill(false);
+}

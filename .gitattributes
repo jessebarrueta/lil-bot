@@ -1,0 +1,9 @@
+# Vendor hashes describe exact upstream bytes on every build platform.
+/dist/vendor/mediapipe/** -text
+/vendor-cache/mediapipe/** -text
+
+# Embedded companion source has identical bytes across all three packages.
+/dist/amps/playground/camera.js text eol=lf
+/native/amp-playground/companion/*.html text eol=lf
+/native/amp-playground/companion/*.css text eol=lf
+/native/amp-playground/companion/*.js text eol=lf

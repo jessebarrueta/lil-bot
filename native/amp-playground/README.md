@@ -1,6 +1,6 @@
 # Amp Playground — native plug-ins
 
-**Version 0.1.0-alpha.1 · ALPHA / PRE-RELEASE**
+**Version 0.1.0-alpha.2 · ALPHA / PRE-RELEASE**
 
 The native instrument from Enormous Brain's Amp Playground: two independent
 guitar effect chains, a continuous A/B morph fader, and a two-oscillator guitar
@@ -73,6 +73,48 @@ key, external service or camera. It also processes an existing guitar region.
 - **Tempo-synced delay:** uses the DAW's BPM. Continuous Morph automation is
   never quantized. Preset/slot recall is immediate; bar-queued recall is not
   implemented in this native alpha.
+- **Camera / keys:** optionally control the five saved performance slots and
+  Clean comparison using a local camera companion, or the focused editor's
+  number keys. These controls use the same saved slots as the performance row.
+
+### Camera gestures and keyboard control
+
+Open the native **Camera / keys** page and open the camera companion. It
+opens a local page in your system browser. Enable the camera there and grant
+the browser's camera permission when requested. The camera is optional and
+starts only after you enable it; loading a session or scanning the plug-in
+does not turn it on.
+
+| Control | Action |
+| --- | --- |
+| Hold 1–5 fingers, including the thumb | Recall performance slot 1–5 and enable its effects |
+| Hold a closed fist | Select Clean comparison (effects off) |
+| Keys `1`–`5`, with the plug-in editor focused | Recall the corresponding performance slot |
+| Key `0`, with the plug-in editor focused | Select Clean comparison |
+
+Hold a complete, visible pose until its progress indicator fills. A stable
+pose triggers once; show a different pose or lower your hand before repeating
+it. Missing or uncertain hand landmarks do not count as a fist. Commands take
+effect immediately after recognition, without waiting for a musical bar.
+The keyboard controls are local to the focused plug-in editor; they are not
+system-wide shortcuts, and a DAW may reserve or intercept a key.
+
+**Keep the companion window visible while using gestures.** The controller
+stops when its page is hidden or closed, and background browser pages may
+pause their frame callbacks. You can focus the DAW while leaving the small
+camera window visible beside it. Stop the camera in the companion or close
+its page when finished.
+
+The camera model, WASM runtime, and controller are embedded in each plug-in.
+They are served through a connection restricted to this computer and work
+without an internet connection. Camera frames stay in the browser; Amp
+Playground does not record them or upload them to an external service. Only
+control events reach the plug-in. This feature does not request microphone
+access, and the DAW's audio path remains native. A compatible browser with
+WebGL and camera access is required for gestures; manual controls and focused
+keyboard shortcuts do not need a browser or camera.
+
+### Guitar synth and Morph automation
 
 Use clean single-note playing for the guitar synth. Both oscillators follow
 the same detected note; they do not extract individual notes from a chord.
@@ -102,9 +144,10 @@ selected for this first build. The room is a Schroeder design instead of the
 browser's random convolution impulse, and drive does not yet use the browser's
 2× oversampling. **Sound identity with the browser is not claimed.**
 
-The first native editor is drawn with JUCE controls in the playground's
+The native editor is drawn with JUCE controls in the playground's
 warm white/orange/charcoal style. It does not embed the Three.js scene. Camera
-gestures, the browser loop player/importer, a user preset-file library,
+recognition runs in the optional local browser companion, outside the DAW's
+audio callback. The browser loop player/importer, a user preset-file library,
 bar-queued recall, a WASM build and commercial signing/notarization are outside
 this alpha. The architecture leaves the C++ engine reusable for a later WASM
 AudioWorklet. The browser audio engine remains separate; the playground links

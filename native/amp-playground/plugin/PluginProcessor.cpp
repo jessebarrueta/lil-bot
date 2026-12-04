@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "CameraCompanion.h"
 #include <algorithm>
 #include <cmath>
 
@@ -73,7 +74,12 @@ AmpAudioProcessor::AmpAudioProcessor()
     for (std::size_t i = 0; i < slots.size(); ++i) slots[i] = { factory[i].snapshot, factory[i].name };
     appliedSnapshot = readSnapshot();
     namedSnapshot = recallSnapshot = appliedSnapshot;
+    companion = std::make_unique<CameraCompanion>([this](int command) { applyPerformanceControl(command); });
 }
+
+AmpAudioProcessor::~AmpAudioProcessor() = default;
+
+CameraCompanion& AmpAudioProcessor::cameraCompanion() noexcept { return *companion; }
 
 bool AmpAudioProcessor::isStudio() const noexcept {
 #if AMP_STUDIO
@@ -253,6 +259,29 @@ void AmpAudioProcessor::recallSlot(int index) {
     saved.snapshot.values[amp::OutputGain] = rawParameters[amp::OutputGain]->load();
     saved.snapshot.values[amp::EffectsBypass] = rawParameters[amp::EffectsBypass]->load();
     publishSnapshot(saved.snapshot, saved.name, index);
+}
+
+bool AmpAudioProcessor::applyPerformanceControl(int command) {
+    if (command < 0 || command > static_cast<int>(slots.size())) return false;
+    const auto* messages = juce::MessageManager::getInstanceWithoutCreating();
+    if (messages == nullptr || !messages->isThisTheMessageThread()) return false;
+
+    if (command == 0) {
+        std::lock_guard<std::mutex> writer(publicationMutex);
+        auto* parameter = parameters.getParameter(amp::parameterSpecs()[amp::EffectsBypass].id);
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost(1.f);
+        parameter->endChangeGesture();
+    } else {
+        const auto index = static_cast<std::size_t>(command - 1);
+        Slot saved;
+        { std::lock_guard<std::mutex> lock(stateMutex); saved = slots[index]; }
+        saved.snapshot.values[amp::OutputGain] = rawParameters[amp::OutputGain]->load();
+        saved.snapshot.values[amp::EffectsBypass] = 0.f;
+        publishSnapshot(saved.snapshot, saved.name, command - 1);
+    }
+    performanceCommandSerial.fetch_add(1, std::memory_order_release);
+    return true;
 }
 
 juce::String AmpAudioProcessor::getSlotName(int index) const {

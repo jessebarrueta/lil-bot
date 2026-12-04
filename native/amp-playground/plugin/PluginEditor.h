@@ -18,5 +18,7 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl;
     void timerCallback() override;
+    void focusLost(FocusChangeType) override;
+    void focusOfChildComponentChanged(FocusChangeType) override;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AmpAudioProcessorEditor)
 };

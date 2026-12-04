@@ -4,6 +4,7 @@
 #include <limits>
 #include <set>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 void check(bool condition, const char* description) { if (!condition) throw std::runtime_error(description); }
@@ -83,6 +84,119 @@ void stateAndSlots() {
     check(get(restored, amp::Morph) == before, "Malformed state changed sound");
     restored.moveStage(-1, 99);
     check(restored.getStageOrder() == order, "Invalid routing change accepted");
+}
+
+void performanceControls() {
+    AmpAudioProcessor processor;
+    std::array<amp::Snapshot, 5> saved;
+    for (int slot = 0; slot < 5; ++slot) {
+        processor.recallFactoryPreset(slot + 5);
+        set(processor, amp::Morph, .1f * static_cast<float>(slot + 1));
+        set(processor, amp::OutputGain, .42f);
+        set(processor, amp::EffectsBypass, 1.f);
+        processor.moveStage(0, slot + 1);
+        processor.storeSlot(slot);
+        for (std::size_t i = 0; i < amp::parameterCount; ++i) saved[static_cast<std::size_t>(slot)].values[i] = get(processor, i);
+        saved[static_cast<std::size_t>(slot)].order = processor.getStageOrder();
+    }
+    set(processor, amp::OutputGain, .73f);
+    set(processor, amp::EffectsBypass, 0.f);
+    const float output = get(processor, amp::OutputGain);
+
+    struct PerformanceHost final : juce::AudioProcessorListener {
+        std::array<int, amp::parameterCount> active {}, began {}, changed {}, ended {};
+        bool onMessageThread = true, balanced = true, captureNext = false;
+        juce::MemoryBlock duringRecall;
+        void checkThread() {
+            const auto* messages = juce::MessageManager::getInstanceWithoutCreating();
+            onMessageThread = onMessageThread && messages != nullptr && messages->isThisTheMessageThread();
+        }
+        void audioProcessorParameterChanged(juce::AudioProcessor* p, int index, float) override {
+            checkThread();
+            const auto i = static_cast<std::size_t>(index);
+            balanced = balanced && active[i] == 1;
+            ++changed[i];
+            if (captureNext) { captureNext = false; p->getStateInformation(duringRecall); }
+        }
+        void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int index) override {
+            checkThread();
+            const auto i = static_cast<std::size_t>(index);
+            balanced = balanced && active[i] == 0;
+            ++active[i]; ++began[i];
+        }
+        void audioProcessorParameterChangeGestureEnd(juce::AudioProcessor*, int index) override {
+            checkThread();
+            const auto i = static_cast<std::size_t>(index);
+            balanced = balanced && active[i] == 1;
+            --active[i]; ++ended[i];
+        }
+        void audioProcessorChanged(juce::AudioProcessor*, const ChangeDetails&) override { checkThread(); }
+    } host;
+    processor.addListener(&host);
+    check(processor.getPerformanceCommandSerial() == 0, "Performance serial must start inactive");
+    check(processor.applyPerformanceControl(0), "Clean performance command rejected on message thread");
+    check(get(processor, amp::EffectsBypass) == 1.f, "Fist/zero command did not enable clean comparison");
+    for (std::size_t i = 0; i < amp::parameterCount; ++i) {
+        const int expected = i == amp::EffectsBypass ? 1 : 0;
+        check(host.began[i] == expected && host.changed[i] == expected && host.ended[i] == expected,
+              "Clean command changed parameters outside its one host gesture");
+    }
+
+    for (int command = 1; command <= 5; ++command) {
+        host.captureNext = true;
+        check(processor.applyPerformanceControl(command), "Valid slot performance command rejected");
+        check(get(processor, amp::EffectsBypass) == 0.f, "Performance slot did not re-enable effects after clean comparison");
+        check(get(processor, amp::OutputGain) == output, "Performance slot changed the current output gain");
+        check(processor.getSelectedSlot() == command - 1, "Performance gesture mapped to the wrong slot");
+        check(processor.getStageOrder() == saved[static_cast<std::size_t>(command - 1)].order, "Performance recall lost stage order");
+        check(processor.getPerformanceCommandSerial() == static_cast<std::uint64_t>(command + 1), "Accepted command did not advance Store cancellation serial");
+        AmpAudioProcessor captured;
+        captured.setStateInformation(host.duringRecall.getData(), static_cast<int>(host.duringRecall.getSize()));
+        for (std::size_t i = 0; i < amp::parameterCount; ++i) {
+            const auto& spec = amp::parameterSpecs()[i];
+            const float expected = i == amp::OutputGain ? output : i == amp::EffectsBypass ? 0.f : saved[static_cast<std::size_t>(command - 1)].values[i];
+            const float tolerance = std::max(1e-5f, (spec.maximum - spec.minimum) * 1e-6f);
+            check(std::abs(get(processor, i) - expected) < tolerance, "Performance recall lost a stored parameter");
+            check(std::abs(get(captured, i) - get(processor, i)) < tolerance, "Host captured partial camera/keyboard recall state");
+        }
+        check(captured.getStageOrder() == processor.getStageOrder(), "Host captured partial performance routing");
+    }
+    check(host.onMessageThread && host.balanced, "Performance host notifications left the message thread or unbalanced gestures");
+    for (std::size_t i = 0; i < amp::parameterCount; ++i) {
+        const int expected = i == amp::EffectsBypass ? 6 : 5;
+        check(host.began[i] == expected && host.changed[i] == expected && host.ended[i] == expected && host.active[i] == 0,
+              "Performance recalls did not notify every host parameter exactly once");
+    }
+
+    juce::MemoryBlock before, after;
+    processor.getStateInformation(before);
+    check(!processor.applyPerformanceControl(-1) && !processor.applyPerformanceControl(6), "Invalid performance command accepted");
+    bool workerAccepted = true;
+    std::thread worker([&] { workerAccepted = processor.applyPerformanceControl(0); });
+    worker.join();
+    check(!workerAccepted, "Performance command dispatched host notifications from a worker thread");
+    processor.getStateInformation(after);
+    check(before == after && processor.getPerformanceCommandSerial() == 6, "Rejected performance command changed persistent state or serial");
+    processor.removeListener(&host);
+
+    const auto xml = juce::AudioProcessor::getXmlFromBinary(after.getData(), static_cast<int>(after.getSize()));
+    check(xml != nullptr, "Performance state is not valid XML");
+    const auto state = juce::ValueTree::fromXml(*xml);
+    check(state.getNumProperties() == 3 && state.hasProperty("schema") && state.hasProperty("name") && state.hasProperty("selectedSlot"),
+          "Transient camera/session state entered project properties");
+    check(state.getNumChildren() == 7, "Transient camera/session state entered project children");
+    for (const auto& child : state) {
+        const bool slot = child.hasType("SLOT");
+        check(slot || child.hasType("CURRENT") || child.hasType("NAMED"), "Unexpected camera/session state node");
+        check(child.getNumProperties() == (slot ? 3 : 1) && child.hasProperty("order"), "Transient state entered a tone snapshot");
+        check(child.getNumChildren() == static_cast<int>(amp::parameterCount), "Snapshot includes transient performance fields");
+        for (const auto& parameter : child)
+            check(parameter.hasType("P") && parameter.getNumProperties() == 2 && parameter.hasProperty("id") && parameter.hasProperty("value"),
+                  "Snapshot parameter includes transient performance fields");
+    }
+    AmpAudioProcessor restored;
+    restored.setStateInformation(after.getData(), static_cast<int>(after.getSize()));
+    check(restored.getPerformanceCommandSerial() == 0, "Session restore revived transient performance commands");
 }
 
 std::vector<float> renderDelayImpulse(bool sync, float manualSeconds, juce::AudioPlayHead* playhead, int& latency) {
@@ -211,6 +325,7 @@ int main() {
     try {
         parameterContract(); std::cout << "PASS: stable parameters and supported bus layouts\n";
         stateAndSlots(); std::cout << "PASS: complete session, routing and slot state; malformed-state handling\n";
+        performanceControls(); std::cout << "PASS: camera/keyboard performance commands, host notifications and transient-state isolation\n";
         audioContract(); std::cout << "PASS: changing host blocks, rates, automation, fixed latency and aligned unity bypass\n";
         delayTempoFallback(); std::cout << "PASS: manual delay fallback and known host tempo from the first audio sample\n";
         return 0;

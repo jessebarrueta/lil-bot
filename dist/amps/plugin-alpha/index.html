@@ -23,14 +23,14 @@
   <main id="main" class="wrap" tabindex="-1">
     <div class="release-banner" role="note" aria-label="Release status">
       <span class="alpha-label">ALPHA / PRE-RELEASE</span>
-      <p><strong>0.1.0-alpha.1</strong> · An early testing build. Try it in a copy of your session.</p>
+      <p><strong>0.1.0-alpha.2</strong> · An early testing build. Try it in a copy of your session.</p>
     </div>
 
     <section class="hero" aria-labelledby="page-title">
       <div class="hero-copy">
         <p class="eyebrow">FROM THE PLAYGROUND TO YOUR TRACKS</p>
         <h1 id="page-title">The playground,<br> inside your DAW<span>.</span></h1>
-        <p class="lead">Two complete tones. One orange slider. Shape your guitar with native effects and a two-oscillator synth, then record the in-between.</p>
+        <p class="lead">Two complete tones. One orange slider. Shape your guitar with native effects and a two-oscillator synth, then switch your five favorite sounds with number keys or optional camera gestures.</p>
         <a class="button primary" href="#downloads">Download the alpha</a>
         <p class="format-note">VST3 + Audio Units<br> macOS · Windows · Linux</p>
       </div>
@@ -44,7 +44,7 @@
 
     <section id="downloads" class="downloads section" aria-labelledby="downloads-title">
       <div class="section-heading">
-        <div><p class="eyebrow">VERSION 0.1.0-alpha.1</p><h2 id="downloads-title">Pick your platform.</h2></div>
+        <div><p class="eyebrow">VERSION 0.1.0-alpha.2</p><h2 id="downloads-title">Pick your platform.</h2></div>
         <p>Every package includes <strong>Live</strong> and <strong>Studio</strong>.<br> A desktop DAW is required.</p>
       </div>
       <!-- Publish this page only after all three immutable release assets exist. -->
@@ -52,30 +52,47 @@
         <article class="download-card" aria-labelledby="mac-title">
           <div class="platform-heading"><h3 id="mac-title">macOS</h3><span class="format-tag">AU + VST3</span></div>
           <p>macOS 11 or later. Universal build for Apple silicon and Intel; use the Audio Unit in Logic.</p>
-          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.1/Amp_Playground_0.1.0-alpha.1_macOS.zip">Download for macOS</a>
+          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.2/Amp_Playground_0.1.0-alpha.2_macOS.zip">Download for macOS</a>
           <a class="install-link" href="#install-macos">macOS installation</a>
         </article>
         <article class="download-card" aria-labelledby="windows-title">
           <div class="platform-heading"><h3 id="windows-title">Windows</h3><span class="format-tag">VST3</span></div>
           <p>Windows 10 version 1607 or later. 64-bit x64 build for VST3-compatible DAWs.</p>
-          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.1/Amp_Playground_0.1.0-alpha.1_Windows.zip">Download for Windows</a>
+          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.2/Amp_Playground_0.1.0-alpha.2_Windows.zip">Download for Windows</a>
           <a class="install-link" href="#install-windows">Windows installation</a>
         </article>
         <article class="download-card" aria-labelledby="linux-title">
           <div class="platform-heading"><h3 id="linux-title">Linux</h3><span class="format-tag">VST3</span></div>
           <p>64-bit x64 build with an Ubuntu 24.04 baseline. Check the runtime requirements below.</p>
-          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.1/Amp_Playground_0.1.0-alpha.1_Linux.zip">Download for Linux</a>
+          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.2/Amp_Playground_0.1.0-alpha.2_Linux.zip">Download for Linux</a>
           <a class="install-link" href="#install-linux">Linux installation</a>
         </article>
       </div>
       <div class="download-meta">
         <p>Unsigned development builds. The macOS package is not notarized; your system or DAW may block it.</p>
         <nav aria-label="Release resources">
-          <a href="https://github.com/jessebarrueta/lil-bot/releases/tag/amp-playground-v0.1.0-alpha.1">Release notes</a>
-          <a href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.1/SHA256SUMS.txt">SHA-256 checksums</a>
-          <a href="https://github.com/jessebarrueta/lil-bot/tree/amp-playground-v0.1.0-alpha.1/native/amp-playground">Source code</a>
+          <a href="https://github.com/jessebarrueta/lil-bot/releases/tag/amp-playground-v0.1.0-alpha.2">Release notes</a>
+          <a href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.2/SHA256SUMS.txt">SHA-256 checksums</a>
+          <a href="https://github.com/jessebarrueta/lil-bot/tree/amp-playground-v0.1.0-alpha.2/native/amp-playground">Source code</a>
         </nav>
       </div>
+    </section>
+
+    <section id="camera-and-keys" class="section" aria-labelledby="controls-title">
+      <div class="section-heading"><div><p class="eyebrow">NEW IN ALPHA.2 · CAMERA + KEYS</p><h2 id="controls-title">Five sounds.<br> Your cue.</h2></div><p>Both controls use your five saved slots.<br> Sound changes are immediate after recognition.</p></div>
+      <div class="version-grid">
+        <article class="version live" aria-labelledby="keys-title">
+          <div class="version-heading"><span class="mode-label">KEYBOARD</span><h3 id="keys-title">Keep your camera off.</h3></div>
+          <p>Open the plug-in’s <strong>Camera / keys</strong> tab and click <strong>Focus for keys</strong>. Use <strong>1–5</strong> across the top of your keyboard or on the number pad to recall slots. Press <strong>0</strong> for Clean.</p>
+          <p class="version-note">Shortcuts work while the plug-in window has keyboard focus. Number entry in controls keeps working. Enable Num Lock if your keyboard requires it; your DAW may also have a setting to send keys to plug-ins.</p>
+        </article>
+        <article class="version studio" aria-labelledby="camera-title">
+          <div class="version-heading"><span class="mode-label">OPTIONAL CAMERA</span><h3 id="camera-title">Let your hand pick the sound.</h3></div>
+          <p>In <strong>Camera / keys</strong>, open the camera companion, then choose <strong>Enable camera</strong> in its browser window. Hold up <strong>1–5 fingers</strong> for a slot. A <strong>closed fist</strong> selects Clean; choosing a slot turns effects back on.</p>
+          <p class="version-note">Keep the companion visible while tracking. Video stays in your browser, and the bundled hand tracking runs on your computer. Only control messages reach the plug-in. No separate model download or account is needed.</p>
+        </article>
+      </div>
+      <p class="shared-features">Camera access is optional and starts only when you enable it. The plug-in’s number keys work without opening the companion. A lost hand or disconnected companion leaves your current sound alone.</p>
     </section>
 
     <section class="versions section" aria-labelledby="versions-title">
@@ -124,20 +141,20 @@
           </article>
         </div>
       </div>
-      <p class="install-note">For scanning issues and build details, see the <a href="https://github.com/jessebarrueta/lil-bot/blob/amp-playground-v0.1.0-alpha.1/native/amp-playground/docs/BUILDING.md">installation guide</a>. These downloads are desktop plug-ins; Logic uses the Audio Unit rather than VST3.</p>
+      <p class="install-note">For scanning issues and build details, see the <a href="https://github.com/jessebarrueta/lil-bot/blob/amp-playground-v0.1.0-alpha.2/native/amp-playground/docs/BUILDING.md">installation guide</a>. These downloads are desktop plug-ins; Logic uses the Audio Unit rather than VST3.</p>
     </section>
 
     <section class="alpha-notes section" aria-labelledby="alpha-title">
       <div><p class="eyebrow">STILL ON THE WORKBENCH</p><h2 id="alpha-title">A proper alpha.<br> Bring your curiosity.</h2></div>
       <div class="alpha-copy">
         <p>Keep an untouched copy of your session and start at a comfortable monitoring level. This is an early build for testing sounds, controls, and DAW compatibility.</p>
-        <p>Expect differences from the browser’s sound and response. Native preset recall is immediate. Camera gestures, the browser loop player, and next-bar preset changes remain in the web playground.</p>
+        <p>Expect differences from the browser’s sound and response. Native camera and keyboard recall is immediate; the loop player and next-bar preset changes remain in the web playground. Camera availability depends on browser permission and your DAW allowing the local companion to run.</p>
         <p>Found something odd? Include your OS, DAW, Live or Studio version, sample rate, buffer size, and the steps that reproduced it.</p>
         <a class="button secondary" href="https://github.com/jessebarrueta/lil-bot/issues/new">Report a problem</a>
       </div>
     </section>
   </main>
 
-  <footer class="wrap"><span>ENORMOUS BRAIN / AMP PLAYGROUND<br> <small>0.1.0-alpha.1 · ALPHA / PRE-RELEASE</small></span><nav aria-label="Footer navigation"><a href="../playground/">Back to the playground</a><a href="../">The amp collection</a></nav></footer>
+  <footer class="wrap"><span>ENORMOUS BRAIN / AMP PLAYGROUND<br> <small>0.1.0-alpha.2 · ALPHA / PRE-RELEASE</small></span><nav aria-label="Footer navigation"><a href="../playground/">Back to the playground</a><a href="../">The amp collection</a></nav></footer>
 </body>
 </html>
