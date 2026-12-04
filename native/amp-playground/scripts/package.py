@@ -3,13 +3,62 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import stat
+import subprocess
 import tempfile
 import zipfile
+
+
+def source_provenance(project: Path) -> dict:
+    """Record the checked-out revision and changes to this product's source."""
+    github_sha = os.environ.get("GITHUB_SHA", "").strip()
+    if github_sha and not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", github_sha):
+        raise RuntimeError("GITHUB_SHA is not a full Git commit hash")
+    commit = github_sha or None
+    origin = "github-actions" if github_sha else "unavailable"
+    dirty = None
+    try:
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=project, stderr=subprocess.DEVNULL,
+            text=True).strip()
+        repo = Path(subprocess.check_output(
+            ["git", "rev-parse", "--show-toplevel"], cwd=project,
+            stderr=subprocess.DEVNULL, text=True).strip())
+        if not commit:
+            commit, origin = revision, "git"
+        changes = subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=all", "--",
+             project.relative_to(repo).as_posix(), ".github/workflows/amp-native.yml"],
+            cwd=repo, stderr=subprocess.DEVNULL)
+        dirty = bool(changes.strip())
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        pass
+    return {"sourceCommit": commit, "sourceCommitOrigin": origin, "sourceDirty": dirty}
+
+
+def binary_hashes(staging: Path) -> list[dict]:
+    hashes = []
+    for path in sorted(staging.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        relative = path.relative_to(staging)
+        if (path.suffix.lower() not in (".so", ".dll", ".vst3")
+                and not ("Contents" in relative.parts and "MacOS" in relative.parts)):
+            continue
+        digest = hashlib.sha256()
+        with path.open("rb") as source:
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(block)
+        hashes.append({"path": relative.as_posix(), "bytes": path.stat().st_size,
+                       "sha256": digest.hexdigest()})
+    return hashes
 
 
 def zip_tree(source: Path, destination: Path) -> None:
@@ -37,10 +86,19 @@ def main() -> None:
     parser.add_argument("--juce-source", type=Path)
     args = parser.parse_args()
     project = Path(__file__).resolve().parents[1]
+    version_match = re.search(r"project\(\s*AmpPlayground\s+VERSION\s+(\d+\.\d+\.\d+)",
+                              (project / "CMakeLists.txt").read_text())
+    if not version_match:
+        raise RuntimeError("Cannot identify the version in CMakeLists.txt")
+    version = version_match.group(1)
+    dependency_text = (project / "cmake/JuceDependency.cmake").read_text()
+    juce_commit_match = re.search(r'set\(AMP_JUCE_COMMIT\s+"([0-9a-f]{40})"\)', dependency_text)
+    if not juce_commit_match:
+        raise RuntimeError("Cannot identify the pinned JUCE commit")
     system = args.platform or {"Darwin": "macOS"}.get(platform.system(), platform.system())
     formats = ("vst3", "component") if system == "macOS" else ("vst3",)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    package_name = f"Amp_Playground_0.1.0_{system}"
+    package_name = f"Amp_Playground_{version}_{system}"
     output = args.output_dir.resolve() / f"{package_name}.zip"
     with tempfile.TemporaryDirectory(prefix="amp-package-") as temporary:
         staging = Path(temporary) / package_name
@@ -69,6 +127,14 @@ def main() -> None:
         for name in ("LICENSE.txt", "LICENSE", "README.md"):
             if (sdk / name).is_file():
                 shutil.copy2(sdk / name, licenses / f"VST3-{name}")
+        modules = binary_hashes(staging)
+        expected_modules = 4 if system == "macOS" else 2
+        if len(modules) != expected_modules:
+            raise RuntimeError(f"Expected {expected_modules} executable modules; found {len(modules)}")
+        manifest = {"schemaVersion": 1, "product": "Amp Playground", "version": version,
+                    "platform": system, **source_provenance(project),
+                    "juceCommit": juce_commit_match.group(1), "binaries": modules}
+        (staging / "BuildManifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         zip_tree(staging, output)
     print(output)
 

@@ -100,8 +100,8 @@ public:
 
     void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
                           float proportion, float startAngle, float endAngle, juce::Slider& slider) override {
-        auto bounds = juce::Rectangle<float>((float)x, (float)y, (float)width, (float)height).reduced(7.f);
-        const auto radius = juce::jmax(4.f, juce::jmin(bounds.getWidth(), bounds.getHeight()) * 0.5f - 3.f);
+        auto bounds = juce::Rectangle<float>((float)x, (float)y, (float)width, (float)height).reduced(2.f);
+        const auto radius = juce::jmax(6.f, juce::jmin(34.f, juce::jmin(bounds.getWidth(), bounds.getHeight()) * 0.5f - 2.f));
         const auto centre = bounds.getCentre();
         const auto angle = startAngle + proportion * (endAngle - startAngle);
         const auto opacity = slider.isEnabled() ? 1.f : 0.35f;
@@ -113,7 +113,7 @@ public:
         active.addCentredArc(centre.x, centre.y, radius, radius, 0.f, startAngle, angle, true);
         g.setColour(orange.withAlpha(opacity));
         g.strokePath(active, juce::PathStrokeType(3.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        const auto knobRadius = radius - 5.f;
+        const auto knobRadius = radius - 4.f;
         auto knob = juce::Rectangle<float>(centre.x - knobRadius, centre.y - knobRadius, knobRadius * 2.f, knobRadius * 2.f);
         g.setColour(ink.withAlpha(0.10f * opacity));
         g.fillEllipse(knob.translated(0.f, 2.f));
@@ -171,6 +171,11 @@ public:
     juce::Label* createSliderTextBox(juce::Slider& slider) override {
         auto* label = juce::LookAndFeel_V4::createSliderTextBox(slider);
         label->setFont(font(12.5f, true));
+        label->setColour(juce::Label::textColourId, orange.darker(0.16f));
+        label->setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
+        label->setColour(juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+        label->setColour(juce::TextEditor::textColourId, ink);
+        label->setColour(juce::TextEditor::backgroundColourId, panel);
         return label;
     }
 
@@ -296,6 +301,10 @@ public:
             addAndMakeVisible(choice);
             choiceAttachment = std::make_unique<APVTS::ComboBoxAttachment>(state, spec.id, choice);
         } else {
+            slider.setColour(juce::Slider::textBoxTextColourId, orange.darker(0.16f));
+            slider.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+            slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+            slider.setColour(juce::Slider::textBoxHighlightColourId, paleOrange);
             slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
             slider.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f,
                                         juce::MathConstants<float>::pi * 2.75f, true);
@@ -520,6 +529,10 @@ struct AmpAudioProcessorEditor::Impl {
         auditionA.setTooltip("Move Morph fully to Tone A. This change can be recorded as automation.");
         auditionB.setTooltip("Move Morph fully to Tone B. This change can be recorded as automation.");
 
+        output.setColour(juce::Slider::textBoxTextColourId, orange.darker(0.16f));
+        output.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+        output.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        output.setColour(juce::Slider::textBoxHighlightColourId, paleOrange);
         output.setSliderStyle(juce::Slider::LinearHorizontal);
         output.setTextBoxStyle(juce::Slider::TextBoxRight, false, 42, 22);
         output.setScrollWheelEnabled(false);
@@ -653,14 +666,15 @@ struct AmpAudioProcessorEditor::Impl {
 
     void layout() {
         auto bounds = editor.getLocalBounds().reduced(22, 0);
-        headerBounds = bounds.removeFromTop(78);
-        bankBounds = bounds.removeFromTop(70);
-        morphBounds = bounds.removeFromTop(104).reduced(0, 3);
-        bounds.removeFromTop(10);
-        pageBounds = bounds.removeFromTop(34);
-        bounds.removeFromTop(10);
-        footerBounds = bounds.removeFromBottom(32);
-        chainBounds = bounds.removeFromBottom(93);
+        const bool compact = editor.getHeight() < 720;
+        headerBounds = bounds.removeFromTop(compact ? 70 : 78);
+        bankBounds = bounds.removeFromTop(compact ? 60 : 70);
+        morphBounds = bounds.removeFromTop(compact ? 100 : 104).reduced(0, 3);
+        bounds.removeFromTop(compact ? 7 : 10);
+        pageBounds = bounds.removeFromTop(compact ? 30 : 34);
+        bounds.removeFromTop(compact ? 7 : 10);
+        footerBounds = bounds.removeFromBottom(compact ? 28 : 32);
+        chainBounds = bounds.removeFromBottom(compact ? 80 : 93);
         bounds.removeFromBottom(8);
         auto panels = bounds;
         leftPanel = panels.removeFromLeft((panels.getWidth() - 14) / 2);
@@ -769,8 +783,8 @@ struct AmpAudioProcessorEditor::Impl {
             g.fillRoundedRectangle(note.toFloat(), 6.f);
             g.setColour(orange.darker(0.3f));
             g.setFont(font(11.5f));
-            g.drawFittedText("Original-audio transposition is available in Studio. Synth oscillator octaves remain available here.",
-                             note.reduced(10, 5), juce::Justification::centredLeft, 3);
+            g.drawFittedText("Original-audio transposition is available in Studio.\nSynth oscillator octaves remain available here.",
+                             note.reduced(10, 5), juce::Justification::centredLeft, 2, 1.f);
         } else {
             juce::String note;
             if (page == 1) note = "Two oscillators follow the same guitar note.";

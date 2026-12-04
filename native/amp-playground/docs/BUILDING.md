@@ -116,6 +116,15 @@ Packaging preserves bundle directories, symlinks, and executable file modes,
 and includes the JUCE and VST3 notices. The macOS package also includes the
 user-scope install script.
 
+Each package contains `BuildManifest.json` with the product version, platform,
+source commit (`GITHUB_SHA` in CI, otherwise the local Git HEAD), pinned JUCE
+commit, and SHA-256 and size of each plug-in module. `sourceDirty` records
+tracked or untracked changes to this native project's source and its workflow;
+unrelated repository files and ignored build outputs do not affect that flag.
+If packaging a source archive without Git metadata, unavailable revision/dirty
+fields are `null`. The manifest identifies the binaries; it does not claim
+that any validation, signing, notarization, or listening test passed.
+
 The repository workflow `.github/workflows/amp-native.yml` builds Linux VST3,
 Windows VST3, and macOS universal AU/VST3. It runs the native tests on all three
 systems, `auval` on macOS, and pinned pluginval v1.0.4 on Linux before uploading

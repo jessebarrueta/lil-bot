@@ -139,6 +139,9 @@ int main(int argc, char** argv) {
             for(std::size_t at=0;at<source[0].size();at+=64) { float* p[]{source[0].data()+at,source[1].data()+at}; const int n=static_cast<int>(std::min<std::size_t>(64,source[0].size()-at)); e.process(p,2,n); if(acquisition<0 && e.trackingFrequency(0)>0) acquisition=static_cast<int>(at)+n; }
             const double error=cents(e.trackingFrequency(0),note); std::cout<<"  tracker "<<note<<" Hz: "<<e.trackingFrequency(0)<<" Hz, "<<error<<" cents, first estimate by "<<acquisition/48.0<<" ms\n";
             require(acquisition>0 && acquisition<4800,"no note within 100 ms fixture"); require(std::abs(error)<5,"steady tracker exceeds 5 cents"); require(e.latencySamples()==0,"tracker incorrectly reported as fixed delay");
+            for(int side=0;side<2;++side) v[sideIndex(side,SynthEnabled)]=0;
+            e.setParameters(v); std::array<float,64> zeroLeft{},zeroRight{}; float* silent[]{zeroLeft.data(),zeroRight.data()}; e.process(silent,2,64);
+            require(e.trackingFrequency(0)==0.f && e.trackingConfidence(0)==0.f,"disabled synth exposes stale tracker telemetry");
         }
     });
     test("two oscillators have independent octave and blend controls", [] {
@@ -154,6 +157,23 @@ int main(int argc, char** argv) {
         auto v=cleanValues(); v[sideIndex(0,PitchEnabled)]=1; v[sideIndex(0,PitchSemitones)]=-12;
         const auto out=render(tones(48000,1.7,220,330),v,Mode::Studio);
         for(double expected:{110.,165.}) { const double found=spectralPeak(out[0],48000,expected),magnitude=spectralMagnitude(out[0],48000,expected,33600,48000); std::cout<<"  chord partial "<<found<<" Hz, amplitude "<<magnitude<<'\n'; require(std::abs(cents(found,expected))<=10 && magnitude>.008,"missing/mistuned chord partial"); }
+    });
+    test("Studio active transients characterize smear around nominal delay", [] {
+        constexpr std::size_t onset=12000,frames=24000;
+        for(float shift:{-24.f,-12.f,7.f,12.f}) {
+            auto v=cleanValues(); v[OutputGain]=1; v[sideIndex(0,PitchEnabled)]=1; v[sideIndex(0,PitchSemitones)]=shift;
+            Audio impulse{std::vector<float>(frames),std::vector<float>(frames)}; impulse[0][onset]=impulse[1][onset]=.5f;
+            const auto out=render(impulse,v,Mode::Studio); double energy=0,weighted=0,maximum=0; int first=-1,peakAt=0;
+            for(std::size_t i=0;i<frames;++i) {
+                const double x=out[0][i],magnitude=std::abs(x); if(magnitude>1e-5 && first<0) first=static_cast<int>(i);
+                if(magnitude>maximum) { maximum=magnitude; peakAt=static_cast<int>(i); } energy+=x*x; weighted+=i*x*x;
+            }
+            require(first>=static_cast<int>(onset),"noncausal response before input transient"); require(energy>1e-6,"active transient vanished");
+            const int peakOffset=peakAt-static_cast<int>(onset); require(peakOffset>1024 && peakOffset<3072,"transient center outside nominal window");
+            std::cout<<"  Studio "<<shift<<" st transient: first>1e-5="<<first-static_cast<int>(onset)<<", peak="<<peakOffset<<", energy-centroid="<<weighted/energy-onset<<" samples; nominal2048\n";
+        }
+        // Shifted impulses are not pure delayed impulses. The fixed dry/bypass
+        // delay remains2048; a phase-vocoder smear can have earlier energy.
     });
     test("Studio pitch keeps stereo isolation and neutral output transparency", [] {
         auto v=cleanValues(); auto input=tones(48000,.7,223.7); std::fill(input[1].begin(),input[1].end(),0);

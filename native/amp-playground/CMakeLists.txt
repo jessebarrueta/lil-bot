@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(AMP_BUILD_PLUGINS "Build the Live and Studio native plug-ins" ON)
 option(AMP_BUILD_TESTS "Build DSP and plug-in contract tests" ON)
+option(AMP_BUILD_RENDERER "Build the offline WAV reference renderer" ON)
 option(AMP_BUILD_STANDALONE "Also build standalone audio applications" OFF)
 set(AMP_JUCE_SOURCE_DIR "" CACHE PATH "An existing JUCE 9.0.6 checkout; otherwise fetch the pinned archive")
 
@@ -22,11 +23,13 @@ endif()
 
 if(AMP_BUILD_TESTS)
     enable_testing()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CoreTests.cpp")
-        add_executable(AmpCoreTests tests/CoreTests.cpp)
-        target_link_libraries(AmpCoreTests PRIVATE AmpCore)
-        add_test(NAME AmpCoreTests COMMAND AmpCoreTests)
-    endif()
+    add_executable(AmpCoreTests tests/CoreTests.cpp)
+    target_link_libraries(AmpCoreTests PRIVATE AmpCore)
+    add_test(NAME AmpCoreTests COMMAND AmpCoreTests)
+endif()
+if(AMP_BUILD_RENDERER)
+    add_executable(amp-render-demo tests/RenderDemo.cpp)
+    target_link_libraries(amp-render-demo PRIVATE AmpCore)
 endif()
 
 if(NOT AMP_BUILD_PLUGINS)
@@ -84,7 +87,7 @@ function(amp_add_product target product_name plugin_code variant studio_mode)
         PRIVATE AmpCore juce::juce_audio_utils juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
-    if(AMP_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/PluginTests.cpp")
+    if(AMP_BUILD_TESTS)
         add_executable(${target}Tests tests/PluginTests.cpp)
         target_link_libraries(${target}Tests PRIVATE ${target})
         target_compile_definitions(${target}Tests PRIVATE

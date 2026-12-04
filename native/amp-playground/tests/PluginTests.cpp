@@ -47,6 +47,7 @@ void stateAndSlots() {
     } host;
     first.addListener(&host);
     first.recallFactoryPreset(13);
+    check(!first.getPresetName().endsWith(" *"), "Fresh factory sound is incorrectly marked modified");
     first.removeListener(&host);
     check(host.captured && host.state.getSize() > 0, "Synchronous host state request did not complete during recall");
     AmpAudioProcessor midRecall;
@@ -100,7 +101,7 @@ void audioContract() {
                 audio.setSample(0, i, static_cast<float>(.2 * std::sin(6.283185307179586 * 110.0 * (frame + i) / rate)));
                 audio.setSample(1, i, 0.f);
             }
-            if (size > 2 && block == 8) audio.setSample(0, 2, std::numeric_limits<float>::quiet_NaN());
+            if (size > 2 && block == 10) audio.setSample(0, 2, std::numeric_limits<float>::quiet_NaN());
             if (block == 20) processor.recallFactoryPreset(13);
             if (block == 40) processor.moveStage(0, 7);
             if (block == 60) set(processor, amp::Morph, 1.f);

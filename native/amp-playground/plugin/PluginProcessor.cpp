@@ -131,6 +131,9 @@ void AmpAudioProcessor::process(juce::AudioBuffer<float>& audio, bool hostBypass
     const auto before = commandSerial.load(std::memory_order_acquire);
     if ((before & 1u) == 0u) {
         const auto next = readSnapshot();
+        // Complete data reads before checking the publication counter again,
+        // including on weakly ordered Apple-silicon CPUs.
+        std::atomic_thread_fence(std::memory_order_acquire);
         if (commandSerial.load(std::memory_order_acquire) == before) {
             if (lastCommandSerial != before) engine.applySnapshot(next);
             else {
@@ -185,7 +188,9 @@ bool sameTone(const amp::Snapshot& a, const amp::Snapshot& b) noexcept {
     if (a.order != b.order) return false;
     for (std::size_t i = 0; i < amp::parameterCount; ++i) {
         if (i == amp::OutputGain || i == amp::EffectsBypass) continue;
-        if (std::abs(a.values[i] - b.values[i]) > 1e-4f) return false;
+        const auto& spec = amp::parameterSpecs()[i];
+        const float tolerance = std::max(1e-5f, (spec.maximum - spec.minimum) * 1e-6f);
+        if (std::abs(a.values[i] - b.values[i]) > tolerance) return false;
     }
     return true;
 }

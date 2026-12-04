@@ -5,7 +5,7 @@ measured DSP behavior from host validation and real monitoring performance.
 
 ## DSP fixtures
 
-The framework-independent core initially passed **17 test groups** on Linux
+The framework-independent core passed **18 test groups** on Linux
 x86_64 / GCC 14.2. The cases cover immutable parameter IDs, factory bounds,
 complete route serialization, delay measurement, linear A/B blending,
 block-boundary invariance, stereo-linked gating, creative post-reverb gating,
@@ -14,7 +14,9 @@ stereo isolation, Live pitch-stage transparency, nonfinite input handling,
 allocation-free rendering/control changes, warm Studio recalls, the low-E
 clean tracking reference, and a sample-rate/block-size matrix.
 
-An AddressSanitizer + UndefinedBehaviorSanitizer run passed these groups.
+An AddressSanitizer + UndefinedBehaviorSanitizer run passed the 17 groups
+present before the final transient-characterization fixture was added; the
+core code was unchanged except for a clarifying comment.
 LeakSanitizer cannot run under this environment's tracing setup; that run used
 `ASAN_OPTIONS=detect_leaks=0`. It does not constitute a leak check.
 
@@ -61,8 +63,9 @@ also exceeded the desired headroom/deadline in the shared executor.
 These timings are diagnostic, not a guaranteed device result. Use larger
 buffers for Studio or offline processing, and profile the full plug-in on
 the target Mac/interface. Neither this run nor a zero latency declaration
-proves physical round-trip latency, sustained absence of underruns, or the
-original sub-10-ms note-response goal.
+proves physical round-trip latency or sustained absence of underruns. The
+under-10-ms added-processing target and variable synth response remain
+separate measurements.
 
 ## Native wrapper and platform gates
 
@@ -76,9 +79,15 @@ attachments and inspect actual native snapshots.
 Record actual outcomes here when each gate finishes. A CMake target or
 workflow file does not by itself prove a successful platform build.
 
-- Linux VST3 compilation and wrapper checks: in progress.
-- Linux pluginval: pending compiled binaries.
-- macOS universal AU/VST3 build and `auval`: pending a Mac runner.
-- Windows VST3 build: pending a Windows runner.
+- Linux VST3 compilation: both Live and Studio built successfully.
+- Native CTest: all three suites passed (18 DSP groups plus both wrapper suites).
+- Linux pluginval v1.0.4, strictness 5: both real VST3 bundles passed editor,
+  processing, state, automation and bus-layout checks.
+- Native editor: five host/control/state binding checks passed for each
+  product. All five settings pages were captured at 1000×760 and 880×680 in
+  both products, with value contrast and compact control sizing corrected.
+- macOS universal AU/VST3 and `auval`: use the result of the matching macOS
+  workflow job; the Linux measurements above do not establish a Mac result.
+- Windows VST3: use the result of the matching Windows workflow job.
 - Logic on Jesse's Mac and physical audio-interface loopback: not run here.
 - Developer ID signing/notarization: not configured for this development build.

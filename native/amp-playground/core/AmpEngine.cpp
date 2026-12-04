@@ -304,13 +304,15 @@ public:
         const double wet = std::tanh(finite(v2));
         return { input.l * (1 - mix) + wet * mix, input.r * (1 - mix) + wet * mix };
     }
-    float getFrequency() const noexcept { return static_cast<float>(frequency); }
-    float getConfidence() const noexcept { return static_cast<float>(confidence); }
+    float getFrequency() const noexcept { return enabled ? static_cast<float>(frequency) : 0.f; }
+    float getConfidence() const noexcept { return enabled ? static_cast<float>(confidence) : 0.f; }
 };
 
 // Studio-only spectral pitch pedal. A dry sample always traverses exactly N
 // samples, including disabled, neutral and zero-mix states. Thus no automation
-// can change host-reported latency or leave the A/B branches unaligned.
+// can change host-reported delay. Active transposition is a phase-vocoder
+// reconstruction, so transients smear around that nominal timestamp: this is
+// not a claim that the shifted waveform is a pure N-sample delayed waveform.
 class PitchPedal {
     struct Channel {
         History input, output, previousPhase, phase, phaseValidity;
