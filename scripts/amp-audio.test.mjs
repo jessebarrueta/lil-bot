@@ -110,9 +110,10 @@ class AudioNodeFixture {
   constructor() {
     for (const property of ['gain', 'frequency', 'Q', 'delayTime', 'threshold', 'knee', 'ratio', 'attack', 'release']) this[property] = new Parameter();
     this.connections = [];
+    this.connectionDetails = [];
   }
-  connect(node) { this.connections.push(node); return node; }
-  disconnect(node) { this.connections = node ? this.connections.filter(connection => connection !== node) : []; }
+  connect(node, output = 0, input = 0) { this.connections.push(node); this.connectionDetails.push({ node, output, input }); return node; }
+  disconnect(node) { this.connections = node ? this.connections.filter(connection => connection !== node) : []; this.connectionDetails = node ? this.connectionDetails.filter(connection => connection.node !== node) : []; }
   getFloatTimeDomainData(data) { data.fill(0); }
 }
 
@@ -149,6 +150,8 @@ class AudioContextFixture {
 class WorkletFixture extends AudioNodeFixture {
   constructor(context, name, options) {
     super();
+    this.numberOfInputs = options.numberOfInputs;
+    this.port = { messages: [], closed: false, postMessage: message => this.port.messages.push(message), close: () => { this.port.closed = true; } };
     this.parameters = new Map();
     for (const [key, value] of Object.entries(options.parameterData)) {
       const parameter = new Parameter(); parameter.value = value;
@@ -782,7 +785,7 @@ test('A/B editors preserve independent settings, reset only their side, and neve
     state.order.reverse();
     order.reverse();
     assert.equal(amp.getState().effects.a.drive, 0.86);
-    assert.equal(amp.getState().order[0], 'drive');
+    assert.deepEqual(amp.getState().order, ['synth', 'pitch', 'drive', 'filter', 'delay', 'reverb', 'gate', 'compressor']);
     assert.equal(amp.context, null);
     assert.equal(amp.getState().playing, false);
     assert.throws(() => amp.setEffectParameters('c', { drive: 1 }), /A or B/);
@@ -824,7 +827,7 @@ test('reordering changes both actual serial paths, preserves global dry bypass, 
     const playing = amp.play(); amp.context.finishResume(); await playing;
     amp.context.currentTime = 0.3;
     const outgoing = amp._bank;
-    const order = ['drive', 'filter', 'delay', 'reverb', 'gate', 'compressor'];
+    const order = ['drive', 'filter', 'delay', 'reverb', 'synth', 'pitch', 'gate', 'compressor'];
     amp.setEffectOrder(order);
     const bank = amp._bank;
     assert.notEqual(bank, outgoing);
@@ -837,6 +840,10 @@ test('reordering changes both actual serial paths, preserves global dry bypass, 
       assert.ok(chain.stages.compressor.output.connections.includes(chain.pathTrim));
       assert.ok(chain.stages.gate.input.connections.includes(chain.gate));
       assert.ok(chain.gate.connections.includes(chain.stages.gate.output));
+      for (const stage of ['pitch', 'synth']) {
+        assert.ok(chain.stages[stage].input.connections.includes(chain[stage]));
+        assert.ok(chain[stage].connections.includes(chain.stages[stage].output));
+      }
     }
     assert.notEqual(bank.a.gate, bank.b.gate);
     assert.notEqual(bank.a.compressor, bank.b.compressor);
@@ -919,7 +926,7 @@ test('editing parameters or routing cancels a pending bank without a later bypas
     const state = amp.getState();
     assert.equal(state.bypass, true);
     assert.equal(state.effects.a.drive, 0.32);
-    assert.deepEqual(state.order, manualOrder);
+    assert.deepEqual(state.order, ['compressor', 'gate', 'filter', 'synth', 'pitch', 'drive', 'reverb', 'delay']);
     assert.equal(amp._wetGain.gain.events.at(-1).value, 0);
     assert.equal(amp._dryGain.gain.events.at(-1).value, 1);
   } finally { amp.dispose(); globalThis.AudioContext = previous; }
@@ -963,7 +970,7 @@ test('routing and dynamics edited during worklet startup attach the latest setti
     amp.context.finishResume();
     amp.setEffectOrder(['drive', 'filter', 'delay', 'reverb', 'gate', 'compressor']);
     amp.setDynamics({ gate: { threshold: -30 }, compressor: { ratio: 6 } });
-    amp.setEffectParameters('b', { tone: 4500 });
+    amp.setEffectParameters('b', { tone: 4500, synthEnabled: true, synthWave: 'sine', synthWave2: 'pulse', synthOctave2: -1, synthDetune: 12, pitchEnabled: true, pitchSemitones: -7, pitchCents: -25 });
     amp.pause();
     finishModule();
     assert.equal(await playing, false);
@@ -973,6 +980,148 @@ test('routing and dynamics edited during worklet startup attach the latest setti
       assert.equal(chain.compressor.ratio.events.at(-1).value, 6);
     }
     assert.equal(amp._bank.b.tone.frequency.events.at(-1).value, 4500);
+    assert.equal(amp._bank.b.synth.parameters.get('enabled').value, 1);
+    assert.equal(amp._bank.b.synth.parameters.get('wave').value, 3);
+    assert.equal(amp._bank.b.synth.parameters.get('wave2').value, 1);
+    assert.equal(amp._bank.b.synth.parameters.get('octave2').value, -1);
+    assert.equal(amp._bank.b.synth.parameters.get('detune').value, 12);
+    assert.equal(amp._bank.b.pitch.parameters.get('semitones').value, -7);
+    assert.equal(amp._bank.b.pitch.parameters.get('cents').value, -25);
     assert.equal(amp.getState().playing, false);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('legacy sounds attach transparent synth and pitch processors in both branches', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    for (const chain of [amp._chainA, amp._chainB]) {
+      assert.equal(chain.pitch.parameters.get('enabled').value, 0);
+      assert.equal(chain.synth.parameters.get('enabled').value, 0);
+      assert.ok(chain.stages.compressor.output.connections.includes(chain.stages.synth.input));
+      assert.ok(chain.stages.synth.output.connections.includes(chain.stages.pitch.input));
+      assert.ok(chain.stages.pitch.output.connections.includes(chain.stages.drive.input));
+    }
+    assert.notEqual(amp._chainA.synth, amp._chainB.synth);
+    assert.notEqual(amp._chainA.pitch, amp._chainB.pitch);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('two-oscillator and independent pitch controls automate only the edited A/B branch', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp.context.currentTime = 0.3;
+    amp.setEffectParameters('a', {
+      synthEnabled: true, synthMix: 0.83, synthWave: 'triangle', synthOctave: 1,
+      synthWave2: 'sine', synthOctave2: -1, synthDetune: -17, synthOscMix: 0.6,
+      synthCutoff: 1800, synthResonance: 2.1, synthAttack: 0.06, synthRelease: 0.4, synthGlide: 0.08,
+      pitchEnabled: true, pitchSemitones: -7, pitchCents: 25, pitchMix: 0.45,
+    });
+    const synth = { enabled: 1, mix: 0.83, wave: 2, octave: 1, wave2: 3, octave2: -1, detune: -17, oscMix: 0.6, cutoff: 1800, resonance: 2.1, attack: 0.06, release: 0.4, glide: 0.08 };
+    for (const [key, value] of Object.entries(synth)) {
+      const event = amp._chainA.synth.parameters.get(key).events.at(-1);
+      assert.equal(event.value, value, key);
+      assert.equal(event.kind, ['wave', 'wave2', 'octave', 'octave2'].includes(key) ? 'value' : 'target', key);
+    }
+    for (const [key, value] of Object.entries({ enabled: 1, semitones: -7, cents: 25, mix: 0.45 })) {
+      assert.equal(amp._chainA.pitch.parameters.get(key).events.at(-1).value, value, key);
+    }
+    assert.equal(amp._chainB.synth.parameters.get('enabled').value, 0);
+    assert.equal(amp._chainB.pitch.parameters.get('enabled').value, 0);
+    assert.equal(amp._chainB.synth.parameters.get('wave2').events.length, 0);
+    amp.setMorph(0.7);
+    assert.ok(Math.abs(amp._chainA.blend.gain.events.at(-1).value - 0.3) < 1e-12);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0.7);
+    assert.equal(amp.getState().effects.a.synthOscMix, 0.6, 'A/B morph cannot overwrite oscillator balance');
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('a fully shifted pedal before the synth uses an inaudible clean reference with the correct pitch offset', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp.context.currentTime = 0.3;
+    amp.setEffectParameters('a', { synthEnabled: true, pitchEnabled: true, pitchMix: 1, pitchSemitones: -12, pitchCents: 25 });
+    assert.equal(amp._chainA.synth.parameters.get('trackingReference').events.at(-1).value, 0, 'default synth-first route needs no offset');
+    amp.setEffectOrder(['gate', 'compressor', 'pitch', 'synth', 'drive', 'filter', 'delay', 'reverb']);
+    const bank = amp._bank, chain = bank.a;
+    assert.equal(chain.synth.numberOfInputs, 2);
+    assert.equal(chain.pitch.numberOfInputs, 1);
+    assert.equal(chain.synth.parameters.get('trackingReference').value, 1);
+    assert.equal(chain.synth.parameters.get('trackingSemitones').value, -11.75);
+    assert.equal(bank.b.synth.parameters.get('trackingReference').value, 0, 'other branch keeps its own pitch settings');
+    assert.ok(bank.input.connectionDetails.some(connection => connection.node === chain.synth && connection.input === 1 && connection.output === 0), 'clean bank audio feeds analysis input 1');
+    assert.deepEqual(chain.stages.synth.input.connectionDetails, [{ node: chain.synth, output: 0, input: 0 }], 'processed audio remains on the main input');
+    assert.deepEqual(chain.synth.connections, [chain.stages.synth.output], 'reference never gets a parallel audible output');
+    amp.setEffectParameters('a', { pitchMix: 0.5 });
+    assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 0, 'mixed dry/shifted fundamentals use the normal detector');
+    amp.setEffectParameters('a', { pitchMix: 1, pitchCents: -37 });
+    assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 1);
+    assert.equal(chain.synth.parameters.get('trackingSemitones').events.at(-1).value, -12.37);
+    amp.setEffectParameters('a', { pitchEnabled: false });
+    assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 0);
+    amp.setEffectParameters('a', { pitchEnabled: true });
+    amp.setEffectOrder(['gate', 'compressor', 'pitch', 'delay', 'reverb', 'synth', 'drive', 'filter']);
+    amp.setEffectParameters('a', { delay: 0.4, reverb: 0 });
+    assert.equal(amp._chainA.synth.parameters.get('trackingReference').events.at(-1).value, 0, 'upstream echoes must remain audible to the detector after the original note ends');
+    amp.setEffectParameters('a', { delay: 0, reverb: 0.4 });
+    assert.equal(amp._chainA.synth.parameters.get('trackingReference').events.at(-1).value, 0, 'upstream reverb histories also need ordinary tracking');
+    amp.setEffectParameters('a', { delay: 0, reverb: 0 });
+    assert.equal(amp._chainA.synth.parameters.get('trackingReference').events.at(-1).value, 1, 'inaudible ambience stages do not disable clean tracking');
+    amp.setEffectOrder(DEFAULT_ORDER);
+    assert.equal(amp._chainA.synth.parameters.get('trackingReference').value, 0, 'reordering cannot apply the pitch pedal twice');
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('queued synth and pitch settings are complete and bypass cancels the prepared processors', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.setQuantize(true);
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp.context.currentTime = 0.3;
+    amp.queueTone({ id: 'synth-transition', name: 'Synth transition', slot: 2,
+      presetA: 'clean', presetB: 'space', morph: 0.8,
+      effects: { b: { synthEnabled: true, synthWave: 'saw', synthWave2: 'saw', synthDetune: 9, synthOscMix: 0.5, pitchEnabled: true, pitchSemitones: -12, pitchCents: -10 } },
+    });
+    const incoming = amp._queuedBank;
+    assert.equal(incoming.b.synth.parameters.get('enabled').value, 1);
+    assert.equal(incoming.b.synth.parameters.get('wave2').value, 0);
+    assert.equal(incoming.b.synth.parameters.get('detune').value, 9);
+    assert.equal(incoming.b.pitch.parameters.get('semitones').value, -12);
+    assert.ok(incoming.input.gain.events.some(event => event.time === 0.3 && event.value === 1), 'queued pitch/synth gets source history before its silent bank fades in');
+    assert.ok(incoming.output.gain.events.some(event => event.time === 0.3 && event.value === 0), 'prewarming must not make the cue audible early');
+    assert.equal(amp._chainB.synth.parameters.get('enabled').value, 0);
+    amp.setBypass(true);
+    assert.equal(incoming.disposed, true);
+    assert.equal(incoming.b.synth.connections.length, 0);
+    assert.equal(incoming.b.pitch.connections.length, 0);
+    assert.equal(incoming.b.synth.onprocessorerror, null);
+    for (const processor of [incoming.b.synth, incoming.b.pitch, incoming.b.gate]) {
+      assert.deepEqual(processor.port.messages, [{ type: 'dispose' }]);
+      assert.equal(processor.port.closed, true);
+    }
+    assert.equal(amp.getState().queued, null);
+    assert.deepEqual(amp._dryGain.connections, [amp._limiter]);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('a failed synth processor pauses playback and reports the stopped effect', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp._chainA.synth.onprocessorerror();
+    assert.equal(amp.getState().playing, false);
+    assert.match(amp.getState().dynamicsError, /guitar synth stopped/);
   } finally { amp.dispose(); globalThis.AudioContext = previous; }
 });

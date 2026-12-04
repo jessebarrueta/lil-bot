@@ -14,6 +14,7 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
   const openers = [...document.querySelectorAll('[data-edit-tone]')];
   const sides = [...drawer.querySelectorAll('[data-editor-side]')];
   const inputs = [...drawer.querySelectorAll('[data-effect]')];
+  const choices = [...drawer.querySelectorAll('[data-effect-choice]')];
   const knobs = [...drawer.querySelectorAll('[data-knob]')];
   const model = state => side === 'a' ? state.presetA : state.presetB;
   const values = state => normalizeEffects(state.effects, state.presetA, state.presetB)[side];
@@ -44,10 +45,26 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
       for (const input of inputs) {
         const key = input.dataset.effect;
         input.value = effect[key] * Number(input.dataset.scale || 1);
-        const label = key === 'tone' ? frequency(effect[key]) : key === 'delayTime' ? `${Math.round(effect[key] * 1000)} ms` : percent(effect[key]);
+        const label = ['tone', 'synthCutoff'].includes(key) ? frequency(effect[key])
+          : ['delayTime', 'synthAttack', 'synthRelease', 'synthGlide'].includes(key) ? `${Math.round(effect[key] * 1000)} ms`
+          : key === 'synthResonance' ? `${effect[key].toFixed(1)} Q`
+          : ['synthDetune', 'pitchCents'].includes(key) ? `${effect[key] > 0 ? '+' : ''}${Math.round(effect[key])} cents`
+          : key === 'pitchSemitones' ? `${effect[key] > 0 ? '+' : ''}${effect[key]} st`
+          : key === 'synthOscMix' ? `${Math.round((1 - effect[key]) * 100)} / ${Math.round(effect[key] * 100)}`
+          : key === 'synthMix' ? `${percent(effect[key])} synth`
+          : key === 'pitchMix' ? `${percent(effect[key])} shifted` : percent(effect[key]);
         text($(`${input.id}-value`), label);
-        input.setAttribute('aria-valuetext', label);
+        input.setAttribute('aria-valuetext', key === 'synthOscMix' ? `${Math.round((1 - effect[key]) * 100)} percent oscillator 1, ${Math.round(effect[key] * 100)} percent oscillator 2` : label);
       }
+      choices.forEach(input => { input.value = effect[input.dataset.effectChoice]; });
+      $('pitch-enabled').setAttribute('aria-checked', String(effect.pitchEnabled));
+      text($('pitch-enabled').querySelector('span'), effect.pitchEnabled ? 'On' : 'Off');
+      $('pitch-controls').hidden = !effect.pitchEnabled;
+      const pitchInterval = ({ '-24': 'Two octaves down.', '-12': 'One octave down.', 0: 'Original pitch, plus any fine tuning.', 12: 'One octave up.' })[effect.pitchSemitones];
+      text($('pitch-interval'), pitchInterval || `${Math.abs(effect.pitchSemitones)} semitones ${effect.pitchSemitones < 0 ? 'down' : 'up'}.`);
+      $('synth-enabled').setAttribute('aria-checked', String(effect.synthEnabled));
+      text($('synth-enabled').querySelector('span'), effect.synthEnabled ? 'On' : 'Off');
+      $('synth-controls').hidden = !effect.synthEnabled;
       $('delay-sync').setAttribute('aria-checked', String(effect.delaySync));
       text($('delay-sync').querySelector('span'), effect.delaySync ? 'On' : 'Off');
       $('delay-beats').value = effect.delayBeats;
@@ -89,6 +106,9 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
   $('close-editor').addEventListener('click', () => close());
   $('editor-model').addEventListener('change', event => onModel(side, event.target.value));
   inputs.forEach(input => input.addEventListener('input', () => onChange(side, { [input.dataset.effect]: Number(input.value) / Number(input.dataset.scale || 1) })));
+  choices.forEach(input => input.addEventListener('change', () => onChange(side, { [input.dataset.effectChoice]: input.dataset.valueType === 'number' ? Number(input.value) : input.value })));
+  $('synth-enabled').addEventListener('click', () => onChange(side, { synthEnabled: !values(getState()).synthEnabled }));
+  $('pitch-enabled').addEventListener('click', () => onChange(side, { pitchEnabled: !values(getState()).pitchEnabled }));
   $('delay-sync').addEventListener('click', () => onChange(side, { delaySync: !values(getState()).delaySync }));
   $('delay-beats').addEventListener('change', event => onChange(side, { delayBeats: Number(event.target.value) }));
   $('editor-morph').addEventListener('input', event => onMorph(Number(event.target.value) / 100));
@@ -128,6 +148,9 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
     knob.addEventListener('dblclick', () => onChange(side, { [key]: effectDefaults(model(getState()))[key] }));
   }
   drawer.addEventListener('keydown', event => {
+    // Escape dismisses a native select's popup first. Keep that same key from
+    // also reaching the drawer/document handlers and closing the entire editor.
+    if (event.key === 'Escape' && event.target.closest?.('select')) { event.stopPropagation(); return; }
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
   });
   return { open, close, sync, get isOpen() { return !drawer.hidden; } };

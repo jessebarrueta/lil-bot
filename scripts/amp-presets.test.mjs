@@ -5,6 +5,13 @@ import { DEFAULT_DYNAMICS, normalizeDynamics } from '../dist/amps/playground/dyn
 import { PRESETS, DEFAULT_ORDER, effectDefaults, normalizeEffects, normalizeOrder } from '../dist/amps/playground/effects.js';
 
 const customTone = (overrides = {}) => ({ id: 'user-example', name: 'My tone', presetA: 'warm', presetB: 'space', morph: 0.5, factory: false, ...overrides });
+// Legacy tones must keep both new pedals off and retain their original sound.
+const legacyPedals = Object.freeze({
+  synthEnabled: false, synthMix: 0.65, synthWave: 'saw', synthOctave: 0,
+  synthWave2: 'sine', synthOctave2: 0, synthDetune: 0, synthOscMix: 0.35,
+  synthCutoff: 2600, synthResonance: 0.8, synthAttack: 0.01, synthRelease: 0.16, synthGlide: 0.035,
+  pitchEnabled: false, pitchSemitones: -12, pitchCents: 0, pitchMix: 1,
+});
 
 test('the sound library can exceed five presets while the performance bank stays five slots', () => {
   const library = restoreLibrary(null);
@@ -141,12 +148,14 @@ test('legacy tones inherit complete effect settings from each selected model and
   assert.deepEqual(restored.effects.a, {
     drive: 0.86, tone: 2700, delay: 0.07, feedback: 0.16, reverb: 0.10,
     delayTime: 0.31, delaySync: true, delayBeats: 0.75,
+    ...legacyPedals,
   });
   assert.deepEqual(restored.effects.b, {
     drive: 0, tone: 8800, delay: 0, feedback: 0, reverb: 0.06,
     delayTime: 0.31, delaySync: true, delayBeats: 0.75,
+    ...legacyPedals,
   });
-  assert.deepEqual(restored.order, ['gate', 'compressor', 'drive', 'filter', 'delay', 'reverb']);
+  assert.deepEqual(restored.order, ['gate', 'compressor', 'synth', 'pitch', 'drive', 'filter', 'delay', 'reverb']);
   assert.equal(sameTone(legacy, restored), true);
   for (const preset of FACTORY_PRESETS) {
     assert.deepEqual(preset.effects.a, effectDefaults(preset.presetA));
@@ -165,8 +174,8 @@ test('effect controls clamp finite values, reject invalid scalar types, and disc
     b: { drive: NaN, tone: Infinity, delay: '0.5', feedback: -2, reverb: NaN, delayTime: -5, delaySync: 'false', delayBeats: 0.123, arbitrary: 'ignored' },
     audioFile: 'private recording',
   }, 'clean', 'space');
-  assert.deepEqual(effects.a, { drive: 1, tone: 200, delay: 0.8, feedback: 0.8, reverb: 0, delayTime: 1.5, delaySync: false, delayBeats: 2 });
-  assert.deepEqual(effects.b, { drive: 0.08, tone: 6700, delay: 0.39, feedback: 0, reverb: 0.4, delayTime: 0.04, delaySync: true, delayBeats: 0.75 });
+  assert.deepEqual(effects.a, { drive: 1, tone: 200, delay: 0.8, feedback: 0.8, reverb: 0, delayTime: 1.5, delaySync: false, delayBeats: 2, ...legacyPedals });
+  assert.deepEqual(effects.b, { drive: 0.08, tone: 6700, delay: 0.39, feedback: 0, reverb: 0.4, delayTime: 0.04, delaySync: true, delayBeats: 0.75, ...legacyPedals });
   assert.doesNotMatch(JSON.stringify(effects), /private|arbitrary|camera|audioFile/);
   for (const invalid of [null, false, [], 'invalid', { a: [], b: null }]) {
     assert.deepEqual(normalizeEffects(invalid, 'fuzz', 'clean'), { a: effectDefaults('fuzz'), b: effectDefaults('clean') });
@@ -180,7 +189,7 @@ test('effect controls clamp finite values, reject invalid scalar types, and disc
 });
 
 test('effect order accepts complete permutations and rejects missing, duplicate, foreign, and sparse stages', () => {
-  const creativeOrder = ['drive', 'filter', 'delay', 'reverb', 'compressor', 'gate'];
+  const creativeOrder = ['drive', 'filter', 'delay', 'reverb', 'synth', 'pitch', 'compressor', 'gate'];
   const valid = normalizeOrder(creativeOrder);
   assert.deepEqual(valid, creativeOrder);
   assert.notEqual(valid, creativeOrder);
@@ -193,15 +202,15 @@ test('effect order accepts complete permutations and rejects missing, duplicate,
   assert.equal(creativeOrder[0], 'drive');
   const defaults = normalizeOrder();
   defaults.reverse();
-  assert.deepEqual(DEFAULT_ORDER, ['gate', 'compressor', 'drive', 'filter', 'delay', 'reverb']);
+  assert.deepEqual(DEFAULT_ORDER, ['gate', 'compressor', 'synth', 'pitch', 'drive', 'filter', 'delay', 'reverb']);
 });
 
 test('custom effect amounts, delay timing, and creative gate placement survive a saved preset round trip', () => {
   const effects = {
-    a: { drive: 0.73, tone: 1450, delay: 0.56, feedback: 0.62, reverb: 0.49, delayTime: 0.23, delaySync: false, delayBeats: 0.5 },
-    b: { drive: 0.11, tone: 11200, delay: 0.63, feedback: 0.7, reverb: 0.68, delayTime: 1.17, delaySync: true, delayBeats: 1.5 },
+    a: { drive: 0.73, tone: 1450, delay: 0.56, feedback: 0.62, reverb: 0.49, delayTime: 0.23, delaySync: false, delayBeats: 0.5, ...legacyPedals },
+    b: { drive: 0.11, tone: 11200, delay: 0.63, feedback: 0.7, reverb: 0.68, delayTime: 1.17, delaySync: true, delayBeats: 1.5, ...legacyPedals },
   };
-  const order = ['compressor', 'drive', 'filter', 'delay', 'reverb', 'gate'];
+  const order = ['compressor', 'pitch', 'synth', 'drive', 'filter', 'delay', 'reverb', 'gate'];
   const library = restoreLibrary(null);
   library.presets.push(customTone({ effects, order, quantize: true, camera: 'private frame' }));
   library.slots = ['user-example', 'orbit', 'user-example', 'warm-room', 'soft-focus'];
@@ -274,4 +283,118 @@ test('corrupt stored effect order resets safely while the rest of the saved tone
   assert.equal(tone.effects.b.drive, 0.08);
   assert.deepEqual(tone.order, DEFAULT_ORDER);
   assert.equal(library.slots[0], tone.id);
+});
+
+test('old six-stage and seven-stage saved orders migrate without moving any existing stage', () => {
+  const oldOrders = [
+    ['drive', 'filter', 'delay', 'reverb', 'compressor', 'gate'],
+    ['compressor', 'filter', 'drive', 'reverb', 'gate', 'delay'],
+    ['drive', 'delay', 'synth', 'filter', 'reverb', 'gate', 'compressor'],
+  ];
+  for (const previous of oldOrders) {
+    const before = [...previous];
+    const migrated = normalizeOrder(previous);
+    assert.deepEqual(migrated.filter(stage => previous.includes(stage)), previous);
+    assert.equal(migrated.length, 8);
+    assert.equal(migrated[migrated.indexOf('synth') + 1], 'pitch');
+    if (!previous.includes('synth')) assert.equal(migrated[migrated.indexOf('drive') - 1], 'pitch');
+    assert.deepEqual(previous, before, 'migration must not mutate stored input');
+    const restored = restoreLibrary({ custom: [customTone({ order: previous })] }).presets.find(p => p.id === 'user-example');
+    assert.deepEqual(restored.order, migrated);
+    for (const side of ['a', 'b']) {
+      assert.equal(restored.effects[side].synthEnabled, false);
+      assert.equal(restored.effects[side].pitchEnabled, false);
+    }
+  }
+  // Only recognized complete old schemas are migrated. A missing real effect
+  // must not be mistaken for a legacy save simply because it has seven items.
+  assert.deepEqual(normalizeOrder(DEFAULT_ORDER.filter(stage => stage !== 'drive')), DEFAULT_ORDER);
+});
+
+test('both synth oscillators and the independent pitch pedal survive save and recall', () => {
+  const effects = {
+    a: { ...effectDefaults('clean'), synthEnabled: true, synthMix: 0.71, synthWave: 'pulse', synthOctave: -1, synthWave2: 'triangle', synthOctave2: 1, synthDetune: -13, synthOscMix: 0.29, synthCutoff: 1430, synthResonance: 4.2, synthAttack: 0.073, synthRelease: 0.54, synthGlide: 0.087, pitchEnabled: true, pitchSemitones: -3, pitchCents: -17, pitchMix: 0.39 },
+    b: { ...effectDefaults('space'), synthEnabled: true, synthMix: 1, synthWave: 'sine', synthOctave: 1, synthWave2: 'saw', synthOctave2: 0, synthDetune: 11, synthOscMix: 0.83, synthCutoff: 6870, synthResonance: 0.6, synthAttack: 0.12, synthRelease: 1.06, synthGlide: 0.14, pitchEnabled: false, pitchSemitones: 7, pitchCents: 28, pitchMix: 0.72 },
+  };
+  const order = ['gate', 'synth', 'pitch', 'compressor', 'drive', 'filter', 'delay', 'reverb'];
+  const library = restoreLibrary(null);
+  library.presets.push(customTone({ presetA: 'clean', effects, order }));
+  library.slots = ['user-example', 'orbit', 'user-example', 'sub-circuit', 'octave-down'];
+  const saved = serializeLibrary(library);
+  const restored = restoreLibrary(JSON.parse(JSON.stringify(saved)));
+  const sound = restored.presets.find(p => p.id === 'user-example');
+  assert.deepEqual(sound.effects, effects);
+  assert.deepEqual(sound.order, order);
+  assert.deepEqual(restored.slots, library.slots);
+  assert.equal(sameTone(sound, customTone({ presetA: 'clean', effects, order })), true);
+  sound.effects.a.synthWave2 = 'sine';
+  sound.effects.a.pitchSemitones = -12;
+  assert.equal(saved.custom[0].effects.a.synthWave2, 'triangle');
+  assert.equal(saved.custom[0].effects.a.pitchSemitones, -3);
+  assert.equal(effects.a.synthWave2, 'triangle');
+  assert.equal(effects.a.pitchSemitones, -3);
+});
+
+test('synth and pitch settings clamp unsafe values and reject invalid enums and scalar types', () => {
+  const source = {
+    a: { synthEnabled: 'false', synthMix: 9, synthWave: 'arbitrary', synthOctave: 0.5, synthWave2: null, synthOctave2: 99, synthDetune: -1000, synthOscMix: 5, synthCutoff: -10, synthResonance: 80, synthAttack: -1, synthRelease: 100, synthGlide: -1, pitchEnabled: 'true', pitchSemitones: -100, pitchCents: 1000, pitchMix: -10, externalSynth: 'discard me' },
+    b: { synthEnabled: true, synthMix: NaN, synthWave: 0, synthOctave: '-1', synthWave2: [], synthOctave2: NaN, synthDetune: Infinity, synthOscMix: '0.5', synthCutoff: Infinity, synthResonance: '1.5', synthAttack: null, synthRelease: false, synthGlide: '0.1', pitchEnabled: true, pitchSemitones: NaN, pitchCents: Infinity, pitchMix: '1' },
+  };
+  const normalized = normalizeEffects(source, 'clean', 'synth-pad');
+  const a = normalized.a;
+  assert.deepEqual(Object.fromEntries(Object.keys(legacyPedals).map(key => [key, a[key]])), {
+    ...legacyPedals, synthMix: 1, synthDetune: -25, synthOscMix: 1, synthCutoff: 120, synthResonance: 6, synthAttack: 0.002, synthRelease: 1.2, synthGlide: 0, pitchSemitones: -24, pitchCents: 100, pitchMix: 0,
+  });
+  assert.deepEqual(normalized.b, { ...effectDefaults('synth-pad'), pitchEnabled: true });
+  assert.doesNotMatch(JSON.stringify(normalized), /externalSynth|discard me/);
+  const extremes = normalizeEffects({ a: { synthMix: -4, synthDetune: 1000, synthOscMix: -4, synthCutoff: 99999, synthResonance: -10, synthAttack: 99, synthRelease: -1, synthGlide: 99, pitchSemitones: 999, pitchCents: -999, pitchMix: 99 } }).a;
+  assert.deepEqual([extremes.synthMix, extremes.synthDetune, extremes.synthOscMix, extremes.synthCutoff, extremes.synthResonance, extremes.synthAttack, extremes.synthRelease, extremes.synthGlide, extremes.pitchSemitones, extremes.pitchCents, extremes.pitchMix], [0, 25, 0, 8000, 0.5, 0.4, 0.02, 0.2, 12, -100, 1]);
+  const rounded = normalizeEffects({ a: { pitchSemitones: -4.6, pitchCents: 17.8 } }).a;
+  assert.equal(rounded.pitchSemitones, -5);
+  assert.equal(rounded.pitchCents, 18);
+  for (const wave of ['saw', 'pulse', 'triangle', 'sine']) {
+    const effects = normalizeEffects({ a: { synthWave: wave }, b: { synthWave2: wave } });
+    assert.equal(effects.a.synthWave, wave);
+    assert.equal(effects.b.synthWave2, wave);
+  }
+});
+
+test('every synth and pitch control participates in saved-tone identity on both sides', () => {
+  const baseline = customTone({ effects: normalizeEffects() });
+  const changes = {
+    synthEnabled: true, synthMix: 0.23, synthWave: 'triangle', synthOctave: -1,
+    synthWave2: 'pulse', synthOctave2: 1, synthDetune: -9, synthOscMix: 0.72,
+    synthCutoff: 1730, synthResonance: 3.2, synthAttack: 0.092, synthRelease: 0.38, synthGlide: 0.09,
+    pitchEnabled: true, pitchSemitones: -4, pitchCents: -8, pitchMix: 0.52,
+  };
+  for (const side of ['a', 'b']) {
+    for (const [key, value] of Object.entries(changes)) {
+      const effects = normalizeEffects(baseline.effects);
+      effects[side][key] = value;
+      assert.equal(sameTone(baseline, { ...baseline, effects }), false, `${side}.${key} must identify an edited tone`);
+    }
+  }
+});
+
+test('new factory sounds are discoverable while existing sounds and five performance slots remain intact', () => {
+  assert.deepEqual(DEFAULT_SLOTS, ['warm-room', 'velvet-fuzz', 'orbit', 'fuzz-in-space', 'glass-house']);
+  const originalIds = ['warm-room', 'velvet-fuzz', 'orbit', 'fuzz-in-space', 'glass-house', 'warm-orbit', 'soft-focus', 'distant-sparks'];
+  assert.deepEqual(FACTORY_PRESETS.slice(0, 8).map(p => p.id), originalIds);
+  for (const preset of FACTORY_PRESETS.slice(0, 8)) {
+    for (const side of ['a', 'b']) {
+      assert.equal(preset.effects[side].synthEnabled, false);
+      assert.equal(preset.effects[side].pitchEnabled, false);
+    }
+  }
+  for (const id of ['pocket-lead', 'sub-circuit', 'soft-current']) {
+    const preset = FACTORY_PRESETS.find(p => p.id === id);
+    assert.equal(preset.effects.a.synthEnabled, true);
+    assert.equal(preset.effects.a.pitchEnabled, false);
+    assert.equal(preset.morph, 0);
+  }
+  const octave = FACTORY_PRESETS.find(p => p.id === 'octave-down');
+  assert.equal(octave.effects.a.pitchEnabled, true);
+  assert.equal(octave.effects.a.pitchSemitones, -12);
+  assert.equal(octave.effects.a.synthEnabled, false);
+  assert.equal(restoreLibrary(null).presets.length, 13);
 });

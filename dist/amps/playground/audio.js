@@ -12,6 +12,33 @@ const BANK_FADE = 0.012;
 const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, Number.isFinite(Number(value)) ? Number(value) : min));
 const presetById = id => PRESETS.find(preset => preset.id === id);
 const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+const synthWaves = ['saw', 'pulse', 'triangle', 'sine'];
+const usesPitchTrackingReference = (settings, order) => {
+  const synthIndex = order.indexOf('synth');
+  // Echoes before the synth may outlive the clean note. Let the ordinary
+  // detector hear those histories instead of replacing them with a live key.
+  const hasEarlierTails = (settings.delay > 0 && order.indexOf('delay') < synthIndex)
+    || (settings.reverb > 0 && order.indexOf('reverb') < synthIndex);
+  return settings.pitchEnabled && settings.pitchMix >= 1 - 1e-6
+    && order.indexOf('pitch') < synthIndex && !hasEarlierTails;
+};
+const synthParameters = (settings, order) => ({
+  enabled: Number(settings.synthEnabled), mix: settings.synthMix,
+  wave: synthWaves.indexOf(settings.synthWave), octave: settings.synthOctave,
+  wave2: synthWaves.indexOf(settings.synthWave2), octave2: settings.synthOctave2,
+  detune: settings.synthDetune, oscMix: settings.synthOscMix,
+  cutoff: settings.synthCutoff, resonance: settings.synthResonance,
+  attack: settings.synthAttack, release: settings.synthRelease, glide: settings.synthGlide,
+  // A fully shifted voice has a known pitch relationship to the clean input.
+  // Track that inaudible reference, then restore the requested transposition.
+  // A dry/shifted mixture contains two fundamentals, so keep normal tracking.
+  trackingReference: Number(usesPitchTrackingReference(settings, order)),
+  trackingSemitones: settings.pitchSemitones + settings.pitchCents / 100,
+});
+const pitchParameters = settings => ({
+  enabled: Number(settings.pitchEnabled), semitones: settings.pitchSemitones,
+  cents: settings.pitchCents, mix: settings.pitchMix,
+});
 const cloneTone = tone => ({ ...tone, dynamics: normalizeDynamics(tone.dynamics), effects: normalizeEffects(tone.effects, tone.presetA, tone.presetB), order: normalizeOrder(tone.order) });
 const demoMetadata = () => ({ id: 'workshop-riff', title: 'Workshop riff', artist: 'Synthesized demo · not a recorded song', kind: 'demo', bpm: DEMO_BPM, bars: 4, beatAnchor: { time: 0, beat: 0 }, tempoApproximate: false, spotifyUrl: null });
 
@@ -257,45 +284,57 @@ export class AmpAudio {
     if (this._workletReady) return true;
     if (this._dynamicsPromise) return this._dynamicsPromise;
     if (!context.audioWorklet?.addModule || !globalThis.AudioWorkletNode) {
-      this._dynamicsError = 'This browser cannot run the noise gate. Open the playground over HTTPS in a current Safari, Chrome, or Firefox.';
+      this._dynamicsError = 'This browser cannot run the noise gate, pitch pedal, or guitar synth. Open the playground over HTTPS in a current Safari, Chrome, or Firefox.';
       throw new Error(this._dynamicsError);
     }
     this._dynamicsPromise = (async () => {
+      // One module graph registers all custom processors before playback. Its
+      // relative imports work on both the direct site and the /lil-bot/ route.
       await context.audioWorklet.addModule(new URL('./gate-worklet.js', import.meta.url).href);
       if (this._disposed || context.state === 'closed') return false;
       this._workletReady = true;
-      for (const bank of this._banks) this._attachBankGates(bank);
+      for (const bank of this._banks) this._attachBankWorklets(bank);
       this._syncBankAliases();
       this._dynamicsError = null;
       return true;
     })().catch(error => {
       this._dynamicsPromise = null;
       this._workletReady = false;
-      this._dynamicsError = `The noise gate could not load. Check your connection and tap Play again. ${error.message || ''}`;
+      this._dynamicsError = `The noise gate, pitch pedal, and guitar synth could not load. Check your connection and tap Play again. ${error.message || ''}`;
       throw new Error(this._dynamicsError);
     });
     return this._dynamicsPromise;
   }
 
-  _attachBankGates(bank) {
+  _attachBankWorklets(bank) {
     for (const chain of [bank.a, bank.b]) {
-      if (chain.gate) continue;
       const settings = bank.dynamics.gate;
-      const gate = new AudioWorkletNode(this.context, 'amp-linked-noise-gate', {
-        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
-        channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
-        parameterData: { ...settings, enabled: settings.enabled ? 1 : 0 },
-      });
-      gate.onprocessorerror = () => {
-        if (bank.disposed) return;
-        this._dynamicsError = 'The noise gate stopped. Reload the playground to restart audio.';
-        this.pause();
-      };
-      bank.nodes.push(gate);
-      for (const parameter of gate.parameters.values()) bank.parameters.add(parameter);
-      chain.gate = gate;
-      chain.stages.gate.input.connect(gate);
-      gate.connect(chain.stages.gate.output);
+      const processors = [
+        { id: 'gate', name: 'amp-linked-noise-gate', label: 'noise gate', data: { ...settings, enabled: Number(settings.enabled) } },
+        { id: 'pitch', name: 'amp-pitch-shift', label: 'pitch pedal', data: pitchParameters(chain.settings) },
+        { id: 'synth', name: 'amp-guitar-synth', label: 'guitar synth', data: synthParameters(chain.settings, chain.order) },
+      ];
+      for (const { id, name, label, data } of processors) {
+        if (chain[id]) continue;
+        const processor = new AudioWorkletNode(this.context, name, {
+          numberOfInputs: id === 'synth' ? 2 : 1, numberOfOutputs: 1, outputChannelCount: [2],
+          channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers',
+          parameterData: data,
+        });
+        processor.onprocessorerror = () => {
+          if (bank.disposed) return;
+          this._dynamicsError = `The ${label} stopped. Reload the playground to restart audio.`;
+          this.pause();
+        };
+        bank.nodes.push(processor);
+        for (const parameter of processor.parameters.values()) bank.parameters.add(parameter);
+        chain[id] = processor;
+        chain.stages[id].input.connect(processor);
+        // A separate analysis-only input never rejoins the audible signal path.
+        // Taking it at the bank input also avoids a feedback cycle on reorders.
+        if (id === 'synth') bank.input.connect(processor, 0, 1);
+        processor.connect(chain.stages[id].output);
+      }
     }
   }
 
@@ -382,7 +421,7 @@ export class AmpAudio {
     this._banks.add(bank);
     this._input.connect(bank.input);
     bank.output.connect(this._wetGain);
-    if (this._workletReady) this._attachBankGates(bank);
+    if (this._workletReady) this._attachBankWorklets(bank);
     return bank;
   }
 
@@ -403,6 +442,9 @@ export class AmpAudio {
     try { this._input.disconnect(bank.input); } catch { /* Already detached. */ }
     for (const node of bank.nodes) {
       if ('onprocessorerror' in node) node.onprocessorerror = null;
+      // Returning true keeps an AudioWorklet alive even after disconnect. Tell
+      // each retired processor to terminate before releasing its message port.
+      node.port?.postMessage({ type: 'dispose' });
       node.port?.close();
       try { node.disconnect(); } catch { /* Already detached. */ }
     }
@@ -449,7 +491,13 @@ export class AmpAudio {
     outgoing.output.gain.setValueAtTime(1, at);
     outgoing.output.gain.linearRampToValueAtTime(0, at + BANK_FADE);
     outgoing.retireAt = at + BANK_FADE;
-    incoming.input.gain.setValueAtTime(0, now);
+    // A queued synth/pitch bank needs real input history before beat one. Feed
+    // its otherwise-muted graph while waiting, so tracking and delay grains do
+    // not start cold at the cue. Immediate changes still start immediately.
+    const prewarm = queued && [incoming.a, incoming.b].some(chain =>
+      (chain.settings.synthEnabled && chain.settings.synthMix > 0)
+      || (chain.settings.pitchEnabled && chain.settings.pitchMix > 0));
+    incoming.input.gain.setValueAtTime(prewarm ? 1 : 0, now);
     incoming.input.gain.setValueAtTime(1, at);
     incoming.output.gain.setValueAtTime(0, now);
     incoming.output.gain.setValueAtTime(0, at);
@@ -462,6 +510,10 @@ export class AmpAudio {
   _makeChain(context, node, bank) {
     const gateInput = node(context.createGain());
     const gateOutput = node(context.createGain());
+    const pitchInput = node(context.createGain());
+    const pitchOutput = node(context.createGain());
+    const synthInput = node(context.createGain());
+    const synthOutput = node(context.createGain());
     const compressorInput = node(context.createGain());
     const compressorOutput = node(context.createGain());
     const compressor = node(context.createDynamicsCompressor());
@@ -514,6 +566,8 @@ export class AmpAudio {
     const stages = {
       gate: { input: gateInput, output: gateOutput },
       compressor: { input: compressorInput, output: compressorOutput },
+      pitch: { input: pitchInput, output: pitchOutput },
+      synth: { input: synthInput, output: synthOutput },
       drive: { input: driveInput, output: driveOutput },
       filter: { input: highpass, output: tone },
       delay: { input: delayInput, output: delayOutput },
@@ -523,10 +577,13 @@ export class AmpAudio {
     for (const id of bank.order) { previous.connect(stages[id].input); previous = stages[id].output; }
     previous.connect(pathTrim);
     pathTrim.connect(blend); blend.connect(bank.output);
-    return { stages, gate: null, compressor, compressorMakeup, compressorWet, compressorDry, drive, driveTrim, linear, saturated, tone, delay, feedback, delayWet, reverbWet, blend, pathTrim };
+    return { stages, order: bank.order, gate: null, pitch: null, synth: null, settings: null, compressor, compressorMakeup, compressorWet, compressorDry, drive, driveTrim, linear, saturated, tone, delay, feedback, delayWet, reverbWet, blend, pathTrim };
   }
 
   _applyParameters(chain, preset, at = this.context.currentTime, initial = false) {
+    // Retain current validated settings even while worklet modules are loading.
+    // A late startup must attach the latest edits, never the original defaults.
+    chain.settings = { ...preset };
     const now = this.context.currentTime;
     const distortionMix = Math.min(1, preset.drive * 3.4);
     const apply = (parameter, value, seconds = 0.025) => {
@@ -543,6 +600,18 @@ export class AmpAudio {
     apply(chain.feedback.gain, preset.feedback);
     apply(chain.reverbWet.gain, preset.reverb);
     apply(chain.delay.delayTime, this._delaySeconds(preset), 0.06);
+    for (const [processor, parameters] of [[chain.pitch, pitchParameters(preset)], [chain.synth, synthParameters(preset, chain.order)]]) {
+      if (!processor) continue;
+      for (const [key, value] of Object.entries(parameters)) {
+        const parameter = processor.parameters.get(key);
+        // Enumerations switch at a single instant; DSP handles voice/ratio
+        // transitions. The internal tracking offset also smooths in the DSP.
+        if (['wave', 'wave2', 'octave', 'octave2', 'semitones', 'trackingReference', 'trackingSemitones'].includes(key)) {
+          if (initial) parameter.value = value;
+          else { hold(parameter, at); parameter.setValueAtTime(value, at); }
+        } else apply(parameter, value, key === 'enabled' ? 0.012 : 0.025);
+      }
+    }
     // Keep the sum of dry and returning wet signal within useful headroom.
     apply(chain.pathTrim.gain, 0.82 / (1 + preset.delay * 0.5 + preset.reverb * 0.3));
   }

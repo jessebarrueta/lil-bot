@@ -24,6 +24,11 @@ export const FACTORY_PRESETS = Object.freeze([
   tone('warm-orbit', 'Warm orbit', 'warm', 'space', 0.5),
   tone('soft-focus', 'Soft focus', 'clean', 'warm', 0.35),
   tone('distant-sparks', 'Distant sparks', 'clean', 'space', 0.75),
+  tone('octave-down', 'Octave down', 'octave-down', 'clean', 0),
+  tone('pocket-lead', 'Pocket lead', 'synth-lead', 'clean', 0),
+  tone('sub-circuit', 'Sub circuit', 'synth-bass', 'warm', 0),
+  tone('soft-current', 'Soft current', 'synth-pad', 'clean', 0),
+  tone('guitar-to-synth', 'Guitar to synth', 'clean', 'synth-lead', 0.55),
 ]);
 export const DEFAULT_SLOTS = Object.freeze(['warm-room', 'velvet-fuzz', 'orbit', 'fuzz-in-space', 'glass-house']);
 const models = new Set(PRESETS.map(preset => preset.id));
