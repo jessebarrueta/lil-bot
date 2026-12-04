@@ -80,8 +80,8 @@ jobs:
           for product in 'Amp Playground Live' 'Amp Playground Studio'; do
             plutil -lint "$HOME/Library/Audio/Plug-Ins/Components/$product.component/Contents/Info.plist"
             plutil -p "$HOME/Library/Audio/Plug-Ins/Components/$product.component/Contents/Info.plist"
-            lipo -verify_arch arm64 x86_64 "$HOME/Library/Audio/Plug-Ins/Components/$product.component/Contents/MacOS/$product"
-            lipo -verify_arch arm64 x86_64 "$HOME/Library/Audio/Plug-Ins/VST3/$product.vst3/Contents/MacOS/$product"
+            lipo "$HOME/Library/Audio/Plug-Ins/Components/$product.component/Contents/MacOS/$product" -verify_arch arm64 x86_64
+            lipo "$HOME/Library/Audio/Plug-Ins/VST3/$product.vst3/Contents/MacOS/$product" -verify_arch arm64 x86_64
           done
           # A fresh CI runner can retain its pre-install AU registry. Refresh
           # this runner user's registrar only; leave installed bundles intact.
