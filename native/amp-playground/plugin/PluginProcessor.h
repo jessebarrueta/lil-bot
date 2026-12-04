@@ -1,0 +1,74 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "AmpEngine.h"
+#include <array>
+#include <atomic>
+#include <mutex>
+
+class AmpAudioProcessor final : public juce::AudioProcessor {
+public:
+    AmpAudioProcessor();
+    ~AmpAudioProcessor() override = default;
+    void prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) override;
+    void releaseResources() override;
+    bool isBusesLayoutSupported(const BusesLayout&) const override;
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override;
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 120.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&) override {}
+    void getStateInformation(juce::MemoryBlock&) override;
+    void setStateInformation(const void*, int) override;
+    bool isStudio() const noexcept;
+
+    juce::AudioProcessorValueTreeState parameters;
+    void recallFactoryPreset(int index);
+    void storeSlot(int index);
+    void recallSlot(int index);
+    juce::String getSlotName(int index) const;
+    amp::Order getStageOrder() const noexcept;
+    void moveStage(int from, int to);
+    juce::String getPresetName() const;
+    float getInputPeak() const noexcept { return inputPeak.load(); }
+    float getOutputPeak() const noexcept { return outputPeak.load(); }
+    float getTrackedFrequency(int side) const noexcept;
+    int getSelectedSlot() const;
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout makeParameterLayout();
+    amp::Snapshot readSnapshot() const noexcept;
+    void publishSnapshot(const amp::Snapshot&, const juce::String& name, int slot);
+    void process(juce::AudioBuffer<float>&, bool hostBypassed);
+    struct Slot { amp::Snapshot snapshot; juce::String name; };
+    std::array<std::atomic<float>*, amp::parameterCount> rawParameters {};
+    std::array<Slot, 5> slots;
+    mutable std::mutex stateMutex; // Editor/state operations only; never acquired in process().
+    std::mutex publicationMutex; // Serializes control writers, not host state readers.
+    amp::Snapshot namedSnapshot;
+    amp::Snapshot recallSnapshot; // Coherent state while a complete recall updates host parameters.
+    juce::String presetName { "Warm room / Orbit" };
+    std::atomic<std::uint32_t> orderBits { amp::encodeOrder(amp::defaultOrder) };
+    std::atomic<std::uint64_t> commandSerial { 0 };
+    std::uint64_t lastCommandSerial = 0;
+    amp::Snapshot appliedSnapshot;
+    amp::Engine engine;
+    double currentRate = 48000.0;
+    bool prepared = false;
+    std::atomic<float> inputPeak { 0 }, outputPeak { 0 };
+    std::array<std::atomic<float>, 2> trackedFrequency {{ 0.f, 0.f }};
+    std::atomic<int> selectedSlot { -1 };
+    std::array<std::vector<float>, 2> hostBypassDelay;
+    int bypassWritePosition = 0;
+    float hostBypassMix = 0.f;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AmpAudioProcessor)
+};

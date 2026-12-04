@@ -1,0 +1,336 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <algorithm>
+#include <cmath>
+
+namespace {
+juce::StringArray choicesFor(std::size_t index) {
+    if (index >= 3 && index < 53) {
+        const auto local = (index - 3) % amp::sideParameterCount;
+        if (local == amp::DelayDivision) return { "1/16", "1/8", "Dotted 1/8", "1/4", "Dotted 1/4", "1/2" };
+        if (local == amp::SynthWave || local == amp::SynthWave2) return { "Saw", "Square", "Triangle", "Sine" };
+    }
+    return {};
+}
+
+juce::ValueTree saveSnapshot(const juce::Identifier& type, const amp::Snapshot& snapshot) {
+    juce::ValueTree tree(type);
+    tree.setProperty("order", static_cast<int>(amp::encodeOrder(snapshot.order)), nullptr);
+    const auto& specs = amp::parameterSpecs();
+    for (std::size_t i = 0; i < amp::parameterCount; ++i) {
+        juce::ValueTree p("P");
+        p.setProperty("id", specs[i].id, nullptr);
+        p.setProperty("value", amp::sanitizeValue(i, snapshot.values[i]), nullptr);
+        tree.addChild(p, -1, nullptr);
+    }
+    return tree;
+}
+
+amp::Snapshot loadSnapshot(const juce::ValueTree& tree) {
+    amp::Snapshot snapshot { amp::defaultValues(), amp::defaultOrder };
+    if (!tree.isValid()) return snapshot;
+    snapshot.order = amp::decodeOrder(static_cast<std::uint32_t>(static_cast<int>(tree.getProperty("order", static_cast<int>(amp::encodeOrder(amp::defaultOrder))))));
+    const auto& specs = amp::parameterSpecs();
+    for (const auto& child : tree) {
+        if (!child.hasType("P") || !child.hasProperty("id") || !child.hasProperty("value")) continue;
+        const auto id = child.getProperty("id").toString();
+        for (std::size_t i = 0; i < amp::parameterCount; ++i)
+            if (id == specs[i].id) { snapshot.values[i] = amp::sanitizeValue(i, static_cast<float>(child.getProperty("value"))); break; }
+    }
+    return snapshot;
+}
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout AmpAudioProcessor::makeParameterLayout() {
+    juce::AudioProcessorValueTreeState::ParameterLayout result;
+    const auto& specs = amp::parameterSpecs();
+    for (std::size_t i = 0; i < amp::parameterCount; ++i) {
+        const auto& s = specs[i];
+        const juce::ParameterID id { s.id, 1 }; // Never renumber/remove released IDs or AU version hints.
+        if (s.kind == amp::ParameterKind::Boolean) {
+            result.add(std::make_unique<juce::AudioParameterBool>(id, s.name, s.defaultValue > .5f));
+        } else if (s.kind == amp::ParameterKind::Choice) {
+            result.add(std::make_unique<juce::AudioParameterChoice>(id, s.name, choicesFor(i), static_cast<int>(s.defaultValue)));
+        } else if (s.kind == amp::ParameterKind::Integer) {
+            result.add(std::make_unique<juce::AudioParameterInt>(id, s.name, static_cast<int>(s.minimum), static_cast<int>(s.maximum), static_cast<int>(s.defaultValue)));
+        } else {
+            juce::NormalisableRange<float> range(s.minimum, s.maximum);
+            if (s.logarithmic && s.minimum > 0) range.setSkewForCentre(std::sqrt(s.minimum * s.maximum));
+            const auto attributes = juce::AudioParameterFloatAttributes().withLabel(s.unit);
+            result.add(std::make_unique<juce::AudioParameterFloat>(id, s.name, range, s.defaultValue, attributes));
+        }
+    }
+    return result;
+}
+
+AmpAudioProcessor::AmpAudioProcessor()
+    : AudioProcessor(BusesProperties().withInput("Guitar", juce::AudioChannelSet::stereo(), true)
+                                     .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+      parameters(*this, nullptr, "PARAMETERS", makeParameterLayout()) {
+    const auto& specs = amp::parameterSpecs();
+    for (std::size_t i = 0; i < amp::parameterCount; ++i) rawParameters[i] = parameters.getRawParameterValue(specs[i].id);
+    const auto& factory = amp::factoryPresets();
+    for (std::size_t i = 0; i < slots.size(); ++i) slots[i] = { factory[i].snapshot, factory[i].name };
+    appliedSnapshot = readSnapshot();
+    namedSnapshot = recallSnapshot = appliedSnapshot;
+}
+
+bool AmpAudioProcessor::isStudio() const noexcept {
+#if AMP_STUDIO
+    return true;
+#else
+    return false;
+#endif
+}
+
+const juce::String AmpAudioProcessor::getName() const { return isStudio() ? "Amp Playground Studio" : "Amp Playground Live"; }
+
+bool AmpAudioProcessor::isBusesLayoutSupported(const BusesLayout& layout) const {
+    const auto in = layout.getMainInputChannelSet(), out = layout.getMainOutputChannelSet();
+    return (in == juce::AudioChannelSet::mono() && (out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo()))
+        || (in == juce::AudioChannelSet::stereo() && out == juce::AudioChannelSet::stereo());
+}
+
+void AmpAudioProcessor::prepareToPlay(double rate, int maximumBlock) {
+    currentRate = std::isfinite(rate) && rate >= 8000.0 ? rate : 48000.0;
+    engine.prepare(currentRate, std::max(256, maximumBlock), isStudio() ? amp::Mode::Studio : amp::Mode::Live);
+    appliedSnapshot = readSnapshot();
+    engine.applySnapshot(appliedSnapshot);
+    engine.reset(); // Initialize transport from the restored sound, without a performance crossfade.
+    lastCommandSerial = commandSerial.load(std::memory_order_acquire);
+    setLatencySamples(engine.latencySamples());
+    for (auto& delay : hostBypassDelay) delay.assign(static_cast<std::size_t>(getLatencySamples()) + 1, 0.f);
+    bypassWritePosition = 0;
+    hostBypassMix = 0.f;
+    prepared = true;
+    inputPeak.store(0.f);
+    outputPeak.store(0.f);
+}
+
+void AmpAudioProcessor::releaseResources() { prepared = false; engine.reset(); }
+
+amp::Snapshot AmpAudioProcessor::readSnapshot() const noexcept {
+    amp::Snapshot s;
+    for (std::size_t i = 0; i < amp::parameterCount; ++i) s.values[i] = amp::sanitizeValue(i, rawParameters[i]->load(std::memory_order_relaxed));
+    s.order = getStageOrder();
+    return s;
+}
+
+void AmpAudioProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer&) { process(audio, false); }
+void AmpAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& audio, juce::MidiBuffer&) { process(audio, true); }
+
+void AmpAudioProcessor::process(juce::AudioBuffer<float>& audio, bool hostBypassed) {
+    juce::ScopedNoDenormals noDenormals;
+    const int count = audio.getNumSamples();
+    const int channels = std::min(2, std::min(audio.getNumChannels(), getTotalNumOutputChannels()));
+    if (!prepared || channels == 0) { audio.clear(); return; }
+    for (int ch = channels; ch < audio.getNumChannels(); ++ch) audio.clear(ch, 0, count);
+    if (getTotalNumInputChannels() == 1 && channels == 2) audio.copyFrom(1, 0, audio, 0, 0, count);
+
+    // One bounded read attempt: concurrent complete recall keeps the prior snapshot for this block.
+    const auto before = commandSerial.load(std::memory_order_acquire);
+    if ((before & 1u) == 0u) {
+        const auto next = readSnapshot();
+        if (commandSerial.load(std::memory_order_acquire) == before) {
+            if (lastCommandSerial != before) engine.applySnapshot(next);
+            else {
+                engine.setParameters(next.values);
+                if (next.order != appliedSnapshot.order) engine.setOrder(next.order);
+            }
+            lastCommandSerial = before;
+            appliedSnapshot = next;
+        }
+    }
+    double bpm = 120.0;
+    if (auto* playhead = getPlayHead())
+        if (const auto position = playhead->getPosition())
+            if (const auto hostBpm = position->getBpm(); hostBpm && std::isfinite(*hostBpm) && *hostBpm > 0.0) bpm = *hostBpm;
+
+    float inPeak = 0.f, outPeak = 0.f;
+    constexpr int quantum = 256;
+    std::array<std::array<float, quantum>, 2> dry {};
+    const float bypassStep = 1.f / static_cast<float>(currentRate * .012);
+    for (int offset = 0; offset < count; offset += quantum) {
+        const auto n = std::min(quantum, count - offset);
+        for (int sample = 0; sample < n; ++sample) {
+            const int read = (bypassWritePosition + 1) % static_cast<int>(hostBypassDelay[0].size());
+            for (int ch = 0; ch < channels; ++ch) {
+                auto& input = audio.getWritePointer(ch)[offset + sample];
+                input = std::isfinite(input) ? std::clamp(input, -64.f, 64.f) : 0.f;
+                inPeak = std::max(inPeak, std::abs(input));
+                hostBypassDelay[ch][static_cast<std::size_t>(bypassWritePosition)] = input;
+                dry[ch][static_cast<std::size_t>(sample)] = hostBypassDelay[ch][static_cast<std::size_t>(read)];
+            }
+            bypassWritePosition = read;
+        }
+        float* pointers[] = { audio.getWritePointer(0) + offset, channels > 1 ? audio.getWritePointer(1) + offset : nullptr };
+        engine.process(pointers, channels, n, bpm);
+        for (int sample = 0; sample < n; ++sample) {
+            hostBypassMix = hostBypassed ? std::min(1.f, hostBypassMix + bypassStep) : std::max(0.f, hostBypassMix - bypassStep);
+            for (int ch = 0; ch < channels; ++ch) {
+                auto& output = pointers[ch][sample];
+                output = (1.f - hostBypassMix) * output + hostBypassMix * dry[ch][static_cast<std::size_t>(sample)];
+                if (!std::isfinite(output)) output = 0.f;
+                outPeak = std::max(outPeak, std::abs(output));
+            }
+        }
+    }
+    inputPeak.store(std::max(inPeak, inputPeak.load(std::memory_order_relaxed) * .92f), std::memory_order_relaxed);
+    outputPeak.store(std::max(outPeak, outputPeak.load(std::memory_order_relaxed) * .92f), std::memory_order_relaxed);
+    for (int side = 0; side < 2; ++side) trackedFrequency[side].store(engine.trackingFrequency(side), std::memory_order_relaxed);
+}
+
+namespace {
+bool sameTone(const amp::Snapshot& a, const amp::Snapshot& b) noexcept {
+    if (a.order != b.order) return false;
+    for (std::size_t i = 0; i < amp::parameterCount; ++i) {
+        if (i == amp::OutputGain || i == amp::EffectsBypass) continue;
+        if (std::abs(a.values[i] - b.values[i]) > 1e-4f) return false;
+    }
+    return true;
+}
+}
+
+void AmpAudioProcessor::publishSnapshot(const amp::Snapshot& source, const juce::String& name, int slot) {
+    {
+        std::lock_guard<std::mutex> writer(publicationMutex);
+        amp::Snapshot snapshot = source;
+        for (std::size_t i = 0; i < amp::parameterCount; ++i) snapshot.values[i] = amp::sanitizeValue(i, snapshot.values[i]);
+        if (!amp::validOrder(snapshot.order)) snapshot.order = amp::defaultOrder;
+        commandSerial.fetch_add(1, std::memory_order_acq_rel);
+        {
+            std::lock_guard<std::mutex> metadata(stateMutex);
+            recallSnapshot = namedSnapshot = snapshot;
+            presetName = name.substring(0, 80);
+            selectedSlot.store(slot);
+        }
+        // Do not hold the metadata/state-reader mutex across external host callbacks.
+        // Some hosts synchronously request a state snapshot from these notifications.
+        const auto& specs = amp::parameterSpecs();
+        for (std::size_t i = 0; i < amp::parameterCount; ++i) {
+            auto* parameter = parameters.getParameter(specs[i].id);
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost(parameter->convertTo0to1(snapshot.values[i]));
+            parameter->endChangeGesture();
+        }
+        orderBits.store(amp::encodeOrder(snapshot.order), std::memory_order_release);
+        commandSerial.fetch_add(1, std::memory_order_release);
+    }
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
+}
+
+void AmpAudioProcessor::recallFactoryPreset(int index) {
+    const auto& factory = amp::factoryPresets();
+    if (index < 0 || index >= static_cast<int>(factory.size())) return;
+    auto snapshot = factory[static_cast<std::size_t>(index)].snapshot;
+    snapshot.values[amp::OutputGain] = rawParameters[amp::OutputGain]->load();
+    snapshot.values[amp::EffectsBypass] = rawParameters[amp::EffectsBypass]->load();
+    publishSnapshot(snapshot, factory[static_cast<std::size_t>(index)].name, -1);
+}
+
+void AmpAudioProcessor::storeSlot(int index) {
+    if (index < 0 || index >= static_cast<int>(slots.size())) return;
+    {
+        std::lock_guard<std::mutex> writer(publicationMutex);
+        std::lock_guard<std::mutex> lock(stateMutex);
+        const auto current = readSnapshot();
+        slots[static_cast<std::size_t>(index)] = { current, presetName.substring(0, 80) };
+        namedSnapshot = current;
+        selectedSlot.store(index);
+    }
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
+}
+
+void AmpAudioProcessor::recallSlot(int index) {
+    if (index < 0 || index >= static_cast<int>(slots.size())) return;
+    Slot saved;
+    { std::lock_guard<std::mutex> lock(stateMutex); saved = slots[static_cast<std::size_t>(index)]; }
+    saved.snapshot.values[amp::OutputGain] = rawParameters[amp::OutputGain]->load();
+    saved.snapshot.values[amp::EffectsBypass] = rawParameters[amp::EffectsBypass]->load();
+    publishSnapshot(saved.snapshot, saved.name, index);
+}
+
+juce::String AmpAudioProcessor::getSlotName(int index) const {
+    if (index < 0 || index >= static_cast<int>(slots.size())) return {};
+    std::lock_guard<std::mutex> lock(stateMutex);
+    return slots[static_cast<std::size_t>(index)].name;
+}
+amp::Order AmpAudioProcessor::getStageOrder() const noexcept { return amp::decodeOrder(orderBits.load(std::memory_order_acquire)); }
+void AmpAudioProcessor::moveStage(int from, int to) {
+    if (from < 0 || from >= 8 || to < 0 || to >= 8 || from == to) return;
+    {
+        std::lock_guard<std::mutex> writer(publicationMutex);
+        auto order = getStageOrder();
+        const auto stage = order[static_cast<std::size_t>(from)];
+        if (from < to) for (int i = from; i < to; ++i) order[static_cast<std::size_t>(i)] = order[static_cast<std::size_t>(i + 1)];
+        else for (int i = from; i > to; --i) order[static_cast<std::size_t>(i)] = order[static_cast<std::size_t>(i - 1)];
+        order[static_cast<std::size_t>(to)] = stage;
+        orderBits.store(amp::encodeOrder(order), std::memory_order_release);
+        selectedSlot.store(-1);
+    }
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
+}
+juce::String AmpAudioProcessor::getPresetName() const {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    const auto current = (commandSerial.load(std::memory_order_acquire) & 1u) ? recallSnapshot : readSnapshot();
+    return presetName + (sameTone(current, namedSnapshot) ? "" : " *");
+}
+int AmpAudioProcessor::getSelectedSlot() const {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    const auto current = (commandSerial.load(std::memory_order_acquire) & 1u) ? recallSnapshot : readSnapshot();
+    return sameTone(current, namedSnapshot) ? selectedSlot.load() : -1;
+}
+float AmpAudioProcessor::getTrackedFrequency(int side) const noexcept { return side >= 0 && side < 2 ? trackedFrequency[side].load(std::memory_order_relaxed) : 0.f; }
+
+void AmpAudioProcessor::getStateInformation(juce::MemoryBlock& destination) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    juce::ValueTree state("AMP_PLAYGROUND_NATIVE_STATE");
+    state.setProperty("schema", 1, nullptr);
+    state.setProperty("name", presetName, nullptr);
+    state.setProperty("selectedSlot", selectedSlot.load(), nullptr);
+    const auto current = (commandSerial.load(std::memory_order_acquire) & 1u) ? recallSnapshot : readSnapshot();
+    state.addChild(saveSnapshot("CURRENT", current), -1, nullptr);
+    state.addChild(saveSnapshot("NAMED", namedSnapshot), -1, nullptr);
+    for (std::size_t i = 0; i < slots.size(); ++i) {
+        auto slot = saveSnapshot("SLOT", slots[i].snapshot);
+        slot.setProperty("index", static_cast<int>(i), nullptr);
+        slot.setProperty("name", slots[i].name, nullptr);
+        state.addChild(slot, -1, nullptr);
+    }
+    if (auto xml = state.createXml()) copyXmlToBinary(*xml, destination);
+}
+
+void AmpAudioProcessor::setStateInformation(const void* data, int size) {
+    if (data == nullptr || size <= 0 || size > 1024 * 1024) return;
+    const auto xml = getXmlFromBinary(data, size);
+    if (xml == nullptr || !xml->hasTagName("AMP_PLAYGROUND_NATIVE_STATE")) return;
+    const auto state = juce::ValueTree::fromXml(*xml);
+    if (static_cast<int>(state.getProperty("schema", 0)) != 1 || !state.getChildWithName("CURRENT").isValid()) return;
+    const auto snapshot = loadSnapshot(state.getChildWithName("CURRENT"));
+    std::lock_guard<std::mutex> writer(publicationMutex);
+    commandSerial.fetch_add(1, std::memory_order_acq_rel);
+    {
+        std::lock_guard<std::mutex> metadata(stateMutex);
+        recallSnapshot = snapshot;
+        namedSnapshot = state.getChildWithName("NAMED").isValid() ? loadSnapshot(state.getChildWithName("NAMED")) : snapshot;
+        presetName = state.getProperty("name", "Restored tone").toString().substring(0, 80);
+        selectedSlot.store(std::clamp(static_cast<int>(state.getProperty("selectedSlot", -1)), -1, 4));
+        for (const auto& child : state) {
+            if (!child.hasType("SLOT")) continue;
+            const int index = static_cast<int>(child.getProperty("index", -1));
+            if (index >= 0 && index < static_cast<int>(slots.size())) slots[static_cast<std::size_t>(index)] = { loadSnapshot(child), child.getProperty("name", "Stored tone").toString().substring(0, 80) };
+        }
+    }
+    auto parameterState = parameters.copyState();
+    const auto& specs = amp::parameterSpecs();
+    for (std::size_t i = 0; i < amp::parameterCount; ++i) {
+        auto child = parameterState.getChildWithProperty("id", specs[i].id);
+        if (child.isValid()) child.setProperty("value", snapshot.values[i], nullptr);
+    }
+    parameters.replaceState(parameterState);
+    orderBits.store(amp::encodeOrder(snapshot.order), std::memory_order_release);
+    commandSerial.fetch_add(1, std::memory_order_release);
+}
+
+juce::AudioProcessorEditor* AmpAudioProcessor::createEditor() { return new AmpAudioProcessorEditor(*this); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AmpAudioProcessor(); }

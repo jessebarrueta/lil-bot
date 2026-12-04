@@ -1,0 +1,846 @@
+#include "PluginEditor.h"
+#include "PluginProcessor.h"
+#include "Parameters.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace {
+using APVTS = juce::AudioProcessorValueTreeState;
+
+const juce::Colour paper(0xfff6f5f0), panel(0xfffbfaf6), ink(0xff29332e);
+const juce::Colour muted(0xff65705f), line(0xffd9ddd1), orange(0xffd6512c);
+const juce::Colour paleOrange(0xfff6e3d6), sage(0xffecefe5), dark(0xff29342e);
+
+juce::Font font(float size, bool bold = false) {
+    return juce::Font(juce::FontOptions(size, bold ? juce::Font::bold : juce::Font::plain));
+}
+
+class AmpLookAndFeel final : public juce::LookAndFeel_V4 {
+public:
+    AmpLookAndFeel() {
+        setColour(juce::Label::textColourId, ink);
+        setColour(juce::Slider::textBoxTextColourId, orange.darker(0.16f));
+        setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+        setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        setColour(juce::Slider::textBoxHighlightColourId, paleOrange);
+        setColour(juce::ComboBox::textColourId, ink);
+        setColour(juce::ComboBox::backgroundColourId, panel);
+        setColour(juce::ComboBox::outlineColourId, line);
+        setColour(juce::PopupMenu::backgroundColourId, panel);
+        setColour(juce::PopupMenu::textColourId, ink);
+        setColour(juce::PopupMenu::highlightedBackgroundColourId, paleOrange);
+        setColour(juce::PopupMenu::highlightedTextColourId, ink);
+        setColour(juce::TextEditor::backgroundColourId, panel);
+        setColour(juce::TextEditor::textColourId, ink);
+        setColour(juce::TextEditor::highlightColourId, paleOrange);
+        setColour(juce::TextEditor::outlineColourId, line);
+        setColour(juce::TextEditor::focusedOutlineColourId, orange);
+        setColour(juce::TooltipWindow::backgroundColourId, ink);
+        setColour(juce::TooltipWindow::textColourId, paper);
+        setColour(juce::TooltipWindow::outlineColourId, ink);
+        setColour(juce::ResizableWindow::backgroundColourId, paper);
+    }
+
+    void drawButtonBackground(juce::Graphics& g, juce::Button& b,
+                              const juce::Colour&, bool over, bool down) override {
+        auto area = b.getLocalBounds().toFloat().reduced(0.7f);
+        const bool selected = b.getToggleState();
+        const bool tab = b.getProperties().getWithDefault("tab", false);
+        auto fill = selected ? (tab ? ink : paleOrange) : panel;
+        if (over) fill = fill.interpolatedWith(selected && tab ? juce::Colours::white : orange, 0.06f);
+        if (down) fill = fill.darker(0.06f);
+        if (!b.isEnabled()) fill = fill.withAlpha(0.55f);
+        g.setColour(fill);
+        g.fillRoundedRectangle(area, tab ? 16.f : 7.f);
+        g.setColour((selected ? (tab ? ink : orange.withAlpha(0.65f)) : line)
+                        .withMultipliedAlpha(b.isEnabled() ? 1.f : 0.55f));
+        g.drawRoundedRectangle(area, tab ? 16.f : 7.f, 1.f);
+        if (b.hasKeyboardFocus(true)) {
+            g.setColour(orange);
+            g.drawRoundedRectangle(area.reduced(2.f), tab ? 14.f : 5.f, 1.5f);
+        }
+    }
+
+    void drawButtonText(juce::Graphics& g, juce::TextButton& b, bool, bool) override {
+        const bool selectedTab = b.getToggleState() && b.getProperties().getWithDefault("tab", false);
+        g.setColour((selectedTab ? paper : ink).withAlpha(b.isEnabled() ? 1.f : 0.4f));
+        g.setFont(font(b.getProperties().getWithDefault("small", false) ? 11.8f : 13.f, true));
+        g.drawFittedText(b.getButtonText(), b.getLocalBounds().reduced(7, 2), juce::Justification::centred, 1);
+    }
+
+    void drawToggleButton(juce::Graphics& g, juce::ToggleButton& button, bool over, bool) override {
+        const bool on = button.getToggleState();
+        const bool comparison = button.getProperties().getWithDefault("compare", false);
+        const auto opacity = button.isEnabled() ? 1.f : 0.4f;
+        auto bounds = button.getLocalBounds().toFloat();
+        if (comparison) {
+            g.setColour((on ? paleOrange : panel).withAlpha(opacity));
+            g.fillRoundedRectangle(bounds.reduced(0.5f), 8.f);
+            g.setColour((on ? orange : line).withAlpha(opacity));
+            g.drawRoundedRectangle(bounds.reduced(0.5f), 8.f, 1.f);
+        }
+        const float x = comparison ? 12.f : juce::jmax(2.f, (bounds.getWidth() - 70.f) * 0.5f);
+        const float y = (bounds.getHeight() - 18.f) * 0.5f;
+        g.setColour((on ? orange : (over ? line.darker(0.08f) : line)).withAlpha(opacity));
+        g.fillRoundedRectangle(x, y, 32.f, 18.f, 9.f);
+        g.setColour(panel.withAlpha(opacity));
+        g.fillEllipse(x + (on ? 17.f : 3.f), y + 3.f, 12.f, 12.f);
+        g.setColour(ink.withAlpha(opacity));
+        g.setFont(font(12.5f, true));
+        g.drawText(comparison ? "Clean" : (on ? "On" : "Off"),
+                   juce::Rectangle<float>(x + 39.f, y - 1.f, bounds.getWidth() - x - 42.f, 20.f),
+                   juce::Justification::centredLeft);
+        if (button.hasKeyboardFocus(true)) {
+            g.setColour(orange);
+            g.drawRoundedRectangle(bounds.reduced(1.f), 7.f, 1.4f);
+        }
+    }
+
+    void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
+                          float proportion, float startAngle, float endAngle, juce::Slider& slider) override {
+        auto bounds = juce::Rectangle<float>((float)x, (float)y, (float)width, (float)height).reduced(7.f);
+        const auto radius = juce::jmax(4.f, juce::jmin(bounds.getWidth(), bounds.getHeight()) * 0.5f - 3.f);
+        const auto centre = bounds.getCentre();
+        const auto angle = startAngle + proportion * (endAngle - startAngle);
+        const auto opacity = slider.isEnabled() ? 1.f : 0.35f;
+        juce::Path arc;
+        arc.addCentredArc(centre.x, centre.y, radius, radius, 0.f, startAngle, endAngle, true);
+        g.setColour(line.withAlpha(opacity));
+        g.strokePath(arc, juce::PathStrokeType(3.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        juce::Path active;
+        active.addCentredArc(centre.x, centre.y, radius, radius, 0.f, startAngle, angle, true);
+        g.setColour(orange.withAlpha(opacity));
+        g.strokePath(active, juce::PathStrokeType(3.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        const auto knobRadius = radius - 5.f;
+        auto knob = juce::Rectangle<float>(centre.x - knobRadius, centre.y - knobRadius, knobRadius * 2.f, knobRadius * 2.f);
+        g.setColour(ink.withAlpha(0.10f * opacity));
+        g.fillEllipse(knob.translated(0.f, 2.f));
+        g.setGradientFill(juce::ColourGradient(ink.brighter(0.17f).withAlpha(opacity), centre.x, knob.getY(),
+                                              ink.darker(0.18f).withAlpha(opacity), centre.x, knob.getBottom(), false));
+        g.fillEllipse(knob);
+        g.setColour(juce::Colours::white.withAlpha(0.12f * opacity));
+        g.drawEllipse(knob.reduced(1.f), 1.f);
+        const juce::Point<float> inside(centre.x + std::sin(angle) * knobRadius * 0.48f,
+                                         centre.y - std::cos(angle) * knobRadius * 0.48f);
+        const juce::Point<float> outside(centre.x + std::sin(angle) * knobRadius * 0.82f,
+                                          centre.y - std::cos(angle) * knobRadius * 0.82f);
+        g.setColour(paper.withAlpha(opacity));
+        g.drawLine(juce::Line<float>(inside, outside), 2.6f);
+        if (slider.hasKeyboardFocus(true)) {
+            g.setColour(orange.withAlpha(0.7f));
+            g.drawEllipse(knob.expanded(3.f), 1.f);
+        }
+    }
+
+    void drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
+                          float sliderPos, float, float, juce::Slider::SliderStyle,
+                          juce::Slider& slider) override {
+        const bool morph = slider.getProperties().getWithDefault("morph", false);
+        const auto cy = (float)y + (float)height * 0.5f;
+        const auto rail = juce::Rectangle<float>((float)x, cy - (morph ? 3.f : 2.f), (float)width, morph ? 6.f : 4.f);
+        g.setColour(morph ? juce::Colour(0xff647066) : line);
+        g.fillRoundedRectangle(rail, 3.f);
+        g.setColour(orange);
+        g.fillRoundedRectangle(rail.withWidth(juce::jmax(0.f, sliderPos - (float)x)), 3.f);
+        if (morph) {
+            g.setColour(paper.withAlpha(0.23f));
+            for (int i = 0; i <= 8; ++i) {
+                const float tx = (float)x + width * (float)i / 8.f;
+                g.fillRect(tx - 0.5f, cy + 13.f, 1.f, i % 2 == 0 ? 5.f : 3.f);
+            }
+            auto cap = juce::Rectangle<float>(sliderPos - 17.f, cy - 13.f, 34.f, 26.f);
+            g.setColour(juce::Colours::black.withAlpha(0.25f));
+            g.fillRoundedRectangle(cap.translated(0.f, 2.f), 4.f);
+            g.setGradientFill(juce::ColourGradient(orange.brighter(0.22f), cap.getX(), cy,
+                                                  orange.darker(0.1f), cap.getRight(), cy, false));
+            g.fillRoundedRectangle(cap, 4.f);
+            g.setColour(juce::Colour(0xffffc19b));
+            g.fillRoundedRectangle(sliderPos - 1.f, cy - 9.f, 2.f, 18.f, 1.f);
+            g.setColour(juce::Colours::white.withAlpha(0.2f));
+            g.drawRoundedRectangle(cap.reduced(0.5f), 4.f, 1.f);
+        } else {
+            g.setColour(ink);
+            g.fillEllipse(sliderPos - 6.f, cy - 6.f, 12.f, 12.f);
+            g.setColour(panel);
+            g.fillEllipse(sliderPos - 2.f, cy - 2.f, 4.f, 4.f);
+        }
+    }
+
+    juce::Label* createSliderTextBox(juce::Slider& slider) override {
+        auto* label = juce::LookAndFeel_V4::createSliderTextBox(slider);
+        label->setFont(font(12.5f, true));
+        return label;
+    }
+
+    void drawComboBox(juce::Graphics& g, int width, int height, bool, int, int, int, int,
+                      juce::ComboBox& box) override {
+        auto bounds = juce::Rectangle<float>(0.5f, 0.5f, (float)width - 1.f, (float)height - 1.f);
+        g.setColour(panel.withAlpha(box.isEnabled() ? 1.f : 0.45f));
+        g.fillRoundedRectangle(bounds, 7.f);
+        g.setColour(box.hasKeyboardFocus(true) ? orange : line);
+        g.drawRoundedRectangle(bounds, 7.f, 1.f);
+        const float cx = width - 15.f, cy = height * 0.5f;
+        juce::Path arrow;
+        arrow.startNewSubPath(cx - 3.5f, cy - 1.5f);
+        arrow.lineTo(cx, cy + 2.f);
+        arrow.lineTo(cx + 3.5f, cy - 1.5f);
+        g.setColour(muted.withAlpha(box.isEnabled() ? 1.f : 0.4f));
+        g.strokePath(arrow, juce::PathStrokeType(1.5f));
+    }
+
+    juce::Font getComboBoxFont(juce::ComboBox&) override { return font(12.5f, true); }
+    void positionComboBoxText(juce::ComboBox& box, juce::Label& label) override {
+        label.setBounds(9, 1, box.getWidth() - 30, box.getHeight() - 2);
+        label.setFont(getComboBoxFont(box));
+    }
+};
+
+juce::String parameterLabel(std::size_t index) {
+    if (index >= 3 && index < 53) {
+        constexpr const char* labels[] = {
+            "Drive / fuzz", "Tone", "Echo blend", "Feedback", "Echo time", "Tempo sync", "Beat division",
+            "Reverb", "Pitch pedal", "Semitones", "Fine tune", "Shifted blend", "Guitar synth", "Synth blend",
+            "Oscillator 1", "Octave 1", "Oscillator 2", "Octave 2", "Detune 2", "Osc. balance", "Filter cutoff",
+            "Resonance", "Attack", "Release", "Glide"
+        };
+        return labels[(index - 3) % amp::sideParameterCount];
+    }
+    constexpr const char* dynamicsLabels[] = {
+        "Noise gate", "Threshold", "Attack", "Hold", "Release", "Compressor", "Threshold",
+        "Ratio", "Attack", "Release", "Makeup"
+    };
+    if (index >= 53) return dynamicsLabels[index - 53];
+    return amp::parameterSpecs()[index].name;
+}
+
+bool isFraction(std::size_t index) {
+    const auto& spec = amp::parameterSpecs()[index];
+    if (spec.kind != amp::ParameterKind::Continuous) return false;
+    return spec.minimum == 0.f && spec.maximum <= 1.f
+        && juce::String(spec.unit) != "s";
+}
+
+bool isTime(std::size_t index) {
+    auto id = juce::String(amp::parameterSpecs()[index].id);
+    return id.endsWith(".time") || id.endsWith(".attack") || id.endsWith(".release")
+        || id.endsWith(".hold") || id.endsWith(".glide");
+}
+
+juce::String formattedValue(std::size_t index, double value) {
+    const auto& spec = amp::parameterSpecs()[index];
+    const juce::String id(spec.id);
+    if (id.endsWith(".cutoff")) return value >= 1000.0 ? juce::String(value / 1000.0, 2) + " kHz" : juce::String(value, 0) + " Hz";
+    if (isTime(index)) return juce::String(value * 1000.0, value < 0.01 ? 1 : 0) + " ms";
+    if (id.endsWith(".octave") || id.endsWith(".octave2")) return (value > 0.0 ? "+" : "") + juce::String(value, 0) + " oct";
+    if (id.endsWith(".semitones")) return (value > 0.0 ? "+" : "") + juce::String(value, 0) + " st";
+    if (id.endsWith(".cents") || id.endsWith(".detune")) return (value > 0.0 ? "+" : "") + juce::String(value, 0) + " ct";
+    if (id.endsWith(".threshold") || id.endsWith(".makeup")) return juce::String(value, 1) + " dB";
+    if (id.endsWith(".ratio")) return juce::String(value, 1) + ":1";
+    if (id.endsWith(".resonance")) return juce::String(value, 2) + " Q";
+    if (id.endsWith(".oscMix")) return juce::String((1.0 - value) * 100.0, 0) + " / " + juce::String(value * 100.0, 0);
+    if (isFraction(index)) return juce::String(value * 100.0, 0) + "%";
+    return juce::String(value, spec.kind == amp::ParameterKind::Integer ? 0 : 2);
+}
+
+double parsedValue(std::size_t index, juce::String text) {
+    const auto value = text.getDoubleValue();
+    if (isTime(index)) return text.trim().endsWithIgnoreCase("s") && !text.containsIgnoreCase("ms") ? value : value * 0.001;
+    if (juce::String(amp::parameterSpecs()[index].id).endsWith(".cutoff")) return text.containsIgnoreCase("k") ? value * 1000.0 : value;
+    if (juce::String(amp::parameterSpecs()[index].id).endsWith(".oscMix")) {
+        if (text.contains("/")) return text.fromFirstOccurrenceOf("/", false, false).getDoubleValue() * 0.01;
+        return value * 0.01;
+    }
+    return isFraction(index) ? value * 0.01 : value;
+}
+
+juce::String parameterHelp(std::size_t index) {
+    const juce::String id(amp::parameterSpecs()[index].id);
+    if (id.endsWith(".oscMix")) return "Balance oscillator 1 against oscillator 2. Both follow the same detected guitar note.";
+    if (id.endsWith(".synth.mix")) return "Blend the incoming guitar with this side's synthesized voice.";
+    if (id.endsWith(".synth.enabled")) return "Resynthesize single-note guitar with two oscillators. Chord notes are not tracked independently.";
+    if (id.endsWith(".pitch.mix")) return "Blend the original guitar with its transposed version. Studio adds fixed processing latency.";
+    if (id.endsWith(".delay.sync")) return "Follow the DAW tempo. Manual echo time is the fallback when the host supplies no tempo.";
+    if (id.endsWith(".delay.division")) return "Echo spacing in quarter-note beats: 1/16, 1/8, dotted 1/8, 1/4, dotted 1/4, or 1/2.";
+    if (id.endsWith(".synth.glide")) return "Smooth transitions between detected notes. This response time is separate from fixed plug-in latency.";
+    if (id.endsWith(".synth.octave") || id.endsWith(".synth.octave2")) return "Shift this oscillator one octave down, leave it at the detected note, or shift one octave up.";
+    return juce::String(amp::parameterSpecs()[index].name) + ". Drag to change, hold Shift for fine adjustments, or double-click to reset. Click the value to type.";
+}
+
+class ParameterControl final : public juce::Component {
+public:
+    ParameterControl(APVTS& state, std::size_t parameterIndex) : index(parameterIndex) {
+        const auto& spec = amp::parameterSpecs()[index];
+        setTitle(spec.name);
+        label.setText(parameterLabel(index), juce::dontSendNotification);
+        label.setFont(font(11.8f, true));
+        label.setJustificationType(juce::Justification::centred);
+        label.setInterceptsMouseClicks(false, false);
+        addAndMakeVisible(label);
+
+        if (spec.kind == amp::ParameterKind::Boolean) {
+            toggle.setButtonText(parameterLabel(index));
+            toggle.setTooltip(parameterHelp(index));
+            toggle.setTitle(spec.name);
+            addAndMakeVisible(toggle);
+            buttonAttachment = std::make_unique<APVTS::ButtonAttachment>(state, spec.id, toggle);
+        } else if (spec.kind == amp::ParameterKind::Choice) {
+            const juce::String id(spec.id);
+            const juce::StringArray labels = id.endsWith(".division")
+                ? juce::StringArray { "1/16", "1/8", "Dotted 1/8", "1/4", "Dotted 1/4", "1/2" }
+                : juce::StringArray { "Saw", "Square", "Triangle", "Sine" };
+            choice.addItemList(labels, 1);
+            choice.setTooltip(parameterHelp(index));
+            choice.setTitle(spec.name);
+            addAndMakeVisible(choice);
+            choiceAttachment = std::make_unique<APVTS::ComboBoxAttachment>(state, spec.id, choice);
+        } else {
+            slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+            slider.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f,
+                                        juce::MathConstants<float>::pi * 2.75f, true);
+            slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 88, 20);
+            slider.setScrollWheelEnabled(false);
+            slider.setVelocityModeParameters(1.0, 1, 0.0, true);
+            slider.setTooltip(parameterHelp(index));
+            slider.setTitle(spec.name);
+            addAndMakeVisible(slider);
+            sliderAttachment = std::make_unique<APVTS::SliderAttachment>(state, spec.id, slider);
+            slider.textFromValueFunction = [parameterIndex](double value) { return formattedValue(parameterIndex, value); };
+            slider.valueFromTextFunction = [parameterIndex](const juce::String& text) { return parsedValue(parameterIndex, text); };
+            slider.updateText();
+        }
+    }
+
+    void resized() override {
+        auto area = getLocalBounds().reduced(4, 0);
+        label.setBounds(area.removeFromTop(21));
+        if (buttonAttachment) toggle.setBounds(area.withHeight(34).withY(area.getY() + juce::jmax(0, (area.getHeight() - 34) / 2 - 7)));
+        else if (choiceAttachment) choice.setBounds(area.withHeight(34).withY(area.getY() + juce::jmax(0, (area.getHeight() - 34) / 2 - 7)));
+        else slider.setBounds(area);
+    }
+
+    const std::size_t index;
+private:
+    juce::Label label;
+    juce::Slider slider;
+    juce::ToggleButton toggle;
+    juce::ComboBox choice;
+    std::unique_ptr<APVTS::SliderAttachment> sliderAttachment;
+    std::unique_ptr<APVTS::ButtonAttachment> buttonAttachment;
+    std::unique_ptr<APVTS::ComboBoxAttachment> choiceAttachment;
+};
+
+class SlotButton final : public juce::Button {
+public:
+    explicit SlotButton(int number) : juce::Button("Slot " + juce::String(number)), slotNumber(number) {}
+    void setSlotName(const juce::String& name) { if (name != soundName) { soundName = name; repaint(); } }
+    void setStoring(bool value) { if (storing != value) { storing = value; repaint(); } }
+    void paintButton(juce::Graphics& g, bool over, bool down) override {
+        auto bounds = getLocalBounds().toFloat().reduced(0.5f);
+        const bool selected = getToggleState();
+        g.setColour((storing ? paleOrange.withAlpha(0.65f) : selected ? paleOrange : panel).darker(down ? 0.05f : 0.f));
+        g.fillRoundedRectangle(bounds, 8.f);
+        g.setColour(storing || selected || over ? orange.withAlpha(0.75f) : line);
+        g.drawRoundedRectangle(bounds, 8.f, 1.f);
+        g.setColour(selected || storing ? orange.darker(0.15f) : ink);
+        g.setFont(font(17.f, true));
+        g.drawText(juce::String(slotNumber), 10, 6, 19, getHeight() - 12, juce::Justification::centredLeft);
+        g.setFont(font(10.8f, true));
+        g.drawFittedText(storing ? "Store here" : soundName, 32, 5, getWidth() - 39, getHeight() - 10,
+                         juce::Justification::centredLeft, 2, 0.75f);
+        if (hasKeyboardFocus(true)) {
+            g.setColour(orange);
+            g.drawRoundedRectangle(bounds.reduced(2.f), 6.f, 1.4f);
+        }
+    }
+private:
+    const int slotNumber;
+    juce::String soundName;
+    bool storing = false;
+};
+
+class LevelMeter final : public juce::Component {
+public:
+    void setLevels(float input, float output) {
+        const auto nextIn = juce::jmax(input, inputLevel * 0.83f);
+        const auto nextOut = juce::jmax(output, outputLevel * 0.83f);
+        if (std::abs(nextIn - inputLevel) > 0.0001f || std::abs(nextOut - outputLevel) > 0.0001f) {
+            inputLevel = nextIn; outputLevel = nextOut; repaint();
+        }
+    }
+    void paint(juce::Graphics& g) override {
+        const float levels[] { inputLevel, outputLevel };
+        for (int row = 0; row < 2; ++row) {
+            g.setFont(font(9.f, true));
+            g.setColour(muted);
+            g.drawText(row == 0 ? "IN" : "OUT", 0, row * 16, 27, 14, juce::Justification::centredLeft);
+            const auto amount = juce::jlimit(0.f, 1.f, (juce::Decibels::gainToDecibels(levels[row], -60.f) + 60.f) / 60.f);
+            const float segmentWidth = (getWidth() - 30.f) / 16.f;
+            for (int i = 0; i < 16; ++i) {
+                const bool lit = (i + 1) / 16.f <= amount;
+                g.setColour(lit ? (i >= 14 ? orange : ink.withAlpha(0.75f)) : line);
+                g.fillRoundedRectangle(30.f + segmentWidth * i, (float)row * 16.f + 4.f, segmentWidth - 2.f, 7.f, 1.f);
+            }
+        }
+    }
+private:
+    float inputLevel = 0.f, outputLevel = 0.f;
+};
+
+void setGestureValue(APVTS& parameters, const char* id, float physical) {
+    if (auto* parameter = parameters.getParameter(id)) {
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(physical));
+        parameter->endChangeGesture();
+    }
+}
+
+void drawBrand(juce::Graphics& g, juce::Rectangle<float> area) {
+    g.setColour(ink);
+    g.fillRoundedRectangle(area, 9.f);
+    g.setColour(orange);
+    g.fillRoundedRectangle(area.getX() + 10.f, area.getY() - 4.f, area.getWidth() - 20.f, 5.f, 2.f);
+    const float diameter = (area.getWidth() - 19.f) * 0.5f;
+    for (int y = 0; y < 2; ++y) for (int x = 0; x < 2; ++x) {
+        const auto speaker = juce::Rectangle<float>(area.getX() + 7.f + x * (diameter + 5.f),
+                                                     area.getY() + 7.f + y * (diameter + 5.f), diameter, diameter);
+        g.setColour(juce::Colour(0xffe6dfc9));
+        g.fillEllipse(speaker);
+        g.setColour(ink.withAlpha(0.7f));
+        for (int stripe = 1; stripe < 4; ++stripe) {
+            const auto sy = speaker.getY() + stripe * diameter / 4.f;
+            const auto inset = stripe == 2 ? 0.f : 1.f;
+            g.drawLine(speaker.getX() + inset, sy, speaker.getRight() - inset, sy, 1.3f);
+        }
+    }
+}
+
+} // namespace
+
+struct AmpAudioProcessorEditor::Impl {
+    AmpLookAndFeel look;
+    AmpAudioProcessorEditor& editor;
+    AmpAudioProcessor& processor;
+    juce::TooltipWindow tooltip;
+    juce::ComboBox library;
+    juce::TextButton storeButton { "Store" }, auditionA { "Hear A" }, auditionB { "Hear B" };
+    juce::ToggleButton clean;
+    juce::Slider morph, output;
+    juce::Label morphReadout, status, outputLabel;
+    LevelMeter meter;
+    std::array<std::unique_ptr<SlotButton>, 5> slots;
+    std::array<juce::TextButton, 5> pages;
+    std::array<juce::TextButton, 8> stages;
+    juce::TextButton earlier { "Earlier" }, later { "Later" };
+    std::array<std::unique_ptr<ParameterControl>, amp::parameterCount> controls;
+    std::unique_ptr<APVTS::SliderAttachment> morphAttachment, outputAttachment;
+    std::unique_ptr<APVTS::ButtonAttachment> cleanAttachment;
+    std::vector<std::size_t> visibleLeft, visibleRight;
+    juce::Rectangle<int> headerBounds, bankBounds, morphBounds, pageBounds, leftPanel, rightPanel, chainBounds, footerBounds;
+    amp::Order shownOrder = amp::defaultOrder;
+    amp::Stage selectedStage = amp::Stage::Synth;
+    int page = 0;
+    bool storing = false;
+    int statusTicks = 0;
+    juce::String transientStatus;
+
+    Impl(AmpAudioProcessorEditor& e, AmpAudioProcessor& p)
+        : editor(e), processor(p), tooltip(&e, 700) {
+        editor.setLookAndFeel(&look);
+        editor.setOpaque(true);
+        for (std::size_t i = 3; i < amp::parameterCount; ++i) {
+            controls[i] = std::make_unique<ParameterControl>(processor.parameters, i);
+            editor.addChildComponent(*controls[i]);
+        }
+
+        library.setTitle("Factory sound library");
+        library.setTooltip("Recall a complete A/B sound. Changes are immediate. Save your current edits to a performance slot before switching.");
+        library.setTextWhenNothingSelected("Choose a sound...");
+        for (std::size_t i = 0; i < amp::factoryPresets().size(); ++i) {
+            const auto& preset = amp::factoryPresets()[i];
+            const bool needsPitch = preset.snapshot.values[amp::sideIndex(0, amp::PitchEnabled)] > 0.5f
+                || preset.snapshot.values[amp::sideIndex(1, amp::PitchEnabled)] > 0.5f;
+            const bool unavailable = needsPitch && !processor.isStudio();
+            library.addItem(juce::String(preset.name) + (unavailable ? " (Studio)" : ""), (int)i + 1);
+            library.setItemEnabled((int)i + 1, !unavailable);
+        }
+        library.onChange = [this] {
+            if (library.getSelectedId() > 0) {
+                processor.recallFactoryPreset(library.getSelectedId() - 1);
+                flashStatus("Loaded " + processor.getPresetName() + ". Store to a slot to keep your edits.");
+            }
+        };
+        editor.addAndMakeVisible(library);
+
+        for (int i = 0; i < 5; ++i) {
+            slots[(std::size_t)i] = std::make_unique<SlotButton>(i + 1);
+            slots[(std::size_t)i]->setTooltip("Recall slot " + juce::String(i + 1) + ". Use Store first to save the current sound here.");
+            slots[(std::size_t)i]->onClick = [this, i] {
+                if (storing) {
+                    processor.storeSlot(i);
+                    setStoring(false);
+                    flashStatus("Current sound stored in slot " + juce::String(i + 1) + ". Saved with this DAW project.");
+                } else {
+                    processor.recallSlot(i);
+                    flashStatus("Slot " + juce::String(i + 1) + ": " + processor.getSlotName(i));
+                }
+                refresh();
+            };
+            editor.addAndMakeVisible(*slots[(std::size_t)i]);
+        }
+        storeButton.setTooltip("Store the complete current sound into one of the five project-saved performance slots.");
+        storeButton.onClick = [this] { setStoring(!storing); };
+        editor.addAndMakeVisible(storeButton);
+
+        clean.getProperties().set("compare", true);
+        clean.setTitle("Clean comparison");
+        clean.setTooltip("Compare with the clean guitar. Output level stays active. Studio keeps its fixed latency compensation.");
+        editor.addAndMakeVisible(clean);
+        cleanAttachment = std::make_unique<APVTS::ButtonAttachment>(processor.parameters, "effects.bypass", clean);
+
+        morph.setSliderStyle(juce::Slider::LinearHorizontal);
+        morph.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        morph.getProperties().set("morph", true);
+        morph.setTitle("Morph between Tone A and Tone B");
+        morph.setTooltip("Blend two independently processed effect chains. This control records and follows DAW automation.");
+        morph.setScrollWheelEnabled(false);
+        editor.addAndMakeVisible(morph);
+        morphAttachment = std::make_unique<APVTS::SliderAttachment>(processor.parameters, "morph", morph);
+        morphReadout.setColour(juce::Label::textColourId, paper);
+        morphReadout.setJustificationType(juce::Justification::centredRight);
+        morphReadout.setFont(font(12.5f, true));
+        editor.addAndMakeVisible(morphReadout);
+        auditionA.onClick = [this] { setGestureValue(processor.parameters, "morph", 0.f); };
+        auditionB.onClick = [this] { setGestureValue(processor.parameters, "morph", 1.f); };
+        for (auto* button : { &auditionA, &auditionB }) {
+            button->getProperties().set("small", true);
+            editor.addAndMakeVisible(*button);
+        }
+        auditionA.setTooltip("Move Morph fully to Tone A. This change can be recorded as automation.");
+        auditionB.setTooltip("Move Morph fully to Tone B. This change can be recorded as automation.");
+
+        output.setSliderStyle(juce::Slider::LinearHorizontal);
+        output.setTextBoxStyle(juce::Slider::TextBoxRight, false, 42, 22);
+        output.setScrollWheelEnabled(false);
+        output.setTitle("Output level");
+        output.setTooltip("Final output gain, expressed as a percentage of unity gain.");
+        editor.addAndMakeVisible(output);
+        outputAttachment = std::make_unique<APVTS::SliderAttachment>(processor.parameters, "output.gain", output);
+        output.textFromValueFunction = [](double value) { return juce::String(value * 100.0, 0) + "%"; };
+        output.valueFromTextFunction = [](const juce::String& text) { return text.getDoubleValue() * 0.01; };
+        output.updateText();
+        outputLabel.setText("OUTPUT", juce::dontSendNotification);
+        outputLabel.setFont(font(9.5f, true));
+        outputLabel.setColour(juce::Label::textColourId, muted);
+        editor.addAndMakeVisible(outputLabel);
+        editor.addAndMakeVisible(meter);
+
+        constexpr const char* pageTitles[] { "Effects", "Synth voice", "Synth shape", "Pitch / octave", "Dynamics" };
+        for (int i = 0; i < 5; ++i) {
+            pages[(std::size_t)i].setButtonText(pageTitles[i]);
+            pages[(std::size_t)i].getProperties().set("tab", true);
+            pages[(std::size_t)i].onClick = [this, i] { selectPage(i); };
+            editor.addAndMakeVisible(pages[(std::size_t)i]);
+        }
+
+        for (int i = 0; i < 8; ++i) {
+            stages[(std::size_t)i].getProperties().set("small", true);
+            stages[(std::size_t)i].onClick = [this, i] {
+                selectedStage = processor.getStageOrder()[(std::size_t)i];
+                switch (selectedStage) {
+                    case amp::Stage::Gate: case amp::Stage::Compressor: selectPage(4); break;
+                    case amp::Stage::Synth: selectPage(1); break;
+                    case amp::Stage::Pitch: selectPage(3); break;
+                    default: selectPage(0); break;
+                }
+                refresh();
+            };
+            editor.addAndMakeVisible(stages[(std::size_t)i]);
+        }
+        earlier.onClick = [this] { moveSelected(-1); };
+        later.onClick = [this] { moveSelected(1); };
+        earlier.setTooltip("Move the selected stage one position earlier in both A/B chains.");
+        later.setTooltip("Move the selected stage one position later. A gate after reverb can chop its tails.");
+        for (auto* button : { &earlier, &later }) {
+            button->getProperties().set("small", true);
+            editor.addAndMakeVisible(*button);
+        }
+        status.setColour(juce::Label::textColourId, muted);
+        status.setFont(font(11.f));
+        status.setJustificationType(juce::Justification::centredLeft);
+        editor.addAndMakeVisible(status);
+        selectPage(0);
+        refresh();
+    }
+
+    void flashStatus(juce::String message) {
+        transientStatus = std::move(message);
+        statusTicks = 160;
+        status.setText(transientStatus, juce::dontSendNotification);
+    }
+
+    void setStoring(bool value) {
+        storing = value;
+        storeButton.setButtonText(storing ? "Cancel" : "Store");
+        storeButton.setToggleState(storing, juce::dontSendNotification);
+        for (auto& slot : slots) slot->setStoring(storing);
+        if (storing) flashStatus("Choose a slot to store the current A/B sound, morph position, dynamics, and stage order.");
+        else { statusTicks = 0; refresh(); }
+    }
+
+    void moveSelected(int direction) {
+        const auto order = processor.getStageOrder();
+        const auto it = std::find(order.begin(), order.end(), selectedStage);
+        if (it == order.end()) return;
+        const auto from = (int)std::distance(order.begin(), it);
+        const auto to = from + direction;
+        if (to >= 0 && to < (int)order.size()) {
+            processor.moveStage(from, to);
+            flashStatus(juce::String(amp::stageName(selectedStage)) + " moved " + (direction < 0 ? "earlier." : "later."));
+            refresh();
+        }
+    }
+
+    void selectPage(int nextPage) {
+        page = juce::jlimit(0, 4, nextPage);
+        for (int i = 0; i < 5; ++i) pages[(std::size_t)i].setToggleState(i == page, juce::dontSendNotification);
+        for (auto& control : controls) if (control) control->setVisible(false);
+        visibleLeft.clear(); visibleRight.clear();
+        auto addSides = [this](std::initializer_list<amp::SideParameter> list) {
+            for (auto parameter : list) {
+                visibleLeft.push_back(amp::sideIndex(0, parameter));
+                visibleRight.push_back(amp::sideIndex(1, parameter));
+            }
+        };
+        if (page == 0) addSides({ amp::Drive, amp::ToneCutoff, amp::DelayMix, amp::ReverbMix,
+                                  amp::DelayTime, amp::DelayFeedback, amp::DelaySync, amp::DelayDivision });
+        else if (page == 1) addSides({ amp::SynthEnabled, amp::SynthMix, amp::SynthOscMix, amp::SynthDetune,
+                                       amp::SynthWave, amp::SynthOctave, amp::SynthWave2, amp::SynthOctave2 });
+        else if (page == 2) addSides({ amp::SynthCutoff, amp::SynthResonance, amp::SynthAttack, amp::SynthRelease, amp::SynthGlide });
+        else if (page == 3) addSides({ amp::PitchEnabled, amp::PitchSemitones, amp::PitchCents, amp::PitchMix });
+        else {
+            visibleLeft = { amp::GateEnabled, amp::GateThreshold, amp::GateAttack, amp::GateHold, amp::GateRelease };
+            visibleRight = { amp::CompressorEnabled, amp::CompressorThreshold, amp::CompressorRatio,
+                             amp::CompressorAttack, amp::CompressorRelease, amp::CompressorMakeup };
+        }
+        for (auto index : visibleLeft) {
+            controls[index]->setVisible(true);
+            controls[index]->setEnabled(page != 3 || processor.isStudio());
+        }
+        for (auto index : visibleRight) {
+            controls[index]->setVisible(true);
+            controls[index]->setEnabled(page != 3 || processor.isStudio());
+        }
+        layout();
+        editor.repaint();
+    }
+
+    void layoutControls(const std::vector<std::size_t>& indices, juce::Rectangle<int> panelArea) {
+        auto area = panelArea.reduced(10, 0);
+        area.removeFromTop(49);
+        area.removeFromBottom(page == 3 && !processor.isStudio() ? 62 : 20);
+        const int columns = indices.size() >= 7 ? 4 : indices.size() >= 5 ? 3 : 4;
+        const int rows = ((int)indices.size() + columns - 1) / columns;
+        const int width = area.getWidth() / columns;
+        const int height = juce::jmin(128, area.getHeight() / juce::jmax(1, rows));
+        const int offset = rows == 1 ? juce::jmax(0, (area.getHeight() - height) / 2 - 4) : 0;
+        for (std::size_t i = 0; i < indices.size(); ++i) {
+            controls[indices[i]]->setBounds(area.getX() + (int)(i % columns) * width,
+                                            area.getY() + offset + (int)(i / columns) * height, width, height);
+        }
+    }
+
+    void layout() {
+        auto bounds = editor.getLocalBounds().reduced(22, 0);
+        headerBounds = bounds.removeFromTop(78);
+        bankBounds = bounds.removeFromTop(70);
+        morphBounds = bounds.removeFromTop(104).reduced(0, 3);
+        bounds.removeFromTop(10);
+        pageBounds = bounds.removeFromTop(34);
+        bounds.removeFromTop(10);
+        footerBounds = bounds.removeFromBottom(32);
+        chainBounds = bounds.removeFromBottom(93);
+        bounds.removeFromBottom(8);
+        auto panels = bounds;
+        leftPanel = panels.removeFromLeft((panels.getWidth() - 14) / 2);
+        panels.removeFromLeft(14);
+        rightPanel = panels;
+
+        auto headerRight = headerBounds.withTrimmedTop(15).withTrimmedBottom(12);
+        auto out = headerRight.removeFromRight(157);
+        outputLabel.setBounds(out.removeFromTop(16));
+        output.setBounds(out);
+        headerRight.removeFromRight(18);
+        meter.setBounds(headerRight.removeFromRight(138).withHeight(32).withY(headerBounds.getY() + 28));
+
+        auto bank = bankBounds.reduced(0, 12);
+        library.setBounds(bank.removeFromLeft(juce::jlimit(164, 208, editor.getWidth() / 5)));
+        bank.removeFromLeft(12);
+        storeButton.setBounds(bank.removeFromRight(62));
+        bank.removeFromRight(8);
+        const int slotWidth = (bank.getWidth() - 6 * 4) / 5;
+        for (auto& slot : slots) { slot->setBounds(bank.removeFromLeft(slotWidth)); bank.removeFromLeft(6); }
+
+        auto morphArea = morphBounds.reduced(20, 13);
+        auto top = morphArea.removeFromTop(22);
+        morphReadout.setBounds(top.removeFromRight(165));
+        auto middle = morphArea.removeFromTop(42);
+        auditionA.setBounds(middle.removeFromLeft(65).withHeight(28).withY(middle.getY() + 6));
+        auditionB.setBounds(middle.removeFromRight(65).withHeight(28).withY(middle.getY() + 6));
+        middle.reduce(18, 0);
+        morph.setBounds(middle);
+        clean.setBounds(morphBounds.getRight() - 129, morphBounds.getY() + 9, 111, 28);
+        morphReadout.setBounds(morphBounds.getRight() - 295, morphBounds.getY() + 12, 148, 20);
+
+        auto tabArea = pageBounds;
+        const int tabWidth = juce::jmin(153, (tabArea.getWidth() - 8 * 4) / 5);
+        for (auto& tab : pages) { tab.setBounds(tabArea.removeFromLeft(tabWidth)); tabArea.removeFromLeft(8); }
+        layoutControls(visibleLeft, leftPanel);
+        layoutControls(visibleRight, rightPanel);
+
+        auto chain = chainBounds.reduced(0, 5);
+        auto heading = chain.removeFromTop(24);
+        later.setBounds(heading.removeFromRight(66));
+        heading.removeFromRight(5);
+        earlier.setBounds(heading.removeFromRight(66));
+        chain.removeFromTop(8);
+        auto strip = chain.removeFromTop(35);
+        const int stageWidth = (strip.getWidth() - 7 * 7) / 8;
+        for (auto& stage : stages) { stage.setBounds(strip.removeFromLeft(stageWidth)); strip.removeFromLeft(7); }
+        status.setBounds(footerBounds);
+    }
+
+    void refresh() {
+        const auto blend = juce::roundToInt(morph.getValue() * 100.0);
+        morphReadout.setText(juce::String(100 - blend) + "% A  /  " + juce::String(blend) + "% B", juce::dontSendNotification);
+        meter.setLevels(processor.getInputPeak(), processor.getOutputPeak());
+        shownOrder = processor.getStageOrder();
+        int selectedIndex = 0;
+        constexpr const char* stageLabels[] { "Gate", "Compressor", "Synth", "Pitch", "Drive", "Tone", "Delay", "Reverb" };
+        for (std::size_t i = 0; i < stages.size(); ++i) {
+            stages[i].setButtonText(juce::String((int)i + 1) + "  " + stageLabels[(std::size_t)shownOrder[i]]);
+            stages[i].setToggleState(shownOrder[i] == selectedStage, juce::dontSendNotification);
+            stages[i].setTooltip(juce::String(amp::stageName(shownOrder[i])) + ": select, then use Earlier or Later to change its position in both chains.");
+            if (shownOrder[i] == selectedStage) selectedIndex = (int)i;
+        }
+        earlier.setEnabled(selectedIndex > 0);
+        later.setEnabled(selectedIndex < 7);
+        for (int i = 0; i < 5; ++i) {
+            slots[(std::size_t)i]->setToggleState(i == processor.getSelectedSlot(), juce::dontSendNotification);
+            slots[(std::size_t)i]->setSlotName(processor.getSlotName(i));
+        }
+        const auto presetName = processor.getPresetName();
+        if (!library.isPopupActive() && !library.hasKeyboardFocus(true)) {
+            if (library.getText() != presetName) library.setText(presetName, juce::dontSendNotification);
+        }
+        if (statusTicks > 0) --statusTicks;
+        if (statusTicks == 0 && !storing) {
+            const auto frequency = juce::jmax(processor.getTrackedFrequency(0), processor.getTrackedFrequency(1));
+            const juce::String tracked = frequency > 0.f ? "  |  Tracking " + juce::String(frequency, 1) + " Hz" : "";
+            status.setText("Native audio  |  " + juce::String(processor.getLatencySamples())
+                               + " samples added  |  Monophonic synth" + tracked, juce::dontSendNotification);
+        }
+    }
+
+    void paintPanel(juce::Graphics& g, juce::Rectangle<int> area, bool isB) {
+        g.setColour(panel);
+        g.fillRoundedRectangle(area.toFloat(), 12.f);
+        g.setColour(line);
+        g.drawRoundedRectangle(area.toFloat().reduced(0.5f), 12.f, 1.f);
+        const auto titleArea = area.withTrimmedLeft(17).withTrimmedTop(13).withHeight(24);
+        auto badge = juce::Rectangle<float>((float)titleArea.getX(), (float)titleArea.getY(), 25.f, 25.f);
+        g.setColour(isB ? paleOrange : sage);
+        g.fillRoundedRectangle(badge, 6.f);
+        g.setColour(isB ? orange.darker(0.12f) : ink);
+        g.setFont(font(12.f, true));
+        g.drawText(page == 4 ? (isB ? "C" : "G") : (isB ? "B" : "A"), badge, juce::Justification::centred);
+        g.setFont(font(15.f, true));
+        g.setColour(ink);
+        const juce::String title = page == 4 ? (isB ? "Compressor" : "Noise gate") : (isB ? "Tone B" : "Tone A");
+        g.drawText(title, titleArea.withTrimmedLeft(35), juce::Justification::centredLeft);
+        g.setColour(muted);
+        g.setFont(font(10.5f));
+        const juce::String tag = page == 4 ? "SHARED SETTINGS" : "INDEPENDENT CHAIN";
+        g.drawText(tag, titleArea.withTrimmedRight(2), juce::Justification::centredRight);
+        if (page == 3 && !processor.isStudio()) {
+            g.setColour(paleOrange.withAlpha(0.55f));
+            auto note = area.reduced(15, 12).removeFromBottom(50);
+            g.fillRoundedRectangle(note.toFloat(), 6.f);
+            g.setColour(orange.darker(0.3f));
+            g.setFont(font(11.5f));
+            g.drawFittedText("Original-audio transposition is available in Studio. Synth oscillator octaves remain available here.",
+                             note.reduced(10, 5), juce::Justification::centredLeft, 3);
+        } else {
+            juce::String note;
+            if (page == 1) note = "Two oscillators follow the same guitar note.";
+            else if (page == 2) note = "Tracking and envelope response vary with the note.";
+            else if (page == 3) note = "Transpose the guitar audio, including chords.";
+            else if (page == 4) note = "Independent detector state in each A/B chain.";
+            else note = "Tempo sync follows your DAW; manual time is the fallback.";
+            g.setColour(muted);
+            g.setFont(font(10.5f));
+            g.drawFittedText(note, area.reduced(17, 0).removeFromBottom(20), juce::Justification::centredLeft, 1);
+        }
+    }
+
+    void paint(juce::Graphics& g) {
+        g.fillAll(paper);
+        drawBrand(g, juce::Rectangle<float>(24.f, 23.f, 39.f, 39.f));
+        g.setColour(ink);
+        g.setFont(font(25.f, true));
+        g.drawText("Amp playground", 76, 18, 230, 32, juce::Justification::centredLeft);
+        g.setColour(muted);
+        g.setFont(font(9.5f, true));
+        g.drawText("ENORMOUS BRAIN  /  QUAD", 78, 51, 245, 17, juce::Justification::centredLeft);
+        const auto badge = juce::Rectangle<float>(317.f, 28.f, processor.isStudio() ? 66.f : 53.f, 24.f);
+        g.setColour(processor.isStudio() ? sage : paleOrange);
+        g.fillRoundedRectangle(badge, 12.f);
+        g.setColour(processor.isStudio() ? ink : orange.darker(0.2f));
+        g.setFont(font(10.5f, true));
+        g.drawText(processor.isStudio() ? "STUDIO" : "LIVE", badge, juce::Justification::centred);
+        g.setColour(line);
+        g.drawHorizontalLine(headerBounds.getBottom() - 1, 22.f, (float)editor.getWidth() - 22.f);
+
+        g.setColour(dark);
+        g.fillRoundedRectangle(morphBounds.toFloat(), 12.f);
+        g.setColour(paper);
+        g.setFont(font(14.f, true));
+        g.drawText("A little of both.", morphBounds.getX() + 20, morphBounds.getY() + 12, 260, 22, juce::Justification::centredLeft);
+        g.setColour(paper.withAlpha(0.60f));
+        g.setFont(font(10.f));
+        g.drawText("MORPH  /  AUTOMATABLE", morphBounds.getX() + 20, morphBounds.getBottom() - 19, 280, 14, juce::Justification::centredLeft);
+        g.drawText("Two complete tones. One continuous blend.", morphBounds.getRight() - 305, morphBounds.getBottom() - 19,
+                    285, 14, juce::Justification::centredRight);
+
+        paintPanel(g, leftPanel, false);
+        paintPanel(g, rightPanel, true);
+        g.setColour(ink);
+        g.setFont(font(12.f, true));
+        g.drawText("Signal order", chainBounds.getX(), chainBounds.getY() + 7, 100, 20, juce::Justification::centredLeft);
+        g.setFont(font(10.5f));
+        g.setColour(muted);
+        g.drawText("Select a stage, then move it. The same order applies to A + B.",
+                    chainBounds.getX() + 108, chainBounds.getY() + 7, chainBounds.getWidth() - 270, 20, juce::Justification::centredLeft);
+        g.setColour(line);
+        g.drawHorizontalLine(footerBounds.getY(), (float)footerBounds.getX(), (float)footerBounds.getRight());
+    }
+};
+
+AmpAudioProcessorEditor::AmpAudioProcessorEditor(AmpAudioProcessor& processor)
+    : juce::AudioProcessorEditor(processor), impl(std::make_unique<Impl>(*this, processor)) {
+    setResizable(true, true);
+    setResizeLimits(880, 680, 1600, 1100);
+    setSize(1000, 760);
+    startTimerHz(20);
+}
+
+AmpAudioProcessorEditor::~AmpAudioProcessorEditor() {
+    stopTimer();
+    setLookAndFeel(nullptr);
+    impl.reset();
+}
+
+void AmpAudioProcessorEditor::paint(juce::Graphics& g) { impl->paint(g); }
+void AmpAudioProcessorEditor::resized() { if (impl) impl->layout(); }
+void AmpAudioProcessorEditor::timerCallback() { impl->refresh(); }

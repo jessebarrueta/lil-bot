@@ -1,0 +1,118 @@
+name: Amp Playground Native
+
+on:
+  push:
+    paths:
+      - 'native/amp-playground/**'
+      - '.github/workflows/amp-native.yml'
+  pull_request:
+    paths:
+      - 'native/amp-playground/**'
+      - '.github/workflows/amp-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amp-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: Linux
+          - os: macos-15
+            platform: macOS
+          - os: windows-2022
+            platform: Windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libfontconfig1-dev libfreetype-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libxi-dev xvfb xauth
+
+      - name: Configure macOS universal AU and VST3
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S native/amp-playground -B build/amp -DCMAKE_BUILD_TYPE=Release \
+            '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DAMP_BUILD_TESTS=ON
+
+      - name: Configure Linux VST3
+        if: runner.os == 'Linux'
+        run: cmake -S native/amp-playground -B build/amp -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMP_BUILD_TESTS=ON
+
+      - name: Configure Windows VST3
+        if: runner.os == 'Windows'
+        run: cmake -S native/amp-playground -B build/amp -A x64 -DAMP_BUILD_TESTS=ON
+
+      - name: Compile both products
+        run: cmake --build build/amp --config Release --parallel 3
+
+      - name: Test native core and plug-in state
+        if: runner.os != 'Linux'
+        run: ctest --test-dir build/amp -C Release --output-on-failure
+
+      - name: Test native core and plug-in state on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ctest --test-dir build/amp -C Release --output-on-failure
+
+      - name: Validate Audio Units and universal architectures
+        if: runner.os == 'macOS'
+        run: |
+          bash native/amp-playground/scripts/install-macos.sh build/amp
+          auval -v aufx AmLv EnBr
+          auval -v aufx AmSt EnBr
+          for product in 'Amp Playground Live' 'Amp Playground Studio'; do
+            lipo -verify_arch arm64 x86_64 "$HOME/Library/Audio/Plug-Ins/Components/$product.component/Contents/MacOS/$product"
+            lipo -verify_arch arm64 x86_64 "$HOME/Library/Audio/Plug-Ins/VST3/$product.vst3/Contents/MacOS/$product"
+          done
+
+      - name: Validate VST3 with pluginval
+        if: runner.os == 'Linux'
+        run: |
+          curl --fail --location --retry 3 \
+            https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip \
+            --output "$RUNNER_TEMP/pluginval.zip"
+          echo "c01c49d8063965c4c2dea8324468336768f5c9139e0b1caebde14c2400b55352  $RUNNER_TEMP/pluginval.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/pluginval.zip" -d "$RUNNER_TEMP/pluginval"
+          chmod +x "$RUNNER_TEMP/pluginval/pluginval"
+          for variant in Live Studio; do
+            xvfb-run -a "$RUNNER_TEMP/pluginval/pluginval" --strictness-level 5 --validate \
+              "$GITHUB_WORKSPACE/build/amp/AmpPlayground${variant}_artefacts/Release/VST3/Amp Playground $variant.vst3"
+          done
+
+      - name: Package plug-ins
+        run: python3 native/amp-playground/scripts/package.py build/amp --platform '${{ matrix.platform }}' --output-dir packages
+
+      - name: Upload plug-in package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amp-Playground-${{ matrix.platform }}-${{ github.sha }}
+          path: packages/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amp-Playground-${{ matrix.platform }}-test-logs-${{ github.sha }}
+          path: build/amp/Testing/Temporary/*.log
+          if-no-files-found: ignore
+          retention-days: 30

@@ -1,0 +1,128 @@
+# Amp Playground — native plug-ins
+
+**Version 0.1.0 · development build**
+
+The native instrument from Enormous Brain's Amp Playground: two independent
+guitar effect chains, a continuous A/B morph fader, and a two-oscillator guitar
+synth. This directory builds real VST3 plug-ins and macOS Audio Units from a
+portable C++17 DSP engine and a JUCE editor. The DAW supplies audio directly.
+
+## Choose the version for the job
+
+| | Amp Playground Live | Amp Playground Studio |
+| --- | --- | --- |
+| Guitar amp/effect chains, morph and dynamics | Yes | Yes |
+| Monophonic guitar synth and oscillator octaves | Yes | Yes |
+| Original guitar audio pitch transposition | Unavailable; stage bypassed | Yes, spectral pitch pedal |
+| Fixed processing buffer at 48 kHz | **0 samples** | **2,048 samples / 42.67 ms** |
+| Main purpose | Playing and recording guitar | Editing/mixing recorded tracks |
+
+Both versions expose the same 64 parameter IDs. Live's original-audio pitch
+controls remain in the contract for compatible snapshots, but are disabled in
+its editor and have no audible effect. They do not secretly activate a slower
+processor. The synth's oscillator octaves work in Live. The two products have
+different plug-in IDs so they can coexist in the same session.
+
+**Zero added buffering is not zero note-detection time.** The synth follows one
+played note, with an observation window before it identifies the pitch. Its
+attack, glide and release controls affect the audible response further. This
+build does not claim sub-10-ms synth note acquisition or physical
+guitar-to-speaker round-trip latency. The original target remains under 10 ms
+of added processing latency for a future live original-audio pitch shifter;
+that algorithm has not been delivered here.
+
+Studio keeps its processing delay fixed as parameters, routing, and bypass
+change. At 44.1 kHz it reports 2,048 samples (46.44 ms); at 96 kHz it reports
+4,096 samples (42.67 ms). The unshifted branch and clean comparison receive the
+same alignment delay. Intentional echo/reverb and synth response are separate.
+
+## Install and play
+
+Use the package built for your operating system. A Linux VST3 cannot run on a
+Mac; Logic uses the Audio Unit `.component` version.
+
+For a macOS package, quit Logic or the other DAW, extract the complete ZIP,
+then run `bash install-macos.sh` from the extracted package directory. It
+installs both versions into your own Audio Plug-Ins folders and keeps backups
+of existing copies. Reopen Logic and insert **Audio Units → Enormous Brain →
+Amp Playground Live** on an audio track. A development build is not a signed,
+notarized product release. See [BUILDING.md](docs/BUILDING.md) for building,
+installation, validation, and the Windows/Linux locations.
+
+Connect an audio interface, enable input monitoring in your DAW, and begin at
+a low monitoring level. The plug-in requires no browser audio, account, API
+key, external service or camera. It also processes an existing guitar region.
+
+### Controls
+
+- **Morph:** continuously crossfades two separately running chains. A and B
+  keep their own synth, filter, echo and room histories. The gain law is
+  linear, as in the playground; the center does not boost identical signals.
+- **Factory sounds:** the 13 playground sounds plus **Deep current**, an
+  original starting point for the Deep direction discussed with Jesse.
+  It is not a clone or an imported GS-5 preset.
+- **Five performance slots:** load a slot with one click. Enable Store, then
+  choose a slot to capture all tone controls and the complete stage order.
+  Slots are embedded in the DAW session, not pointers to mutable factory data.
+- **Effects / Synth voice / Synth shape / Pitch / Dynamics:** edit each side
+  independently, with shared gate and compressor settings. The eight-stage
+  strip moves stages earlier or later; a gate after reverb can chop its tail.
+- **Clean comparison:** skips the effect chains but retains the input trim,
+  final peak shaping and output control. The DAW's own bypass is separate,
+  unity-gain dry audio with the product's fixed alignment delay.
+- **Tempo-synced delay:** uses the DAW's BPM. Continuous Morph automation is
+  never quantized. Preset/slot recall is immediate; bar-queued recall is not
+  implemented in this native alpha.
+
+Use clean single-note playing for the guitar synth. Both oscillators follow
+the same detected note; they do not extract individual notes from a chord.
+Each has Saw, Square, Triangle or Sine and its own octave. Oscillator 2 also
+has detune. Oscillator balance, guitar/synth mix, pitch mix and the A/B Morph
+are separate controls. Studio's pitch pedal transposes the incoming audio,
+including multiple pitches, without using the synth's note detector; its
+spectral window can soften transients or color the sound.
+
+In Logic, show automation, choose this Audio Unit's **Morph** parameter and
+draw or record its curve. The same parameter controls the editor, DSP and
+saved session. The editor sends proper automation gestures; the engine
+smooths continuous morph changes with the playground's 18 ms time constant.
+
+## Implementation and current boundaries
+
+The common core has no JUCE, DOM or Web Audio dependency. It owns its buffers
+before rendering, uses bounded processing and supports changing block sizes.
+The native wrapper publishes complete recalls without taking its state mutex
+from the audio callback. Scalar controls are atomic host parameters. Routing
+and full sound changes use preallocated banks and short output crossfades.
+
+The browser's gate, mono pitch detector, oscillator behavior, spectral pitch
+algorithm, parameter ranges and factory settings form the reference for this
+port. The native compressor, drive and stereo room are causal implementations
+selected for this first build. The room is a Schroeder design instead of the
+browser's random convolution impulse, and drive does not yet use the browser's
+2× oversampling. **Sound identity with the browser is not claimed.**
+
+The first native editor is drawn with JUCE controls in the playground's
+warm white/orange/charcoal style. It does not embed the Three.js scene. Camera
+gestures, the browser loop player/importer, a user preset-file library,
+bar-queued recall, a WASM build and commercial signing/notarization are outside
+this alpha. The architecture leaves the C++ engine reusable for a later WASM
+AudioWorklet; no browser production files are changed by this work.
+
+## Build and verify
+
+```sh
+cmake -S native/amp-playground -B build/amp -DCMAKE_BUILD_TYPE=Release
+cmake --build build/amp --parallel 4
+ctest --test-dir build/amp --output-on-failure
+```
+
+For a universal Mac build, use `scripts/build-macos.sh` inside this directory.
+The CI workflow builds Linux/Windows VST3 and universal macOS AU/VST3, tests
+the native engine and wrapper, validates Linux VST3 with pluginval, and runs
+Apple's `auval` on the Mac artifacts. A workflow definition alone is not a
+successful build; use the actual run results and [VALIDATION.md](docs/VALIDATION.md).
+
+The code and tests are split into `core/`, `plugin/`, and `tests/`; dependency
+pins, packaging and installation are described in [BUILDING.md](docs/BUILDING.md).
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for framework/SDK notices.

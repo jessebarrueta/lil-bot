@@ -1,0 +1,131 @@
+# Build and package Amp Playground
+
+## Requirements and dependency pin
+
+- A C++17 compiler: Xcode/Apple Clang on macOS, Visual Studio 2022 or newer on
+  Windows, or a supported GCC/Clang toolchain on Linux.
+- CMake 3.22 or newer and a native build tool (Make, Ninja, or Visual Studio).
+- Python 3.9 or newer for the portable packaging script.
+- JUCE **9.0.6**, commit `654bdbc7a9db0dae90849b44abe91f339e9f0768`.
+
+CMake downloads an immutable JUCE archive and checks SHA-256
+`152ac7a137bf738454ee49309ae969d0ae3abdeef7ebf1fb0c479c1f9ccc39b9`.
+To reuse an existing checkout, set `-DAMP_JUCE_SOURCE_DIR=/path/to/JUCE`.
+Use the same pinned release for reproducible results. See
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for licensing.
+
+The project builds two distinct plug-ins, with different stable identifiers:
+
+| Product | AU subtype | Manufacturer | Mode |
+| --- | --- | --- | --- |
+| Amp Playground Live | `AmLv` | `EnBr` | No spectral pitch buffering |
+| Amp Playground Studio | `AmSt` | `EnBr` | Fixed spectral-pitch alignment |
+
+Both are audio effects. Neither needs a MIDI track, camera, browser, account,
+or microphone permission from its editor. The DAW supplies input audio.
+
+## macOS: universal Audio Units and VST3
+
+Install Xcode or its Command Line Tools and CMake. From this directory:
+
+```sh
+bash scripts/build-macos.sh
+bash scripts/install-macos.sh build-macos
+```
+
+The build script targets both `arm64` and `x86_64` with minimum macOS 11.0.
+The installer copies both products into the current user's plug-in directories:
+
+- Audio Units: `~/Library/Audio/Plug-Ins/Components`
+- VST3: `~/Library/Audio/Plug-Ins/VST3`
+
+It retains existing plug-ins in dated backups under
+`~/Library/Application Support/Enormous Brain/Amp Playground/Backups`.
+It does not require administrator privileges or change macOS security settings.
+Quit your DAW before installing or replacing a build. Reopen it afterward.
+
+Validate the installed Audio Units:
+
+```sh
+auval -v aufx AmLv EnBr
+auval -v aufx AmSt EnBr
+```
+
+Then test each in Logic's Plug-in Manager and on a real audio track. Passing
+`auval` does not measure physical monitoring latency or establish listening
+quality. CI builds are development binaries; Developer ID signing and
+notarization are a separate distribution step.
+
+## Linux: VST3
+
+Install the development packages with your distribution's package manager.
+For Debian/Ubuntu:
+
+```sh
+sudo apt-get install cmake ninja-build g++ pkg-config libasound2-dev \
+  libfontconfig1-dev libfreetype-dev libx11-dev libxcomposite-dev \
+  libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev \
+  libxrender-dev libxi-dev
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+```
+
+The VST3 bundles are in
+`build/AmpPlayground{Live,Studio}_artefacts/Release/VST3/`. Copy each complete
+`.vst3` directory into `~/.vst3/` if your host scans that user location.
+Linux binaries cannot be loaded by macOS or Windows hosts.
+
+JUCE's browser, curl, and JACK integrations are disabled. The native editor
+does not require WebKit or a browser process. On headless CI, use `xvfb-run -a`
+for tests or validators that create editor windows.
+
+## Windows: VST3
+
+Install Visual Studio with the C++ desktop workload and CMake:
+
+```sh
+cmake -S . -B build -A x64
+cmake --build build --config Release --parallel 4
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Use a user-scanned VST3 location supported by your DAW, or install the complete
+bundle into the standard shared VST3 folder when you choose to do so. The
+repository does not silently install into a system folder.
+
+## Core-only tests
+
+The DSP library has no JUCE dependency. To build just the core and its tests:
+
+```sh
+cmake -S . -B build-core -DAMP_BUILD_PLUGINS=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build-core --parallel 4
+ctest --test-dir build-core --output-on-failure
+```
+
+## Packages and continuous integration
+
+```sh
+python3 scripts/package.py build --output-dir packages
+```
+
+For an externally supplied JUCE checkout, append
+`--juce-source /path/to/JUCE`. On macOS use `build-macos` as the build directory.
+Packaging preserves bundle directories, symlinks, and executable file modes,
+and includes the JUCE and VST3 notices. The macOS package also includes the
+user-scope install script.
+
+The repository workflow `.github/workflows/amp-native.yml` builds Linux VST3,
+Windows VST3, and macOS universal AU/VST3. It runs the native tests on all three
+systems, `auval` on macOS, and pinned pluginval v1.0.4 on Linux before uploading
+packages. A workflow definition is not evidence that a platform build passed;
+check the corresponding run and logs.
+
+## Official references
+
+- [JUCE CMake API](https://github.com/juce-framework/JUCE/blob/9.0.6/docs/CMake%20API.md)
+- [JUCE Linux dependencies](https://github.com/juce-framework/JUCE/blob/9.0.6/docs/Linux%20Dependencies.md)
+- [JUCE 9.0.6 release](https://github.com/juce-framework/JUCE/releases/tag/9.0.6)
+- [pluginval](https://github.com/Tracktion/pluginval/releases/tag/v1.0.4)
+- [Apple Audio Unit validation tutorial](https://developer.apple.com/library/archive/documentation/MusicAudio/Conceptual/AudioUnitProgrammingGuide/Tutorial-BuildingASimpleEffectUnitWithAGenericView/Tutorial-BuildingASimpleEffectUnitWithAGenericView.html)
