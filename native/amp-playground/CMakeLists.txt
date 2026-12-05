@@ -151,19 +151,22 @@ function(amp_add_product target product_name plugin_code variant studio_mode)
     elseif(APPLE)
         find_library(AMP_SECURITY_FRAMEWORK Security REQUIRED)
         target_link_libraries(${target} PRIVATE "${AMP_SECURITY_FRAMEWORK}")
-        # With COPY_PLUGIN_AFTER_BUILD off, pinned JUCE seals VST3 bundles but
-        # not AU bundles. The linker's Mach-O signature alone does not seal the
-        # AU's Info.plist/resources. Sign the completed development bundle here,
-        # before validation/package creation; never repair signatures at install.
+        # With COPY_PLUGIN_AFTER_BUILD off, pinned JUCE omits the final AU seal
+        # and signs VST3 before generating moduleinfo.json, invalidating that
+        # resource seal. Sign both completed development bundles here, after
+        # JUCE's resource/manifest steps and before validation/package creation.
+        # Never repair signatures at install.
         # Public macOS distribution still needs the later Developer ID/notary
         # step. Ad-hoc signing does not establish developer trust in Gatekeeper.
-        add_custom_command(TARGET ${target}_AU POST_BUILD
-            COMMAND /usr/bin/codesign --force --sign - --timestamp=none
-                "$<TARGET_BUNDLE_DIR:${target}_AU>"
-            COMMAND /usr/bin/codesign --verify --deep --strict --all-architectures
-                "$<TARGET_BUNDLE_DIR:${target}_AU>"
-            COMMENT "Seal and verify the development Audio Unit bundle"
-            VERBATIM)
+        foreach(format AU VST3)
+            add_custom_command(TARGET ${target}_${format} POST_BUILD
+                COMMAND /usr/bin/codesign --force --sign - --timestamp=none
+                    "$<TARGET_BUNDLE_DIR:${target}_${format}>"
+                COMMAND /usr/bin/codesign --verify --deep --strict --all-architectures
+                    "$<TARGET_BUNDLE_DIR:${target}_${format}>"
+                COMMENT "Seal and verify the completed development ${format} bundle"
+                VERBATIM)
+        endforeach()
     endif()
 
     if(AMP_BUILD_TESTS)

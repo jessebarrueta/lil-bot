@@ -17,6 +17,15 @@ triggered by the copy-after-build step that this project disables. The fix adds
 explicit development AU bundle sealing and strict all-architecture verification.
 This is a confirmed integrity gap, not proof of the blank editor's root cause.
 
+The first strict macOS install gate in
+[run 47557394138](https://github.com/jessebarrueta/lil-bot/actions/runs/47557394138)
+accepted the repaired AU seal and rejected Live VST3 with "a sealed resource is
+missing or invalid". Pinned JUCE seals VST3 before its POST_BUILD moduleinfo
+removal/generation; without the copy step, there was no final reseal. Final
+development sealing now covers both formats after those resource operations.
+The new AU Cocoa test compiled, but this first run correctly stopped before
+installation and editor testing. No view-test pass is claimed by that run.
+
 New checks cover source/install/archive signature integrity and actual installed
 AU Cocoa view loading and rendering. Future public Mac releases require real
 Developer ID signatures and accepted/stapled notarization. These new checks need

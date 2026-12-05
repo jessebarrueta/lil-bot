@@ -2,8 +2,9 @@
 
 The published alpha.4 is a development build. It is not Developer ID signed or
 notarized. A downloaded-install report on 2026-12-05 exposed a second issue:
-the AU bundles did not have a complete bundle resource seal. The build now
-seals development AUs explicitly, and all Mac packages must pass strict
+the AU bundles did not have a complete bundle resource seal. The first strict
+CI check also rejected a VST3 seal after JUCE's manifest-generation step. The
+build now seals both development formats after resource generation, and all Mac packages must pass strict
 signature checks before and after ZIP extraction. These integrity checks do
 not make an ad-hoc development signature trusted by Gatekeeper.
 
@@ -14,11 +15,23 @@ signing credentials. Those artifacts cannot pass the public-release gate.
 
 ## One-time setup for the project owner
 
-Use the personal Apple Developer Program membership that owns Enormous Brain's
-distribution. No Apple account password, certificate, private key, or
-app-specific password should be sent in chat or committed to the repository.
+Use the Apple Developer Program team authorized for Enormous Brain's distribution.
+No Apple account password, certificate, private key, or app-specific password
+should be sent in chat or committed to the repository.
 
 ### 1. Export the Developer ID Application identity
+
+If Apple's certificate page disables **Developer ID Application** and says the
+**Account Holder** is required, stop at that permission boundary. Create a CSR
+on your own Mac using **Keychain Access → Certificate Assistant → Request a
+Certificate from a Certificate Authority**, choose **Saved to disk**, and leave
+CA Email Address blank. The Account Holder can upload that CSR to issue the
+Developer ID Application certificate and return the resulting `.cer` file.
+Import it on the same Mac; its matching private key remains in your keychain.
+Share the CSR for this step, not a private key or P12 file. Apple's
+[CSR instructions](https://developer.apple.com/help/account/certificates/create-a-certificate-signing-request)
+and [Developer ID permissions](https://developer.apple.com/help/account/certificates/create-developer-id-certificates)
+describe this process.
 
 Use an existing **Developer ID Application** certificate with its private key,
 or create one in the Apple Developer account. This is different from an
@@ -43,7 +56,7 @@ encryption; treat it as private signing material.
 
 ### 2. Create notarization credentials
 
-Find the personal membership's **Team ID** in the Apple Developer account.
+Find the selected team's **Team ID** in the Apple Developer account.
 Create a dedicated **app-specific password** in the Apple Account's Sign-In
 and Security settings for this GitHub notarization workflow. Use that password,
 not the normal Apple Account password.
@@ -57,8 +70,8 @@ and add:
 | --- | --- |
 | `AMP_MACOS_CERTIFICATE_P12_BASE64` | The Base64-encoded P12 containing the certificate and its private key |
 | `AMP_MACOS_CERTIFICATE_PASSWORD` | The password chosen when exporting that P12 |
-| `AMP_APPLE_ID` | The personal Apple Account email used for notarization |
-| `AMP_APPLE_TEAM_ID` | That membership's Team ID |
+| `AMP_APPLE_ID` | The Apple Account email authorized to notarize for the selected team |
+| `AMP_APPLE_TEAM_ID` | The selected team's Team ID |
 | `AMP_APPLE_APP_PASSWORD` | The dedicated Apple app-specific password |
 
 Then open [Actions variables](https://github.com/jessebarrueta/lil-bot/settings/variables/actions)

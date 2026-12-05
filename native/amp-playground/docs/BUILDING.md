@@ -77,8 +77,8 @@ notarization require the configured distribution credentials. See
 [macOS distribution and Logic troubleshooting](MACOS_DISTRIBUTION.md) for
 the one-time signing setup, package verification, and installation diagnostics.
 
-AU development bundles are explicitly sealed after linking, since copying
-plug-ins after build is disabled. Ad-hoc sealing establishes bundle integrity;
+AU and VST3 development bundles are explicitly sealed after linking and final
+resource generation, since copying plug-ins after build is disabled. Ad-hoc sealing establishes bundle integrity;
 it does not provide Developer ID trust or notarization. The installer verifies
 all four source bundles before replacing any installed copy.
 
