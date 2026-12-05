@@ -52,7 +52,8 @@
         <article class="download-card" aria-labelledby="mac-title">
           <div class="platform-heading"><h3 id="mac-title">macOS</h3><span class="format-tag">AU + VST3</span></div>
           <p>macOS 11 or later. Universal build for Apple silicon and Intel; use the Audio Unit in Logic.</p>
-          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.4/Amp_Playground_0.1.0-alpha.4_macOS.zip">Download for macOS</a>
+          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.4/Amp_Playground_0.1.0-alpha.4_macOS.zip">Download macOS testing build</a>
+          <p><strong>Not yet Developer ID signed or notarized.</strong> macOS may block this alpha, and Logic may ask to change its Audio Unit sandbox settings. <a href="#mac-security">Read the Mac installation notes.</a></p>
           <a class="install-link" href="#install-macos">macOS installation</a>
         </article>
         <article class="download-card" aria-labelledby="windows-title">
@@ -160,6 +161,12 @@
             <li>For other DAWs, rescan VST3 plug-ins if needed. Begin with a dry guitar recording or your audio interface’s monitored input.</li>
           </ol>
           <details><summary>Install manually</summary><p>Copy the complete <code>.component</code> bundles from <code>Audio_Units</code> to <code>~/Library/Audio/Plug-Ins/Components/</code>. Copy the <code>.vst3</code> bundles from <code>VST3</code> to <code>~/Library/Audio/Plug-Ins/VST3/</code>. Create the destination folders if needed.</p></details>
+          <details id="mac-security"><summary>Mac verification alerts or a blank Logic window</summary>
+            <p><strong>“Apple could not verify…”</strong> means macOS has not verified this development build. Alpha.4 is not Developer ID signed or notarized. Clicking <strong>Done</strong> dismisses the alert; it does not authorize the plug-in.</p>
+            <p>If you choose to test the alpha and trust this download, quit Logic, then look in <strong>System Settings → Privacy &amp; Security</strong> for an <strong>Open Anyway</strong> entry naming the blocked Amp Playground plug-in. Approve only that item if it is offered. See <a href="https://support.apple.com/102445">Apple’s explanation of verification alerts</a>.</p>
+            <p><strong>Logic’s “Lower Security Settings” prompt is separate.</strong> This Audio Unit is not declared sandbox-safe because its optional camera companion uses a local network connection. Allowing that request changes Logic’s sandbox permissions; cancelling declines the load. Signing and notarization alone will not remove this prompt. <a href="https://developer.apple.com/library/archive/technotes/tn2247/_index.html">Apple’s Audio Unit sandbox documentation</a>.</p>
+            <p>After resolving an authorization alert, reopen Logic and choose <strong>Settings → Plug-in Manager → Enormous Brain</strong>. Select Live and Studio, then <strong>Reset &amp; Rescan Selection</strong>. If the editor is still blank, copy the validation result and include your macOS and Logic versions in a report. A blank window by itself does not tell us whether authorization or the editor failed. <a href="https://support.apple.com/122179">Apple’s plug-in rescan guide</a>.</p>
+          </details>
         </article>
         <div class="other-installs">
           <article id="install-windows" class="install-panel" aria-labelledby="windows-install-title">
