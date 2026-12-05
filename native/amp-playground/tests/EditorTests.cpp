@@ -188,7 +188,7 @@ static void verifyPresets(AmpAudioProcessor& processor, juce::AudioProcessorEdit
     std::array<float, amp::parameterCount> beforeRename;
     for (std::size_t i = 0; i < amp::parameterCount; ++i)
         beforeRename[i] = processor.parameters.getRawParameterValue(amp::parameterSpecs()[i].id)->load();
-    const auto originalSlotName = processor.getSlotName(0);
+    const auto editingSlot = processor.getEditingSlot();
     const auto originalRoute = processor.getStageOrder();
     auto* store = textButton(editor, "Store");
     check(store && store->onClick, "Store button missing before explicit rename");
@@ -199,15 +199,15 @@ static void verifyPresets(AmpAudioProcessor& processor, juce::AudioProcessorEdit
     rename->onClick();
     check(processor.getPresetName() == "Stage 123" && processor.getPerformanceCommandSerial() == beforeSerial + 1,
           "Rename current did not name the sound");
-    check(store->getButtonText() == "Store" && processor.getSlotName(0) == originalSlotName,
-          "Explicit rename left Store armed or silently changed a bank slot");
+    check(store->getButtonText() == "Store" && (editingSlot < 0 || processor.getSlotName(editingSlot) == "Stage 123"),
+          "Explicit rename left Store armed or failed to rename the editing tab");
     check(processor.getStageOrder() == originalRoute, "Rename current changed the signal route");
     for (std::size_t i = 0; i < amp::parameterCount; ++i)
         check(processor.parameters.getRawParameterValue(amp::parameterSpecs()[i].id)->load() == beforeRename[i],
               "Rename current changed an audio parameter");
     diagnostic->onClick();
     const auto report = juce::SystemClipboard::getTextFromClipboard();
-    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.3")
+    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.4")
         && report.contains("Maximum block: 64 samples"), "Diagnostic action did not copy the native report");
     check(!report.contains("Stage 123") && !report.contains("http://") && !report.contains("token"),
           "Diagnostic clipboard report exposed sound or session details");
@@ -218,6 +218,110 @@ static void verifyPresets(AmpAudioProcessor& processor, juce::AudioProcessorEdit
     editor.setSize(1000, 760);
     editor.grabKeyboardFocus();
     std::cout << "PASS: Presets page, minimum layout, numeric name entry, export rejection, explicit rename/Store cancellation and diagnostic clipboard ("
+              << checkCount - firstCheck << " assertions)\n";
+}
+
+static void saveEditorImage(AmpAudioProcessor& processor, juce::AudioProcessorEditor& editor, const char* mode) {
+    const auto directory = juce::File::getCurrentWorkingDirectory().getChildFile("validation");
+    check(directory.createDirectory().wasOk(), "Could not create editor snapshot directory");
+    const auto name = juce::String("amp-playground-") + (processor.isStudio() ? "studio-" : "live-") + mode + ".png";
+    auto stream = directory.getChildFile(name).createOutputStream();
+    check(stream && stream->openedOk(), "Could not open editor snapshot output");
+    const auto snapshot = editor.createComponentSnapshot(editor.getLocalBounds(), true, 1.5f);
+    juce::PNGImageFormat png;
+    check(png.writeImageToStream(snapshot, *stream), "Could not write editor snapshot");
+}
+
+static void verifyPresetTabs(AmpAudioProcessor& processor, juce::AudioProcessorEditor& editor) {
+    const auto firstCheck = checkCount;
+    selectPage(editor, "Effects");
+    auto* first = slotButton(editor, 1);
+    auto* second = slotButton(editor, 2);
+    auto* single = textButton(editor, "Single");
+    auto* blend = textButton(editor, "Blend");
+    auto* morph = find<juce::Slider>(editor, "Morph between Tone A and Tone B");
+    auto* driveA = find<juce::Slider>(editor, "A Drive");
+    auto* driveB = find<juce::Slider>(editor, "B Drive");
+    check(first && second && single && blend && morph && driveA && driveB, "Preset tab controls missing");
+    auto value = [&](const char* id) { return processor.parameters.getRawParameterValue(id)->load(); };
+    auto automate = [&](const char* id, float v) {
+        auto* parameter = processor.parameters.getParameter(id);
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(v));
+    };
+    auto near = [](float a, float b) { return std::abs(a - b) < 0.00001f; };
+
+    first->onClick();
+    blend->onClick();
+    driveA->setValue(0.73, juce::sendNotificationSync);
+    driveB->setValue(0.81, juce::sendNotificationSync);
+    morph->setValue(0.42, juce::sendNotificationSync);
+    single->onClick();
+    check(processor.getEditingSlot() == 0 && first->getToggleState(), "Editing a preset deselected its tab");
+    check(near(value("tone.mode"), 0.f) && single->getToggleState(), "Single mode was not selected");
+    check(driveA->isShowing() && !driveB->isShowing() && !morph->isShowing(), "Single mode exposed the hidden chain or Morph");
+    check(near(value("morph"), 0.42f) && near(value("b.drive"), 0.81f), "Single mode erased the retained blend settings");
+
+    // Parameter attachments must paint host automation without saving it into a tab.
+    automate("morph", 0.98f);
+    automate("b.drive", 0.12f);
+    automate("a.drive", 0.19f);
+    check(near((float)driveA->getValue(), 0.19f), "The editor did not display host automation");
+    second->onClick();
+    first->onClick();
+    check(near(value("a.drive"), 0.73f) && near(value("b.drive"), 0.81f) && near(value("morph"), 0.42f),
+          "Host automation overwrote the saved preset tab");
+    check(near(value("tone.mode"), 0.f) && single->getToggleState(), "Preset recall lost Single mode");
+    // Editing one field while others are automated must save only that field.
+    automate("b.drive", 0.24f);
+    driveA->setValue(0.62, juce::sendNotificationSync);
+    second->onClick();
+    first->onClick();
+    check(near(value("a.drive"), 0.62f) && near(value("b.drive"), 0.81f),
+          "A user edit also captured an unrelated automated field");
+
+    selectPage(editor, "Synth voice");
+    auto* wave = find<juce::ComboBox>(editor, "A Osc 1 wave");
+    auto* synth = find<juce::ToggleButton>(editor, "A Synth enabled");
+    check(wave && synth && synth->onClick, "Choice/toggle controls missing for preset edits");
+    wave->setSelectedItemIndex(3, juce::sendNotificationSync);
+    synth->setToggleState(true, juce::dontSendNotification);
+    synth->onClick();
+    automate("a.synth.wave", 1.f);
+    automate("a.synth.enabled", 0.f);
+    check(wave->getSelectedItemIndex() == 1 && !synth->getToggleState(), "Choice/toggle did not follow host updates");
+    second->onClick();
+    first->onClick();
+    check(wave->getSelectedItemIndex() == 3 && synth->getToggleState(), "Host updates overwrote saved choice/toggle edits");
+    selectPage(editor, "Effects");
+
+    for (auto size : { juce::Point<int>(880, 680), juce::Point<int>(1000, 760) }) {
+        editor.setSize(size.x, size.y);
+        for (auto* component : std::initializer_list<juce::Component*> { first, second, single, blend, driveA })
+            check(component->isShowing() && editor.getLocalBounds().contains(editor.getLocalArea(component, component->getLocalBounds())), "Single controls overflow the editor");
+        check(first->getY() < single->getY() && single->getY() < driveA->getParentComponent()->getY(),
+              "Preset tabs, mode and effect controls are not in the requested order");
+        check(!single->getBounds().intersects(blend->getBounds()), "Single and Blend controls overlap");
+    }
+    saveEditorImage(processor, editor, "single");
+    blend->onClick();
+    check(driveA->isShowing() && driveB->isShowing() && morph->isShowing(), "Blend mode did not expose both chains and Morph");
+    check(near(value("morph"), 0.42f) && near(value("b.drive"), 0.81f), "Blend did not restore its retained sound");
+    editor.setSize(880, 680);
+    for (auto* component : std::initializer_list<juce::Component*> { single, blend, morph, driveA, driveB })
+        check(component->isShowing() && editor.getLocalBounds().contains(editor.getLocalArea(component, component->getLocalBounds())), "Blend controls overflow the minimum editor size");
+    editor.setSize(1000, 760);
+    saveEditorImage(processor, editor, "blend");
+
+    // A restored detached sound, including after bank import, must remain intact
+    // when its editor opens; an unselected tab is meaningful in this case.
+    juce::String error, message;
+    const auto bank = processor.exportPresetFile("Tab test bank", true, error);
+    check(processor.importPresetFile(bank, true, message), "Could not set up bank replacement check");
+    const auto before = value("a.drive");
+    blend->onClick();
+    check(processor.getEditingSlot() == -1 && !first->getToggleState() && near(value("a.drive"), before),
+          "Bank import rebound its detached current sound to a new tab");
+    std::cout << "PASS: five editable tabs, Single/Blend visibility and recall, retained B/Morph, direct-edit persistence, host automation isolation, minimum layouts and native editor images ("
               << checkCount - firstCheck << " assertions)\n";
 }
 
@@ -241,6 +345,7 @@ int main() {
         check(hostControl.hasKeyboardFocus(false), "Editor construction/showing grabbed keyboard focus");
         verifyKeys(processor, *editor, hostControl);
         verifyPresets(processor, *editor);
+        verifyPresetTabs(processor, *editor);
         processor.releaseResources();
         std::cout << "PASS: editor construction/showing preserves host focus (" << checkCount << " total assertions)\n";
         return 0;

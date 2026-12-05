@@ -537,9 +537,10 @@ struct Bank {
     Snapshot snapshot;
     double morph = .25, morphCoefficient = 0;
     void prepare(double sr, Mode mode) { for (auto& c : chains) c.prepare(sr, mode); morphCoefficient = coefficient(.018, sr); snapshot = { defaultValues(), defaultOrder }; reset(); }
-    void reset() noexcept { for (auto& c : chains) c.reset(); morph = snapshot.values[Morph]; }
+    double targetMorph() const noexcept { return snapshot.values[ToneMode] < .5f ? 0.0 : snapshot.values[Morph]; }
+    void reset() noexcept { for (auto& c : chains) c.reset(); morph = targetMorph(); }
     void parameters(double bpm, bool initial = false) noexcept { for (int i = 0; i < 2; ++i) chains[i].parameters(snapshot.values, i, snapshot.order, bpm, initial); }
-    Stereo process(Stereo input) noexcept { morph = follow(morph, snapshot.values[Morph], morphCoefficient); const auto a = chains[0].process(input), b = chains[1].process(input); return a * (1 - morph) + b * morph; }
+    Stereo process(Stereo input) noexcept { morph = follow(morph, targetMorph(), morphCoefficient); const auto a = chains[0].process(input), b = chains[1].process(input); return a * (1 - morph) + b * morph; }
 };
 } // namespace
 

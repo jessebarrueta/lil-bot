@@ -4,7 +4,7 @@ import { AmpAudio, mixGains, nextBarTime, nextLoopBarTime, synthesizeDemo } from
 import { normalizeDynamics } from '../dist/amps/playground/dynamics.js';
 import { effectDefaults, normalizeEffects, normalizeOrder, DEFAULT_ORDER } from '../dist/amps/playground/effects.js';
 
-const completeTone = tone => ({ ...tone, dynamics: normalizeDynamics(tone.dynamics), effects: normalizeEffects(tone.effects, tone.presetA, tone.presetB), order: normalizeOrder(tone.order) });
+const completeTone = tone => ({ ...tone, mode: tone.mode === 'single' ? 'single' : 'blend', dynamics: normalizeDynamics(tone.dynamics), effects: normalizeEffects(tone.effects, tone.presetA, tone.presetB), order: normalizeOrder(tone.order) });
 
 test('downbeat scheduling leaves enough lead time and uses the transport origin', () => {
   const bpm = 120;
@@ -1123,5 +1123,60 @@ test('a failed synth processor pauses playback and reports the stopped effect', 
     amp._chainA.synth.onprocessorerror();
     assert.equal(amp.getState().playing, false);
     assert.match(amp.getState().dynamicsError, /guitar synth stopped/);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+
+test('Single mode uses only A while retaining B and the saved blend across mode changes', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.queueTone({ presetA: 'fuzz', presetB: 'space', morph: 0.72, mode: 'blend' });
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    const before = amp.getState();
+    amp.setMode('single');
+    assert.equal(amp.getState().mode, 'single');
+    assert.equal(amp.getState().morph, 0.72);
+    assert.deepEqual(amp.getState().effects.b, before.effects.b);
+    assert.equal(amp._chainA.blend.gain.events.at(-1).value, 1);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0);
+    // A programmatic/automated Morph change must never unmute hidden B.
+    amp.setMorph(0.91);
+    assert.equal(amp._chainA.blend.gain.events.at(-1).value, 1);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0);
+    amp.setMode('blend');
+    assert.equal(amp.getState().morph, 0.91);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0.91);
+    assert.deepEqual(amp.getState().effects.b, before.effects.b);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('Single mode is honored by initial graphs, queued tones, and canceled Morph cues', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.queueTone({ presetA: 'warm', presetB: 'fuzz', morph: 0.8, mode: 'single' });
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    assert.equal(amp._chainA.blend.gain.value, 1);
+    assert.equal(amp._chainB.blend.gain.value, 0);
+    amp.setQuantize(true); amp.context.currentTime = 0.3;
+    const morphCue = amp.queueMorph(1);
+    assert.ok(morphCue);
+    assert.equal(amp._chainA.blend.gain.events.at(-1).value, 1);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0);
+    amp.cancelQueued();
+    assert.equal(amp._chainA.blend.gain.events.at(-1).value, 1);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0);
+    const toneCue = amp.queueTone({ presetA: 'clean', presetB: 'space', morph: 0.9, mode: 'single', slot: 4 });
+    assert.equal(amp._queuedBank.a.blend.gain.value, 1);
+    assert.equal(amp._queuedBank.b.blend.gain.value, 0);
+    amp.context.currentTime = toneCue.at + 0.02;
+    assert.equal(amp.getState().mode, 'single');
+    assert.equal(amp.getState().morph, 0.9);
+    assert.equal(amp.getState().tone.slot, 4);
+    amp.setMode('blend');
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0.9);
   } finally { amp.dispose(); globalThis.AudioContext = previous; }
 });

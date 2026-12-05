@@ -24,6 +24,7 @@ Document fixture(bool bank) {
         tone.snapshot.values[amp::sideIndex(0, amp::PitchCents)] = 12.375f;
         tone.snapshot.values[amp::sideIndex(1, amp::PitchCents)] = -8.625f;
         tone.snapshot.values[amp::sideIndex(0, amp::PitchEnabled)] = 1.f;
+        tone.snapshot.values[amp::ToneMode] = slot % 2 == 0 ? 0.f : 1.f;
         for (std::size_t i = 0; i < 8; ++i) tone.snapshot.order[i] = static_cast<amp::Stage>((i + static_cast<std::size_t>(slot) + 3) % 8);
         result.tones.push_back(tone);
     }
@@ -63,7 +64,8 @@ void malformed() {
     auto mutated = [&](const std::function<void(juce::var&)>& change) {
         auto copy = root.clone(); change(copy); rejects(juce::JSON::toString(copy));
     };
-    mutated([](auto& v) { v.getDynamicObject()->setProperty("version", 2); });
+    mutated([](auto& v) { v.getDynamicObject()->setProperty("version", 3); });
+    mutated([](auto& v) { v.getDynamicObject()->setProperty("version", 1); }); // v1 must not contain the new mode key
     mutated([](auto& v) { v.getDynamicObject()->setProperty("version", true); });
     mutated([](auto& v) { v.getDynamicObject()->setProperty("origin", "unknown"); });
     mutated([](auto& v) { v.getDynamicObject()->setProperty("kind", "bank"); });
@@ -79,9 +81,12 @@ void malformed() {
     mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("a.drive", 5); });
     mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("a.synth.wave", 1.5); });
     mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("a.delay.sync", .5); });
+    mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->removeProperty("tone.mode"); });
+    mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("tone.mode", .5); });
+    mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("tone.mode", 2); });
     mutated([](auto& v) { v["tones"][0]["order"].getArray()->set(0, "delay"); v["tones"][0]["order"].getArray()->set(1, "delay"); });
     mutated([](auto& v) { v["tones"][0]["order"].getArray()->set(0, "unknown"); });
-    rejects(good.replace("\"version\": 1", "\"version\": 18446744073709551617"));
+    rejects(good.replace("\"version\": 2", "\"version\": 18446744073709551617"));
     const auto firstNumber = juce::JSON::toString(root["tones"][0]["parameters"]["a.drive"], true);
     for (const auto* large : { "18446744073709551616", "-18446744073709551616", "100000000000000000000e-20", "1e4294967296", "1e-4294967296" })
         rejects(good.replace("\"a.drive\": " + firstNumber, "\"a.drive\": " + juce::String(large)));
@@ -117,12 +122,22 @@ void selfTest() {
         const auto original = fixture(bank);
         Document parsed;
         const auto json = encode(original);
+        check(juce::JSON::parse(json)["version"] == juce::var(2), "New files must identify the Single/Blend schema");
         check(!json.contains("output.gain") && !json.contains("effects.bypass"), "Monitoring state leaked into export");
         check(parse(json, parsed).wasOk(), "Valid file rejected"); same(original, parsed);
         check(compatibilityNote(parsed, amp::Mode::Live).contains("Studio"), "Live pitch limitation missing");
         check(compatibilityNote(parsed, amp::Mode::Studio).isEmpty(), "Native Studio compatibility warning spurious");
         parsed.origin = "browser";
         check(compatibilityNote(parsed, amp::Mode::Studio).contains("different"), "Browser/native timbre distinction missing");
+        auto legacy = juce::JSON::parse(json);
+        legacy.getDynamicObject()->setProperty("version", 1);
+        for (auto& tone : *legacy["tones"].getArray()) tone["parameters"].getDynamicObject()->removeProperty("tone.mode");
+        auto expected = original;
+        for (auto& tone : expected.tones) tone.snapshot.values[amp::ToneMode] = 1.f;
+        Document migrated;
+        check(parse(juce::JSON::toString(legacy), migrated).wasOk(), "A valid alpha.3 sound or bank was rejected");
+        same(expected, migrated);
+        check(juce::JSON::parse(encode(migrated))["version"] == juce::var(2), "Legacy files were not upgraded on export");
     }
     malformed();
     const auto whitespace = juce::String::fromUTF8(u8"\ufeff\u00a0\u3000");

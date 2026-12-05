@@ -36,6 +36,11 @@ public:
 
     juce::AudioProcessorValueTreeState parameters;
     void recallFactoryPreset(int index);
+    // Editor-origin operations patch the active tab without capturing unrelated
+    // DAW automation. Raw parameter changes alone never rewrite stored slots.
+    void chooseFactoryForEditingSlot(int index);
+    void recordEditorParameterEdit(std::size_t index, float physicalValue);
+    int getEditingSlot() const noexcept { return editingSlot.load(std::memory_order_acquire); }
     void storeSlot(int index);
     void recallSlot(int index);
     // Message-thread performance commands: 0 = clean on, 1..5 = enable and recall a slot.
@@ -62,7 +67,7 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout makeParameterLayout();
     amp::Snapshot readSnapshot() const noexcept;
-    void publishSnapshot(const amp::Snapshot&, const juce::String& name, int slot);
+    void publishSnapshot(const amp::Snapshot&, const juce::String& name, int slot, bool replaceSlot = false);
     void process(juce::AudioBuffer<float>&, bool hostBypassed);
     struct Slot { amp::Snapshot snapshot; juce::String name; };
     std::array<std::atomic<float>*, amp::parameterCount> rawParameters {};
@@ -85,6 +90,7 @@ private:
     std::atomic<float> inputPeak { 0 }, outputPeak { 0 };
     std::array<std::atomic<float>, 2> trackedFrequency {{ 0.f, 0.f }};
     std::atomic<int> selectedSlot { -1 };
+    std::atomic<int> editingSlot { -1 };
     std::array<std::vector<float>, 2> hostBypassDelay;
     int bypassWritePosition = 0;
     float hostBypassMix = 0.f;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FACTORY_PRESETS, DEFAULT_SLOTS, restoreLibrary, serializeLibrary, sameTone } from '../dist/amps/playground/presets.js';
+import { FACTORY_PRESETS, DEFAULT_SLOTS, restoreLibrary, serializeLibrary, getSlotTone, updateSlotTone, sameTone } from '../dist/amps/playground/presets.js';
 import { DEFAULT_DYNAMICS, normalizeDynamics } from '../dist/amps/playground/dynamics.js';
 import { PRESETS, DEFAULT_ORDER, effectDefaults, normalizeEffects, normalizeOrder } from '../dist/amps/playground/effects.js';
 
@@ -46,7 +46,7 @@ test('saved tone state contains complete sound settings without audio or camera 
   const library = restoreLibrary(null);
   library.presets.push(customTone({ audioFile: 'private recording', camera: 'private frame', dynamics: { ...normalizeDynamics(), camera: 'private frame', compressor: { ...DEFAULT_DYNAMICS.compressor, audioFile: 'private recording' } } }));
   const serialized = serializeLibrary(library);
-  assert.deepEqual(Object.keys(serialized.custom[0]).sort(), ['dynamics', 'effects', 'id', 'morph', 'name', 'order', 'presetA', 'presetB']);
+  assert.deepEqual(Object.keys(serialized.custom[0]).sort(), ['dynamics', 'effects', 'id', 'mode', 'morph', 'name', 'order', 'presetA', 'presetB']);
   assert.deepEqual(serialized.custom[0].dynamics, normalizeDynamics(DEFAULT_DYNAMICS));
   assert.doesNotMatch(JSON.stringify(serialized), /private|camera|audioFile/);
   assert.equal(sameTone(serialized.custom[0], { presetA: 'warm', presetB: 'space', morph: 0.5, slot: 2 }), true);
@@ -397,4 +397,48 @@ test('new factory sounds are discoverable while existing sounds and five perform
   assert.equal(octave.effects.a.pitchSemitones, -12);
   assert.equal(octave.effects.a.synthEnabled, false);
   assert.equal(restoreLibrary(null).presets.length, 13);
+});
+
+
+test('legacy tones stay Blend while Single has a distinct saved identity at the same Morph', () => {
+  const legacy = customTone({ morph: 0 });
+  const restored = restoreLibrary({ custom: [legacy] });
+  const tone = restored.presets.find(item => item.id === legacy.id);
+  assert.equal(tone.mode, 'blend');
+  assert.equal(sameTone(legacy, tone), true);
+  assert.equal(sameTone(tone, { ...tone, mode: 'single' }), false);
+  for (const preset of FACTORY_PRESETS) assert.equal(preset.mode, 'blend');
+});
+
+test('preset tabs keep independent edits without changing a shared library sound', () => {
+  const initial = restoreLibrary(null);
+  initial.slots[1] = initial.slots[0];
+  const untouched = structuredClone(initial);
+  const editedTone = { ...getSlotTone(initial, 0), mode: 'single', morph: 0.84 };
+  editedTone.effects = normalizeEffects({ a: { drive: 0.97 }, b: { delay: 0.61 } }, editedTone.presetA, editedTone.presetB);
+  const changed = updateSlotTone(initial, 0, editedTone);
+  assert.deepEqual(initial, untouched, 'editing is immutable at the library boundary');
+  assert.equal(getSlotTone(changed, 0).mode, 'single');
+  assert.equal(getSlotTone(changed, 0).morph, 0.84);
+  assert.equal(getSlotTone(changed, 0).effects.a.drive, 0.97);
+  assert.equal(getSlotTone(changed, 1).mode, 'blend');
+  assert.equal(getSlotTone(changed, 1).effects.a.drive, 0.24);
+  assert.deepEqual(changed.presets, untouched.presets);
+  const restored = restoreLibrary(JSON.parse(JSON.stringify(serializeLibrary(changed))));
+  assert.equal(sameTone(getSlotTone(restored, 0), editedTone), true);
+  assert.equal(sameTone(getSlotTone(restored, 1), getSlotTone(initial, 1)), true);
+  getSlotTone(restored, 0).effects.b.delay = 0.12;
+  assert.equal(getSlotTone(changed, 0).effects.b.delay, 0.61, 'restoration owns independent effect state');
+});
+
+test('stale or corrupt tab edits cannot overwrite a newly assigned sound or leak private fields', () => {
+  let library = restoreLibrary(null);
+  library = updateSlotTone(library, 0, { ...getSlotTone(library, 0), mode: 'single', camera: 'private-frame', audio: 'private-audio' });
+  assert.doesNotMatch(JSON.stringify(serializeLibrary(library)), /private|camera|audio/);
+  library.slots[0] = 'orbit';
+  assert.equal(getSlotTone(library, 0).id, 'orbit');
+  const restored = restoreLibrary(serializeLibrary(library));
+  assert.equal(restored.slotEdits[0], null);
+  assert.throws(() => updateSlotTone(library, 5, customTone()));
+  assert.throws(() => updateSlotTone(library, 0, { ...customTone(), morph: NaN }));
 });

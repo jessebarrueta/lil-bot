@@ -1,7 +1,8 @@
 # Portable sound and bank files
 
-Available in **Amp Playground 0.1.0-alpha.3**. The browser playground and
-native Live/Studio plug-ins exchange the same versioned JSON format. A file
+Updated for **Amp Playground 0.1.0-alpha.4**. The browser playground and
+native Live/Studio plug-ins export format version 2 and also import the
+version 1 files introduced in alpha.3. A file
 contains settings and names; it does not contain a recording or an impulse
 response. The native DAW session format remains separate.
 
@@ -12,18 +13,32 @@ response. The native DAW session format remains separate.
 Open **Presets**. Use **Rename current** before exporting if you want to change
 the current sound's name. **Export sound...** saves the current settings as
 `.amp-preset.json`; **Import sound...** validates a sound file and loads it
-immediately. Output gain and Clean comparison remain at their current values.
+immediately. When a preset tab is active, a sound import replaces that tab's
+sound; otherwise it loads a separate current sound. Rename updates the active
+tab's name when there is one. Output gain and Clean comparison remain at
+their current values.
+
+Each of the five preset tabs has a **Single / Blend** choice. Single plays
+chain A and keeps B's settings and Morph position for a later return to
+Blend. Both modes retain the complete sound in the exported file.
+
+Direct control edits made while a preset tab is active update that tab's
+saved sound. Ordinary DAW automation changes the current sound without
+overwriting its saved slot. **Store** deliberately captures the complete
+current settings into a chosen slot, including a sound that is not currently
+associated with a tab.
 
 Give the five-slot bank a name, then use **Export bank...** to save
-`.amp-bank.json`. Exports contain the stored slot snapshots and their saved
-names. Unsaved current edits are not substituted into a slot: use Store and a
-slot first to include those edits.
+`.amp-bank.json`. Exports contain the five stored tab snapshots and their
+saved names. If you want to capture the currently automated sound or an
+unassigned current sound, use Store and a slot before exporting the bank.
 
 **Import bank...** validates the entire bank, then replaces all five saved slots
 and their names together. It retains the currently audible sound and local
-Output/Clean controls, and clears the current slot association. Recall a slot
-when you want to hear the imported bank. The bank name and slots are saved
-with the DAW session.
+Output/Clean controls, and clears the current slot and editing association.
+Subsequent edits to that detached current sound cannot overwrite an imported
+slot. Select a tab when you want to hear and edit the imported bank. The bank
+name and slots are saved with the DAW session.
 
 Cancelling a native file picker does not change the sound or slots. A failed
 read, validation or write is reported in the Presets page. Exports use a
@@ -32,7 +47,16 @@ a partially written destination.
 
 ### Browser playground
 
-In **Presets**, use **Download current tone** or name and download the
+The Tone panel's five preset tabs each keep an independent editable sound.
+Their Single/Blend switch, model selection, effect controls, dynamics and
+stage order update the selected tab immediately. Dynamics and signal order
+open inside the Tone workspace. These edits do not rewrite
+the original library sound. **Save library copy** creates a separate reusable
+library entry. **Load tone** from the library loads a detached **Current
+sound**; assign a library sound to a slot to replace that tab's saved sound,
+then select the tab to play and edit it.
+
+In **Library**, use **Download current tone** or name and download the
 **five-slot bank**. Choose **Import tone or bank** to see the name, source and
 included sounds before committing the import.
 
@@ -42,7 +66,7 @@ assignments without erasing the existing library or changing the current
 sound. Replacing a bank cancels any queued recall. Cancelling the preview
 leaves the current sound, library and slots unchanged.
 
-## Format version 1
+## Format version 2
 
 The file is UTF-8 JSON, no more than **128 KiB** (131,072 bytes). The only
 top-level fields are:
@@ -50,7 +74,7 @@ top-level fields are:
 | Field | Required value |
 | --- | --- |
 | `format` | String `"amp-playground"` |
-| `version` | Number `1` |
+| `version` | Number `2` for new exports; `1` is accepted using the legacy contract below |
 | `kind` | `"preset"` for one sound, or `"bank"` for five slots |
 | `name` | Sound or bank name |
 | `origin` | `"browser"`, `"native-live"`, or `"native-studio"` |
@@ -71,7 +95,7 @@ characters; code points, not UTF-8 bytes, determine the length limit.
 
 ### Parameters
 
-`parameters` contains exactly **62 stable parameter IDs**: all native tone
+Version 2 `parameters` contains exactly **63 stable parameter IDs**: all native tone
 parameters except `output.gain` and `effects.bypass`. Values are JSON
 numbers in the physical units below, not normalized host automation values.
 Booleans use numeric `0` or `1`, not JSON `true` or `false`.
@@ -82,6 +106,7 @@ Each paired row requires both the `a.` and `b.` IDs independently.
 | Parameter IDs | Inclusive range | Unit | Type |
 | --- | --- | --- | --- |
 | `morph` | 0 to 1 | unitless | number |
+| `tone.mode` | 0 to 1 | unitless | integer choice: 0 Single, 1 Blend |
 | `a.drive` / `b.drive` | 0 to 1 | unitless | number |
 | `a.tone.cutoff` / `b.tone.cutoff` | 200 to 12000 | Hz | number |
 | `a.delay.mix` / `b.delay.mix` | 0 to 0.8 | unitless | number |
@@ -123,6 +148,27 @@ Wave choices are `0` saw, `1` square (browser pulse), `2` triangle,
 and `3` sine. Oscillator octaves are `-1`, `0`, or `1`.
 Delay division choices `0` through `5` correspond to 0.25, 0.5, 0.75,
 1, 1.5 and 2 beats. Fractional pitch cents are retained.
+
+`tone.mode` selects one chain (`0`, Single) or an A/B blend (`1`, Blend).
+Single's effective audible blend is A-only regardless of `morph`, but the
+stored `morph` and every `b.` parameter remain intact. Returning to Blend
+uses that retained Morph position. Single is one configurable effect chain,
+not a restriction to exactly one processing stage.
+
+### Reading version 1
+
+A version 1 document retains the same top-level and tone keys but contains
+exactly the original **62** portable parameters, with no `tone.mode` entry.
+It is validated against that original contract and imported with
+`tone.mode = 1` (Blend). No inference is made from an endpoint Morph value:
+a legacy sound at 0% or 100% keeps its original A/B semantics.
+
+The codecs reject a version 1 document that includes `tone.mode`, and reject
+a version 2 document that omits it. They do not silently discard unknown
+parameters or fill incomplete current-version files. All new exports use
+version 2, including sounds first imported from version 1. Alpha.3 readers
+reject version 2 with an unsupported-version message; upgrade both products
+to alpha.4 or later to exchange new files.
 
 Finite continuous values may exceed a boundary only by the codec's floating
 point tolerance, `max(1e-7, (maximum - minimum) * 1e-7)`; accepted boundary
@@ -174,7 +220,7 @@ with the model defaults.
 
 ## Compatibility and sound
 
-Version 1 preserves the complete portable settings, but native and browser
+Both supported versions preserve their portable settings, but native and browser
 audio are not guaranteed to be identical. Their drive, dynamics and room
 implementations differ. Native Live retains original-audio pitch parameters
 when importing, exporting and storing slots; it does not process that stage.
@@ -182,8 +228,12 @@ Use Studio or the browser to hear original-audio pitch processing. Synth
 oscillator octaves remain active in Live.
 
 The file version and internal plug-in version are distinct: format version
-`1` is introduced with alpha.3, while the numeric JUCE product version stays
-`0.1.0`. The 64 native host parameter IDs and existing DAW state stay stable.
+`1` was introduced with alpha.3, and format version `2` adds Single/Blend in
+alpha.4. The numeric JUCE product version stays `0.1.0`. All 64 previously
+released native host parameter IDs, indices and AU version hints remain
+stable. `tone.mode` is appended as host parameter 65 with a newer AU version
+hint. Older DAW state without this parameter restores Blend; old sessions do
+not have their saved A/B audio reinterpreted as Single.
 
 ## Developer verification
 
@@ -204,6 +254,6 @@ On Windows with a Visual Studio build, use
 checks against the just-built executable on all three platforms. See
 [VALIDATION.md](VALIDATION.md) for evidence and the limits of the checks.
 
-Every public alpha.3 ZIP includes this document. The release-preparation
+Every public alpha.4 ZIP includes this document. The release-preparation
 script compares it with the exact source revision before publishing the
 packages and their SHA-256 checksums.

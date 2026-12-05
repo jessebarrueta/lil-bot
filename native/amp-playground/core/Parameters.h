@@ -6,11 +6,14 @@
 
 namespace amp {
 
-constexpr std::size_t parameterCount = 64;
+constexpr std::size_t legacyParameterCount = 64;
+constexpr std::size_t parameterCount = 65;
 constexpr std::size_t sideParameterCount = 25;
 using Values = std::array<float, parameterCount>;
 
-enum GlobalParameter : std::size_t { Morph = 0, OutputGain = 1, EffectsBypass = 2 };
+// New controls are appended so released automation indices remain unchanged.
+enum GlobalParameter : std::size_t { Morph = 0, OutputGain = 1, EffectsBypass = 2, ToneMode = 64 };
+enum class ToneModeValue { Single = 0, Blend = 1 };
 enum SideParameter : std::size_t {
     Drive, ToneCutoff, DelayMix, DelayFeedback, DelayTime, DelaySync, DelayDivision,
     ReverbMix, PitchEnabled, PitchSemitones, PitchCents, PitchMix,

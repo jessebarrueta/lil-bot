@@ -68,6 +68,19 @@ try {
     sameDocument(expected, parsePresetFile(await readFile(output, 'utf8')));
     roundtrips++;
   }
+  // Older exports remain readable; all writers upgrade to explicit Blend mode.
+  for (const kind of ['preset', 'bank']) {
+    const expected = JSON.parse(JSON.stringify(documents[kind === 'preset' ? 0 : documents.length - 1]));
+    expected.tones.forEach(item => { item.parameters['tone.mode'] = 1; });
+    const legacy = JSON.parse(JSON.stringify(expected)); legacy.version = 1;
+    legacy.tones.forEach(item => { delete item.parameters['tone.mode']; });
+    const input = join(directory, 'legacy-' + kind + '.json'), output = join(directory, 'upgraded-' + kind + '.json');
+    await writeFile(input, JSON.stringify(legacy));
+    sameDocument(expected, parsePresetFile(JSON.stringify(legacy)));
+    execute(['--import', input, '--export', output]);
+    sameDocument(expected, parsePresetFile(await readFile(output, 'utf8')));
+    roundtrips++;
+  }
   execute(['--write-fixtures', directory]);
   for (const filename of ['native-preset.amp-preset.json', 'native-bank.amp-bank.json']) {
     const original = parsePresetFile(await readFile(join(directory, filename), 'utf8'));
@@ -86,10 +99,13 @@ try {
   }
   const good = writePresetFile(documents[0]);
   const malformed = [
+    good.replace('"tone.mode": 0', '"tone.mode": 0.5'),
+    good.replace('"tone.mode": 0', '"tone.mode": 2'),
+    good.replace('"version": 2', '"version": 1'),
     good + '{}',
-    good.replace('"version": 1', '"version": 2'),
-    good.replace('"version": 1', '"version": true'),
-    good.replace('"version": 1', '"version": 18446744073709551617'),
+    good.replace('"version": 2', '"version": 3'),
+    good.replace('"version": 2', '"version": true'),
+    good.replace('"version": 2', '"version": 18446744073709551617'),
     good.replace('"a.drive": 0', '"a.drive": 18446744073709551616'),
     good.replace('"a.drive": 0', '"a.drive": -18446744073709551616'),
     good.replace('"a.drive": 0', '"a.drive": 100000000000000000000e-20'),

@@ -225,7 +225,7 @@ juce::String parameterLabel(std::size_t index) {
         "Noise gate", "Threshold", "Attack", "Hold", "Release", "Compressor", "Threshold",
         "Ratio", "Attack", "Release", "Makeup"
     };
-    if (index >= 53) return dynamicsLabels[index - 53];
+    if (index >= 53 && index < 64) return dynamicsLabels[index - 53];
     return amp::parameterSpecs()[index].name;
 }
 
@@ -282,10 +282,50 @@ juce::String parameterHelp(std::size_t index) {
     return juce::String(amp::parameterSpecs()[index].name) + ". Drag to change, hold Shift for fine adjustments, or double-click to reset. Click the value to type.";
 }
 
+// Host updates only paint the control. Only direct control events update a
+// preset tab, so playing automation never overwrites its saved settings.
+class EditorSliderAttachment final : private juce::Slider::Listener {
+public:
+    EditorSliderAttachment(juce::RangedAudioParameter& parameter, juce::Slider& control,
+                           std::function<void(float)> userEdit)
+        : slider(control), onUserEdit(std::move(userEdit)),
+          attachment(parameter, [this](float value) { slider.setValue(value, juce::dontSendNotification); }) {
+        const auto range = parameter.getNormalisableRange();
+        juce::NormalisableRange<double> sliderRange(range.start, range.end,
+            [range](double, double, double value) { return (double)range.convertFrom0to1((float)value); },
+            [range](double, double, double value) { return (double)range.convertTo0to1((float)value); },
+            [range](double, double, double value) { return (double)range.snapToLegalValue((float)value); });
+        sliderRange.interval = range.interval;
+        sliderRange.skew = range.skew;
+        sliderRange.symmetricSkew = range.symmetricSkew;
+        slider.setNormalisableRange(sliderRange);
+        slider.setDoubleClickReturnValue(true, parameter.convertFrom0to1(parameter.getDefaultValue()));
+        attachment.sendInitialUpdate();
+        slider.addListener(this);
+    }
+    ~EditorSliderAttachment() override { slider.removeListener(this); }
+private:
+    void sliderValueChanged(juce::Slider*) override {
+        const auto value = (float)slider.getValue();
+        if (dragging) attachment.setValueAsPartOfGesture(value);
+        else attachment.setValueAsCompleteGesture(value);
+        onUserEdit(value);
+    }
+    void sliderDragStarted(juce::Slider*) override { dragging = true; attachment.beginGesture(); }
+    void sliderDragEnded(juce::Slider*) override { attachment.endGesture(); dragging = false; }
+    juce::Slider& slider;
+    std::function<void(float)> onUserEdit;
+    juce::ParameterAttachment attachment;
+    bool dragging = false;
+};
+
 class ParameterControl final : public juce::Component {
 public:
-    ParameterControl(APVTS& state, std::size_t parameterIndex) : index(parameterIndex) {
+    ParameterControl(AmpAudioProcessor& processor, std::size_t parameterIndex) : index(parameterIndex) {
+        auto& state = processor.parameters;
         const auto& spec = amp::parameterSpecs()[index];
+        auto& parameter = *state.getParameter(spec.id);
+        auto userEdit = [&processor, parameterIndex](float value) { processor.recordEditorParameterEdit(parameterIndex, value); };
         setTitle(spec.name);
         label.setText(parameterLabel(index), juce::dontSendNotification);
         label.setFont(font(11.8f, true));
@@ -298,7 +338,14 @@ public:
             toggle.setTooltip(parameterHelp(index));
             toggle.setTitle(spec.name);
             addAndMakeVisible(toggle);
-            buttonAttachment = std::make_unique<APVTS::ButtonAttachment>(state, spec.id, toggle);
+            attachment = std::make_unique<juce::ParameterAttachment>(parameter, [this](float value) {
+                toggle.setToggleState(value > 0.5f, juce::dontSendNotification);
+            });
+            toggle.onClick = [this, userEdit] {
+                const auto value = toggle.getToggleState() ? 1.f : 0.f;
+                attachment->setValueAsCompleteGesture(value);
+                userEdit(value);
+            };
         } else if (spec.kind == amp::ParameterKind::Choice) {
             const juce::String id(spec.id);
             const juce::StringArray labels = id.endsWith(".division")
@@ -308,7 +355,14 @@ public:
             choice.setTooltip(parameterHelp(index));
             choice.setTitle(spec.name);
             addAndMakeVisible(choice);
-            choiceAttachment = std::make_unique<APVTS::ComboBoxAttachment>(state, spec.id, choice);
+            attachment = std::make_unique<juce::ParameterAttachment>(parameter, [this](float value) {
+                choice.setSelectedItemIndex(juce::roundToInt(value), juce::dontSendNotification);
+            });
+            choice.onChange = [this, userEdit] {
+                const auto value = (float)choice.getSelectedItemIndex();
+                attachment->setValueAsCompleteGesture(value);
+                userEdit(value);
+            };
         } else {
             slider.setColour(juce::Slider::textBoxTextColourId, orange.darker(0.16f));
             slider.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
@@ -323,18 +377,19 @@ public:
             slider.setTooltip(parameterHelp(index));
             slider.setTitle(spec.name);
             addAndMakeVisible(slider);
-            sliderAttachment = std::make_unique<APVTS::SliderAttachment>(state, spec.id, slider);
+            sliderAttachment = std::make_unique<EditorSliderAttachment>(parameter, slider, userEdit);
             slider.textFromValueFunction = [parameterIndex](double value) { return formattedValue(parameterIndex, value); };
             slider.valueFromTextFunction = [parameterIndex](const juce::String& text) { return parsedValue(parameterIndex, text); };
             slider.updateText();
         }
+        if (attachment) attachment->sendInitialUpdate();
     }
 
     void resized() override {
         auto area = getLocalBounds().reduced(4, 0);
         label.setBounds(area.removeFromTop(21));
-        if (buttonAttachment) toggle.setBounds(area.withHeight(34).withY(area.getY() + juce::jmax(0, (area.getHeight() - 34) / 2 - 7)));
-        else if (choiceAttachment) choice.setBounds(area.withHeight(34).withY(area.getY() + juce::jmax(0, (area.getHeight() - 34) / 2 - 7)));
+        if (amp::parameterSpecs()[index].kind == amp::ParameterKind::Boolean) toggle.setBounds(area.withHeight(34).withY(area.getY() + juce::jmax(0, (area.getHeight() - 34) / 2 - 7)));
+        else if (amp::parameterSpecs()[index].kind == amp::ParameterKind::Choice) choice.setBounds(area.withHeight(34).withY(area.getY() + juce::jmax(0, (area.getHeight() - 34) / 2 - 7)));
         else slider.setBounds(area);
     }
 
@@ -344,24 +399,35 @@ private:
     juce::Slider slider;
     juce::ToggleButton toggle;
     juce::ComboBox choice;
-    std::unique_ptr<APVTS::SliderAttachment> sliderAttachment;
-    std::unique_ptr<APVTS::ButtonAttachment> buttonAttachment;
-    std::unique_ptr<APVTS::ComboBoxAttachment> choiceAttachment;
+    std::unique_ptr<EditorSliderAttachment> sliderAttachment;
+    std::unique_ptr<juce::ParameterAttachment> attachment;
 };
 
 class SlotButton final : public juce::Button {
 public:
-    explicit SlotButton(int number) : juce::Button("Slot " + juce::String(number)), slotNumber(number) {}
-    void setSlotName(const juce::String& name) { if (name != soundName) { soundName = name; repaint(); } }
+    explicit SlotButton(int number) : juce::Button("Slot " + juce::String(number)), slotNumber(number) {
+        setRadioGroupId(410);
+    }
+    void setSlotName(const juce::String& name) {
+        if (name != soundName) {
+            soundName = name;
+            setTitle("Preset " + juce::String(slotNumber) + ": " + name);
+            repaint();
+        }
+    }
     void setStoring(bool value) { if (storing != value) { storing = value; repaint(); } }
     void paintButton(juce::Graphics& g, bool over, bool down) override {
         auto bounds = getLocalBounds().toFloat().reduced(0.5f);
         const bool selected = getToggleState();
-        g.setColour((storing ? paleOrange.withAlpha(0.65f) : selected ? paleOrange : panel).darker(down ? 0.05f : 0.f));
-        g.fillRoundedRectangle(bounds, 8.f);
+        g.setColour((storing ? paleOrange.withAlpha(0.65f) : selected ? ink : panel).darker(down ? 0.05f : 0.f));
+        g.fillRoundedRectangle(bounds, 9.f);
         g.setColour(storing || selected || over ? orange.withAlpha(0.75f) : line);
-        g.drawRoundedRectangle(bounds, 8.f, 1.f);
-        g.setColour(selected || storing ? orange.darker(0.15f) : ink);
+        g.drawRoundedRectangle(bounds, 9.f, 1.f);
+        if (selected) {
+            g.setColour(orange);
+            g.fillRoundedRectangle(bounds.getX() + 12.f, bounds.getBottom() - 4.f, bounds.getWidth() - 24.f, 3.f, 1.5f);
+        }
+        g.setColour(selected ? paper : storing ? orange.darker(0.15f) : ink);
         g.setFont(font(17.f, true));
         g.drawText(juce::String(slotNumber), 10, 6, 19, getHeight() - 12, juce::Justification::centredLeft);
         g.setFont(font(10.8f, true));
@@ -443,6 +509,8 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     juce::TooltipWindow tooltip;
     juce::ComboBox library;
     juce::TextButton storeButton { "Store" }, auditionA { "Hear A" }, auditionB { "Hear B" };
+    juce::TextButton singleButton { "Single" }, blendButton { "Blend" };
+    juce::Label presetHeading, presetHint;
     juce::ToggleButton clean;
     juce::Slider morph, output;
     juce::Label morphReadout, status, outputLabel;
@@ -463,14 +531,16 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     std::array<juce::TextButton, 8> stages;
     juce::TextButton earlier { "Earlier" }, later { "Later" };
     std::array<std::unique_ptr<ParameterControl>, amp::parameterCount> controls;
-    std::unique_ptr<APVTS::SliderAttachment> morphAttachment, outputAttachment;
+    std::unique_ptr<EditorSliderAttachment> morphAttachment;
+    std::unique_ptr<APVTS::SliderAttachment> outputAttachment;
     std::unique_ptr<APVTS::ButtonAttachment> cleanAttachment;
     std::vector<std::size_t> visibleLeft, visibleRight;
-    juce::Rectangle<int> headerBounds, bankBounds, morphBounds, pageBounds, leftPanel, rightPanel, chainBounds, footerBounds;
+    juce::Rectangle<int> headerBounds, bankBounds, modeBounds, morphBounds, pageBounds, leftPanel, rightPanel, chainBounds, footerBounds;
     amp::Order shownOrder = amp::defaultOrder;
     amp::Stage selectedStage = amp::Stage::Synth;
     int page = 0;
     bool storing = false;
+    bool singleMode = false;
     int statusTicks = 0;
     juce::String transientStatus;
     std::uint64_t lastPerformanceSerial = 0;
@@ -483,13 +553,13 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         editor.setWantsKeyboardFocus(true);
         editor.addKeyListener(this);
         lastPerformanceSerial = processor.getPerformanceCommandSerial();
-        for (std::size_t i = 3; i < amp::parameterCount; ++i) {
-            controls[i] = std::make_unique<ParameterControl>(processor.parameters, i);
+        for (std::size_t i = 3; i < amp::ToneMode; ++i) {
+            controls[i] = std::make_unique<ParameterControl>(processor, i);
             editor.addChildComponent(*controls[i]);
         }
 
         library.setTitle("Factory sound library");
-        library.setTooltip("Recall a complete A/B sound. Changes are immediate. Save your current edits to a performance slot before switching.");
+        library.setTooltip("Choose a starting sound for the selected preset tab. This replaces that tab's saved sound.");
         library.setTextWhenNothingSelected("Choose a sound...");
         for (std::size_t i = 0; i < amp::factoryPresets().size(); ++i) {
             const auto& preset = amp::factoryPresets()[i];
@@ -501,15 +571,17 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         }
         library.onChange = [this] {
             if (library.getSelectedId() > 0) {
-                processor.recallFactoryPreset(library.getSelectedId() - 1);
-                flashStatus("Loaded " + processor.getPresetName() + ". Store to a slot to keep your edits.");
+                processor.chooseFactoryForEditingSlot(library.getSelectedId() - 1);
+                flashStatus("Loaded " + processor.getPresetName() + (processor.getEditingSlot() >= 0
+                    ? ". Edits stay in this preset tab." : ". Use Store to put this sound in a preset tab."));
+                refresh();
             }
         };
         editor.addAndMakeVisible(library);
 
         for (int i = 0; i < 5; ++i) {
             slots[(std::size_t)i] = std::make_unique<SlotButton>(i + 1);
-            slots[(std::size_t)i]->setTooltip("Recall slot " + juce::String(i + 1) + ". Use Store first to save the current sound here.");
+            slots[(std::size_t)i]->setTooltip("Open preset " + juce::String(i + 1) + ". Your control edits are kept in this tab.");
             slots[(std::size_t)i]->onClick = [this, i] {
                 syncPerformanceCommand();
                 if (storing) {
@@ -528,6 +600,25 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         storeButton.onClick = [this] { syncPerformanceCommand(); setStoring(!storing); };
         editor.addAndMakeVisible(storeButton);
 
+        presetHeading.setFont(font(15.f, true));
+        presetHeading.setColour(juce::Label::textColourId, ink);
+        presetHeading.setTitle("Preset editing context");
+        presetHint.setFont(font(10.5f));
+        presetHint.setColour(juce::Label::textColourId, muted);
+        presetHint.setTitle("Preset editing status");
+        editor.addAndMakeVisible(presetHeading);
+        editor.addAndMakeVisible(presetHint);
+        for (auto* button : { &singleButton, &blendButton }) {
+            button->setRadioGroupId(411);
+            editor.addAndMakeVisible(*button);
+        }
+        singleButton.setTitle("Single preset mode");
+        blendButton.setTitle("Blend preset mode");
+        singleButton.setTooltip("Play one effect chain. Tone B and the blend position stay saved for later.");
+        blendButton.setTooltip("Blend Tone A and Tone B with the Morph slider. Customize each chain below.");
+        singleButton.onClick = [this] { setMode(false); };
+        blendButton.onClick = [this] { setMode(true); };
+
         clean.getProperties().set("compare", true);
         clean.setTitle("Clean comparison");
         clean.setTooltip("Compare with the clean guitar. Output level stays active. Studio keeps its fixed latency compensation.");
@@ -541,13 +632,14 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         morph.setTooltip("Blend two independently processed effect chains. This control records and follows DAW automation.");
         morph.setScrollWheelEnabled(false);
         editor.addAndMakeVisible(morph);
-        morphAttachment = std::make_unique<APVTS::SliderAttachment>(processor.parameters, "morph", morph);
+        morphAttachment = std::make_unique<EditorSliderAttachment>(*processor.parameters.getParameter("morph"), morph,
+            [this](float value) { processor.recordEditorParameterEdit(amp::Morph, value); });
         morphReadout.setColour(juce::Label::textColourId, paper);
         morphReadout.setJustificationType(juce::Justification::centredRight);
         morphReadout.setFont(font(12.5f, true));
         editor.addAndMakeVisible(morphReadout);
-        auditionA.onClick = [this] { setGestureValue(processor.parameters, "morph", 0.f); };
-        auditionB.onClick = [this] { setGestureValue(processor.parameters, "morph", 1.f); };
+        auditionA.onClick = [this] { editMorph(0.f); };
+        auditionB.onClick = [this] { editMorph(1.f); };
         for (auto* button : { &auditionA, &auditionB }) {
             button->getProperties().set("small", true);
             editor.addAndMakeVisible(*button);
@@ -625,10 +717,10 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
             button->getProperties().set("small", true);
             editor.addChildComponent(*button);
         }
-        renameSound.setTooltip("Name the current sound. Use Store to update a performance slot.");
-        exportSound.setTooltip("Save both tones, Morph, dynamics and signal order to a portable sound file.");
+        renameSound.setTooltip("Name the current sound and its selected preset tab.");
+        exportSound.setTooltip("Save Single/Blend mode, both tones, Morph, dynamics and signal order to a portable sound file.");
         importSound.setTooltip("Load a portable sound. Your output level and Clean setting stay as they are.");
-        exportBank.setTooltip("Save all five stored slots. Unstored edits to the current sound are not included.");
+        exportBank.setTooltip("Save all five preset tabs, including your direct control edits. Use Store first to capture DAW automation or a detached current sound.");
         importBank.setTooltip("Replace all five slots from a bank file. Your current sound keeps playing.");
         copyDiagnostics.setTooltip("Copy version, host, audio settings and companion status for a bug report.");
         for (auto* label : { &soundFileMessage, &bankFileMessage }) {
@@ -640,7 +732,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         }
         soundFileMessage.setTitle("Sound file status");
         bankFileMessage.setTitle("Bank file status");
-        soundFileMessage.setText("Sound files keep both tones and their stage order. Import keeps your output level and Clean setting.", juce::dontSendNotification);
+        soundFileMessage.setText("Files keep Single/Blend mode, both tones and signal order. Import replaces the selected tab and keeps Output and Clean.", juce::dontSendNotification);
         bankFileMessage.setText("Import replaces all five slots. Your current sound keeps playing. Export your bank first to keep a copy.", juce::dontSendNotification);
 
         cameraOpen.setTooltip("Open the local companion for this plug-in instance. Camera permission is requested there only after you choose Enable camera.");
@@ -717,6 +809,21 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     }
 
     ~Impl() override { editor.removeKeyListener(this); }
+
+    void editMorph(float value) {
+        setGestureValue(processor.parameters, "morph", value);
+        processor.recordEditorParameterEdit(amp::Morph, value);
+        refresh();
+    }
+
+    void setMode(bool blend) {
+        const auto value = blend ? 1.f : 0.f;
+        setGestureValue(processor.parameters, "tone.mode", value);
+        processor.recordEditorParameterEdit(amp::ToneMode, value);
+        flashStatus(blend ? "Blend: customize Tone A and Tone B, then find your mix."
+                          : "Single: one effect chain. Your Tone B and blend position stay saved.");
+        refresh();
+    }
 
     bool hasPerformanceKeyFocus() const {
         if (!editor.hasKeyboardFocus(true) || editor.isCurrentlyBlockedByAnotherModalComponent()) return false;
@@ -870,6 +977,8 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
 
     void selectPage(int nextPage) {
         page = juce::jlimit(0, (int)pages.size() - 1, nextPage);
+        for (auto* component : std::initializer_list<juce::Component*> { &morph, &morphReadout, &auditionA, &auditionB })
+            component->setVisible(!singleMode && page < 5);
         for (int i = 0; i < (int)pages.size(); ++i) pages[(std::size_t)i].setToggleState(i == page, juce::dontSendNotification);
         for (auto* component : std::initializer_list<juce::Component*> { &cameraOpen, &cameraDisconnect, &keyboardToggle, &keyboardFocus,
                                                                       &cameraStatus, &cameraMessage, &keyboardHint, &gestureReadout, &lastAction })
@@ -897,6 +1006,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
             visibleRight = { amp::CompressorEnabled, amp::CompressorThreshold, amp::CompressorRatio,
                              amp::CompressorAttack, amp::CompressorRelease, amp::CompressorMakeup };
         }
+        if (singleMode && page <= 3) visibleRight.clear();
         for (auto index : visibleLeft) {
             controls[index]->setVisible(true);
             controls[index]->setEnabled(page != 3 || processor.isStudio());
@@ -910,10 +1020,12 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     }
 
     void layoutControls(const std::vector<std::size_t>& indices, juce::Rectangle<int> panelArea) {
+        if (indices.empty()) return;
         auto area = panelArea.reduced(10, 0);
         area.removeFromTop(49);
         area.removeFromBottom(page == 3 && !processor.isStudio() ? 62 : 20);
-        const int columns = indices.size() >= 7 ? 4 : indices.size() >= 5 ? 3 : 4;
+        const int columns = singleMode && page <= 3 ? (indices.size() >= 7 ? 4 : (int)indices.size())
+            : indices.size() >= 7 ? 4 : indices.size() >= 5 ? 3 : 4;
         const int rows = ((int)indices.size() + columns - 1) / columns;
         const int width = area.getWidth() / columns;
         const int height = juce::jmin(128, area.getHeight() / juce::jmax(1, rows));
@@ -928,8 +1040,9 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         auto bounds = editor.getLocalBounds().reduced(22, 0);
         const bool compact = editor.getHeight() < 720;
         headerBounds = bounds.removeFromTop(compact ? 70 : 78);
-        bankBounds = bounds.removeFromTop(compact ? 60 : 70);
-        morphBounds = bounds.removeFromTop(compact ? 100 : 104).reduced(0, 3);
+        bankBounds = bounds.removeFromTop(compact ? 54 : 60);
+        modeBounds = bounds.removeFromTop(compact ? 57 : 64);
+        morphBounds = singleMode || page >= 5 ? juce::Rectangle<int>() : bounds.removeFromTop(compact ? 76 : 86).reduced(0, 3);
         bounds.removeFromTop(compact ? 7 : 10);
         pageBounds = bounds.removeFromTop(compact ? 30 : 34);
         bounds.removeFromTop(compact ? 7 : 10);
@@ -940,6 +1053,10 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         leftPanel = panels.removeFromLeft((panels.getWidth() - 14) / 2);
         panels.removeFromLeft(14);
         rightPanel = panels;
+        if (singleMode && page <= 3) {
+            leftPanel = bounds;
+            rightPanel = {};
+        }
 
         auto headerRight = headerBounds.withTrimmedTop(15).withTrimmedBottom(12);
         auto out = headerRight.removeFromRight(157);
@@ -948,24 +1065,33 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         headerRight.removeFromRight(18);
         meter.setBounds(headerRight.removeFromRight(138).withHeight(32).withY(headerBounds.getY() + 28));
 
-        auto bank = bankBounds.reduced(0, 12);
-        library.setBounds(bank.removeFromLeft(juce::jlimit(164, 208, editor.getWidth() / 5)));
-        bank.removeFromLeft(12);
-        storeButton.setBounds(bank.removeFromRight(62));
-        bank.removeFromRight(8);
-        const int slotWidth = (bank.getWidth() - 6 * 4) / 5;
-        for (auto& slot : slots) { slot->setBounds(bank.removeFromLeft(slotWidth)); bank.removeFromLeft(6); }
+        auto bank = bankBounds.reduced(0, 7);
+        const int slotWidth = (bank.getWidth() - 8 * 4) / 5;
+        for (auto& slot : slots) { slot->setBounds(bank.removeFromLeft(slotWidth)); bank.removeFromLeft(8); }
 
-        auto morphArea = morphBounds.reduced(20, 13);
-        auto top = morphArea.removeFromTop(22);
-        morphReadout.setBounds(top.removeFromRight(165));
+        auto mode = modeBounds.reduced(0, 8);
+        const int headingWidth = juce::jlimit(203, 290, editor.getWidth() / 4);
+        auto context = mode.removeFromLeft(headingWidth);
+        presetHeading.setBounds(context.removeFromTop(23));
+        presetHint.setBounds(context);
+        mode.removeFromLeft(10);
+        singleButton.setBounds(mode.removeFromLeft(76).withHeight(32));
+        mode.removeFromLeft(4);
+        blendButton.setBounds(mode.removeFromLeft(76).withHeight(32));
+        storeButton.setBounds(mode.removeFromRight(62).withHeight(32));
+        mode.removeFromRight(8);
+        mode.removeFromLeft(17);
+        library.setBounds(mode.withHeight(32));
+
+        auto morphArea = morphBounds.reduced(20, 5);
+        morphArea.removeFromTop(22);
         auto middle = morphArea.removeFromTop(42);
         auditionA.setBounds(middle.removeFromLeft(65).withHeight(28).withY(middle.getY() + 6));
         auditionB.setBounds(middle.removeFromRight(65).withHeight(28).withY(middle.getY() + 6));
         middle.reduce(18, 0);
         morph.setBounds(middle);
-        clean.setBounds(morphBounds.getRight() - 129, morphBounds.getY() + 9, 111, 28);
-        morphReadout.setBounds(morphBounds.getRight() - 295, morphBounds.getY() + 12, 148, 20);
+        clean.setBounds(headerBounds.getRight() - 447, headerBounds.getY() + 26, 104, 28);
+        morphReadout.setBounds(morphBounds.getRight() - 180, morphBounds.getY() + 7, 159, 20);
 
         auto tabArea = pageBounds;
         const int tabWidth = juce::jmin(153, (tabArea.getWidth() - 8 * ((int)pages.size() - 1)) / (int)pages.size());
@@ -1018,6 +1144,18 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
 
     void refresh() {
         syncPerformanceCommand();
+        const bool nextSingle = processor.parameters.getRawParameterValue("tone.mode")->load() < 0.5f;
+        if (nextSingle != singleMode) {
+            singleMode = nextSingle;
+            selectPage(page);
+        }
+        singleButton.setToggleState(singleMode, juce::dontSendNotification);
+        blendButton.setToggleState(!singleMode, juce::dontSendNotification);
+        const auto editingSlot = processor.getEditingSlot();
+        presetHeading.setText(editingSlot >= 0 ? juce::String(editingSlot + 1) + "  " + processor.getSlotName(editingSlot)
+                                              : "Current sound", juce::dontSendNotification);
+        presetHint.setText(editingSlot >= 0 ? "Control edits stay in this preset tab."
+                                           : "Choose a tab, or Store this sound.", juce::dontSendNotification);
         if (!hasPerformanceKeyFocus()) heldPerformanceKeys.fill(false);
         cameraState = processor.cameraCompanion().getState();
         cameraDisconnect.setEnabled(cameraState.enabled);
@@ -1057,7 +1195,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         earlier.setEnabled(selectedIndex > 0);
         later.setEnabled(selectedIndex < 7);
         for (int i = 0; i < 5; ++i) {
-            slots[(std::size_t)i]->setToggleState(i == processor.getSelectedSlot(), juce::dontSendNotification);
+            slots[(std::size_t)i]->setToggleState(i == editingSlot, juce::dontSendNotification);
             slots[(std::size_t)i]->setSlotName(processor.getSlotName(i));
         }
         const auto presetName = processor.getPresetName();
@@ -1092,14 +1230,15 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         g.fillRoundedRectangle(badge, 6.f);
         g.setColour(isB ? orange.darker(0.12f) : ink);
         g.setFont(font(12.f, true));
-        g.drawText(page == 4 ? (isB ? "C" : "G") : (isB ? "B" : "A"), badge, juce::Justification::centred);
+        g.drawText(page == 4 ? (isB ? "C" : "G") : singleMode ? "1" : (isB ? "B" : "A"), badge, juce::Justification::centred);
         g.setFont(font(15.f, true));
         g.setColour(ink);
-        const juce::String title = page == 4 ? (isB ? "Compressor" : "Noise gate") : (isB ? "Tone B" : "Tone A");
+        const juce::String title = page == 4 ? (isB ? "Compressor" : "Noise gate")
+            : singleMode ? "Your sound" : (isB ? "Tone B" : "Tone A");
         g.drawText(title, titleArea.withTrimmedLeft(35), juce::Justification::centredLeft);
         g.setColour(muted);
         g.setFont(font(10.5f));
-        const juce::String tag = page == 4 ? "SHARED SETTINGS" : "INDEPENDENT CHAIN";
+        const juce::String tag = page == 4 ? "SHARED SETTINGS" : singleMode ? "SINGLE EFFECT CHAIN" : "INDEPENDENT CHAIN";
         g.drawText(tag, titleArea.withTrimmedRight(2), juce::Justification::centredRight);
         if (page == 3 && !processor.isStudio()) {
             g.setColour(paleOrange.withAlpha(0.55f));
@@ -1114,7 +1253,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
             if (page == 1) note = "Two oscillators follow the same guitar note.";
             else if (page == 2) note = "Tracking and envelope response vary with the note.";
             else if (page == 3) note = "Transpose the guitar audio, including chords.";
-            else if (page == 4) note = "Independent detector state in each A/B chain.";
+            else if (page == 4) note = singleMode ? "Applied to your single effect chain." : "Independent detector state in each A/B chain.";
             else note = "Tempo sync follows your DAW; manual time is the fallback.";
             g.setColour(muted);
             g.setFont(font(10.5f));
@@ -1188,7 +1327,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         g.drawText("Amp playground", 76, 18, 230, 32, juce::Justification::centredLeft);
         g.setColour(muted);
         g.setFont(font(9.5f, true));
-        g.drawText("ENORMOUS BRAIN / QUAD / 0.1.0-alpha.3", 78, 51, 245, 17, juce::Justification::centredLeft);
+        g.drawText("ENORMOUS BRAIN / QUAD / 0.1.0-alpha.4", 78, 51, 245, 17, juce::Justification::centredLeft);
         const auto badge = juce::Rectangle<float>(317.f, 28.f, processor.isStudio() ? 66.f : 53.f, 24.f);
         g.setColour(processor.isStudio() ? sage : paleOrange);
         g.fillRoundedRectangle(badge, 12.f);
@@ -1198,16 +1337,13 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         g.setColour(line);
         g.drawHorizontalLine(headerBounds.getBottom() - 1, 22.f, (float)editor.getWidth() - 22.f);
 
-        g.setColour(dark);
-        g.fillRoundedRectangle(morphBounds.toFloat(), 12.f);
-        g.setColour(paper);
-        g.setFont(font(14.f, true));
-        g.drawText("A little of both.", morphBounds.getX() + 20, morphBounds.getY() + 12, 260, 22, juce::Justification::centredLeft);
-        g.setColour(paper.withAlpha(0.60f));
-        g.setFont(font(10.f));
-        g.drawText("MORPH  /  AUTOMATABLE", morphBounds.getX() + 20, morphBounds.getBottom() - 19, 280, 14, juce::Justification::centredLeft);
-        g.drawText("Two complete tones. One continuous blend.", morphBounds.getRight() - 305, morphBounds.getBottom() - 19,
-                    285, 14, juce::Justification::centredRight);
+        if (!singleMode && page < 5) {
+            g.setColour(dark);
+            g.fillRoundedRectangle(morphBounds.toFloat(), 12.f);
+            g.setColour(paper);
+            g.setFont(font(13.f, true));
+            g.drawText("Find your blend.", morphBounds.getX() + 20, morphBounds.getY() + 7, 260, 22, juce::Justification::centredLeft);
+        }
 
         if (page == 5) {
             paintCameraPanel(g, leftPanel, false);
@@ -1217,14 +1353,14 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
             paintPresetPanel(g, rightPanel, true);
         } else {
             paintPanel(g, leftPanel, false);
-            paintPanel(g, rightPanel, true);
+            if (!singleMode || page == 4) paintPanel(g, rightPanel, true);
         }
         g.setColour(ink);
         g.setFont(font(12.f, true));
         g.drawText("Signal order", chainBounds.getX(), chainBounds.getY() + 7, 100, 20, juce::Justification::centredLeft);
         g.setFont(font(10.5f));
         g.setColour(muted);
-        g.drawText("Select a stage, then move it. The same order applies to A + B.",
+        g.drawText(singleMode ? "Select a stage, then move it." : "Select a stage, then move it. The same order applies to A + B.",
                     chainBounds.getX() + 108, chainBounds.getY() + 7, chainBounds.getWidth() - 270, 20, juce::Justification::centredLeft);
         g.setColour(line);
         g.drawHorizontalLine(footerBounds.getY(), (float)footerBounds.getX(), (float)footerBounds.getRight());

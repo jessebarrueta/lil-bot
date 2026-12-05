@@ -79,3 +79,39 @@
 .preset-import-preview h4{font-size:1rem;margin:0 0 8px;overflow-wrap:anywhere}
 .preset-import-preview ul{padding-left:18px;margin:10px 0;font-size:.875rem;line-height:1.6;overflow-wrap:anywhere}
 #export-tone{margin-top:8px}
+
+/* Five independently editable sounds. Controls stay inside their selected tab. */
+@media(min-width:1051px){.studio-layout{grid-template-columns:420px minmax(0,1fr)}.intro{padding-top:22px;padding-bottom:19px}.intro h1{font-size:32px}.intro>p:last-child{font-size:15px}}
+.preset-tabs{gap:5px;margin:0 0 0;padding:0 0 8px;border-bottom:1px solid var(--line)}
+.preset-tabs button{position:relative;border-radius:10px 10px 5px 5px;min-height:98px;padding:10px 4px 8px;background:#f0f1e8;gap:5px}
+.preset-tabs button[aria-selected=true]{background:var(--pale-orange);border-color:#cf8f6e;box-shadow:inset 0 -3px var(--orange)}
+.preset-tabs button[aria-selected=true] kbd{color:#ad4225}
+.preset-tabs button span{font-size:11px;font-weight:600;min-height:28px;line-height:1.25}
+.preset-tabs small{display:block;font-size:9px;text-transform:uppercase;letter-spacing:.6px;color:#78836c}
+.preset-tabs button[aria-selected=true] small{color:#97533a}
+.preset-tabs button[data-queued=true]{border-style:dashed;background:#fbf0e2}
+.workspace-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 12px}
+.workspace-heading h2{font-size:17px;font-weight:650;letter-spacing:-.35px;min-width:0;overflow-wrap:anywhere}
+.workspace-heading .text-button{flex:none;font-size:12px}
+.preset-mode{display:flex;gap:4px;padding:4px;background:#e9ecdf;border:1px solid #d5dccb;border-radius:12px}
+.preset-mode button{flex:1;min-height:42px;border-radius:8px;font-size:15px;font-weight:650;color:#68735d}
+.preset-mode button[aria-checked=true]{background:var(--ink);color:#fffdf6;box-shadow:0 2px 5px #28352b1a}
+.mode-help{font-size:13px;line-height:1.5;color:var(--muted);margin:11px 0 0}
+.workspace-status{font-size:12px;line-height:1.5;color:#8e543b;margin:6px 0 0}
+#preset-workspace .morph-panel{margin-top:18px;padding:15px 15px 13px;border:1px solid #d3d9ca;border-radius:12px;background:#edf0e6}
+#preset-workspace .clean-button{margin:16px 0 17px}
+#preset-workspace .inline-editor{position:static;inset:auto;display:block;width:auto;max-height:none;overflow:visible;border:0;border-radius:0;box-shadow:none;animation:none;background:transparent}
+.inline-editor .editor-heading{padding:0 0 15px;display:block;border:0}
+.inline-editor .editor-heading h3{font-size:17px;letter-spacing:-.3px;font-weight:650;margin:0 0 12px}
+.inline-editor .editor-side{margin:0;padding:4px}
+.inline-editor .editor-scroll{padding:0;overflow:visible;min-height:0;overscroll-behavior:auto}
+.inline-editor .editor-knobs{gap:24px;margin-top:28px}
+.inline-editor .editor-footer{margin-top:20px;padding:13px 0 0;background:none;flex-wrap:wrap}
+.inline-editor .editor-footer button{font-size:13px;flex:1 1 auto;min-width:0;padding-left:10px;padding-right:10px}
+.inline-editor .editor-links{gap:10px;flex-wrap:wrap}
+.inline-editor .editor-links button{font-size:13px}
+.preset-dynamics{margin-top:23px;border-top:1px solid var(--line);padding-top:6px}
+.preset-dynamics>summary{min-height:48px;padding:15px 0;font-size:15px;font-weight:650;cursor:pointer;color:#43513b}
+.preset-dynamics #panel-dynamics{padding-top:12px}
+@media(max-width:760px){.preset-tabs button{min-height:96px}.preset-tabs button span{font-size:12px}.preset-tabs small{font-size:10px}.workspace-heading{margin-top:16px}.preset-mode button{min-height:44px}.inline-editor .editor-heading{padding:0 0 15px}.inline-editor .editor-scroll{padding:0}.inline-editor .editor-footer{padding:13px 0 0}.mode-help,.workspace-status{font-size:14px}.preset-dynamics>summary{font-size:16px}}
+@media(max-width:390px){.preset-tabs button span{font-size:10.5px}.preset-tabs small{font-size:9px}.preset-tabs{gap:4px}.workspace-heading h2{font-size:16px}}

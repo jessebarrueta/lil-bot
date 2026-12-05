@@ -165,6 +165,7 @@ jobs:
           path: |
             build/amp/Testing/Temporary/*.log
             build/amp/validation/*.log
+            build/amp/validation/*.png
           if-no-files-found: ignore
           retention-days: 30
 

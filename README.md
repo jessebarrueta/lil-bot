@@ -48,23 +48,31 @@ COOP/COEP headers and reloads once where the host does not supply them.
 **[Play QUAD](https://enormousbrain.com/lil-bot/amps/playground/)** · [Meet the amp collection](https://enormousbrain.com/lil-bot/amps/)
 
 QUAD brings the same tactile design to a browser instrument: an interactive 3D amp,
-two selectable effect chains, an A/B morph slider, and clean comparison. Play
+five editable preset tabs, Single/Blend modes, an A/B morph slider, and clean comparison. Play
 Jesse’s guitar stem from “Weird & Pretty,” follow its Spotify link, try the
 synthesized demo, or open your own audio.
 
-Customize A/B opens a small slide-out editor with independent drive/fuzz, tone
-filter, delay, and reverb controls. Knobs and sliders apply edits as you move them;
-delay can use a manual time or a tempo division. In Dynamics, adjust the gate and
-compressor, then drag the six-stage signal chain or use Earlier/Later to reorder
-it. A gate after delay or reverb can deliberately chop the tails. Reordering
-rebuilds effect history with a short transition.
+Each preset tab offers **Single** for one effect chain or **Blend** for A/B
+with Morph. Customize the effects inside the selected preset: drive/fuzz,
+tone filter, delay, reverb, pitch, and guitar synth. Single retains B and its
+Morph position for switching back to Blend. Knobs and sliders apply edits as
+you move them; delay can use a manual time or a tempo division. Open Dynamics
+inside the Tone workspace to adjust the gate and compressor, then drag the eight-stage signal chain or use
+Earlier/Later to reorder it. A gate after delay or reverb can deliberately
+chop the tails. Reordering rebuilds effect history with a short transition.
 
-Save complete sounds—including both sides’ parameters and signal order—in a
-browser-local library, then assign any five to the performance bank. Optional
+Save complete sounds—including Single/Blend mode, both sides’ parameters and
+signal order—in a browser-local library, then assign any five to the
+performance bank from **Library**. Edits to an active preset stay in its tab. Optional
 on-device hand tracking maps one to five fingers to those slots; a closed fist
 bypasses effects. Touch and keyboard controls work too. Presets change immediately
 by default. The optional “On the next bar” switch in Tone and Camera starts off
 each visit and syncs changes to beat one when playback has a known BPM.
+
+The [native alpha downloads](https://enormousbrain.com/lil-bot/amps/plugin-alpha/#downloads)
+include Live and Studio VST3 plug-ins and macOS Audio Units. Alpha.4 exchanges
+version 2 sound and five-slot bank files with the playground and continues to
+read alpha.3 version 1 files. [Native plug-in guide](native/amp-playground/README.md).
 
 The app falls back to an interactive illustration when WebGL2 is unavailable.
 

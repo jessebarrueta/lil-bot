@@ -1,10 +1,11 @@
 # Amp Playground — native plug-ins
 
-**Version 0.1.0-alpha.3 · ALPHA / PRE-RELEASE**
+**Version 0.1.0-alpha.4 · ALPHA / PRE-RELEASE**
 
 The native instrument from Enormous Brain's Amp Playground: two independent
-guitar effect chains, a continuous A/B morph fader, and a two-oscillator guitar
-synth. This directory builds real VST3 plug-ins and macOS Audio Units from a
+guitar effect chains, five editable presets with Single/Blend modes, a
+continuous A/B morph fader, and a two-oscillator guitar synth. This directory
+builds real VST3 plug-ins and macOS Audio Units from a
 portable C++17 DSP engine and a JUCE editor. The DAW supplies audio directly.
 
 ## Choose the version for the job
@@ -17,7 +18,8 @@ portable C++17 DSP engine and a JUCE editor. The DAW supplies audio directly.
 | Fixed processing buffer at 48 kHz | **0 samples** | **2,048 samples / 42.67 ms** |
 | Main purpose | Playing and recording guitar | Editing/mixing recorded tracks |
 
-Both versions expose the same 64 parameter IDs. Live's original-audio pitch
+Both versions expose the same 65 parameter IDs. The 64 released IDs and their
+indices are unchanged; `tone.mode` is appended. Live's original-audio pitch
 controls remain in the contract for compatible snapshots, but are disabled in
 its editor and have no audible effect. They do not secretly activate a slower
 processor. The synth's oscillator octaves work in Live. The two products have
@@ -55,17 +57,28 @@ key, external service or camera. It also processes an existing guitar region.
 
 ### Controls
 
-- **Morph:** continuously crossfades two separately running chains. A and B
+- **Five preset tabs:** select a tab to play and edit its sound. Direct control
+  edits stay in that preset when you switch tabs. The presets are embedded in
+  the DAW session, not pointers to mutable factory data. Ordinary DAW
+  automation changes the playing sound without overwriting a saved preset.
+- **Single / Blend:** each preset chooses one effect chain or two. Single
+  plays A; Blend exposes A and B plus Morph. B's settings and the Morph
+  position are retained in Single, ready for a return to Blend. Morph
+  automation cannot make hidden B audible in Single.
+- **Morph:** in Blend, continuously crossfades two separately running chains. A and B
   keep their own synth, filter, echo and room histories. The gain law is
   linear, as in the playground; the center does not boost identical signals.
 - **Factory sounds:** the 13 playground sounds plus **Deep current**, an
   original starting point for the Deep direction discussed with Jesse.
-  It is not a clone or an imported GS-5 preset.
-- **Five performance slots:** load a slot with one click. Enable Store, then
-  choose a slot to capture all tone controls and the complete stage order.
-  Slots are embedded in the DAW session, not pointers to mutable factory data.
+  It is not a clone or an imported GS-5 preset. Choosing a factory sound while
+  a preset tab is active replaces that tab's sound; without an active tab it
+  loads a separate current sound.
+- **Store:** choose a destination tab to capture the complete current sound,
+  including its mode and stage order. Use it to copy a sound to another tab
+  or deliberately capture the current result of DAW automation.
 - **Effects / Synth voice / Synth shape / Pitch / Dynamics:** edit each side
-  independently, with shared gate and compressor settings. The eight-stage
+  independently in Blend, or edit the single A chain in Single, with shared
+  gate and compressor settings. The eight-stage
   strip moves stages earlier or later; a gate after reverb can chop its tail.
 - **Clean comparison:** skips the effect chains but retains the input trim,
   final peak shaping and output control. The DAW's own bypass is separate,
@@ -82,22 +95,30 @@ key, external service or camera. It also processes an existing guitar region.
 The **Presets** page exchanges settings with the browser playground and with
 other Live or Studio instances:
 
-- **Rename current** gives the current sound a name. **Export sound...** writes
+- **Rename current** gives the current sound a name and updates the active
+  preset tab's name when one is selected. **Export sound...** writes
   its complete settings to an `.amp-preset.json` file; **Import sound...**
-  loads one immediately.
+  loads one immediately, replacing the active tab's sound when there is one.
 - **Export bank...** writes the five stored slot snapshots and their names to
-  an `.amp-bank.json` file. Store current edits in a slot before exporting if
-  you want those edits in the bank.
+  an `.amp-bank.json` file. Direct edits to a selected tab are already included.
+  Use Store first to include an unassigned current sound or capture the
+  complete currently automated settings.
 - **Import bank...** replaces the five saved slots together, without changing
-  the sound currently playing. Recall a slot when you are ready to hear it.
+  the sound currently playing. It detaches the current editor from the new
+  bank; select a tab when you are ready to hear and edit it.
   The imported bank name and slots are retained in the DAW session.
 
-Files include both chains, the guitar synth, gate/compressor, Morph, and the
+Files include Single/Blend mode, both chains, the guitar synth, gate/compressor, Morph, and the
 complete eight-stage order. Output gain and Clean comparison stay local;
 neither a file export nor an import includes audio, camera settings, or device
 configuration.
 
-In the browser's **Presets** panel, use **Download current tone** or
+New exports use format version 2 with 63 portable parameters. Version 1 files
+from alpha.3 still import and retain their previous Blend behavior. Alpha.3
+cannot read version 2 files; update both products to exchange new exports.
+Older DAW sessions also retain Blend behavior when their state has no mode.
+
+In the browser's **Library** panel, use **Download current tone** or
 **Download five-slot bank**. **Import tone or bank** shows a preview before
 you add a sound to the browser library or replace the five slots. Loading an
 imported browser library sound is a separate action. The native and browser
@@ -158,10 +179,12 @@ are separate controls. Studio's pitch pedal transposes the incoming audio,
 including multiple pitches, without using the synth's note detector; its
 spectral window can soften transients or color the sound.
 
-In Logic, show automation, choose this Audio Unit's **Morph** parameter and
+In Blend mode in Logic, show automation, choose this Audio Unit's **Morph** parameter and
 draw or record its curve. The same parameter controls the editor, DSP and
 saved session. The editor sends proper automation gestures; the engine
 smooths continuous morph changes with the playground's 18 ms time constant.
+Single/Blend is also a host parameter. Direct editor changes update the
+selected tab's saved fields; automation playback does not rewrite that bank.
 
 ## Implementation and current boundaries
 

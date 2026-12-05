@@ -6,7 +6,7 @@
 // Portable sounds exclude monitoring levels, Clean, audio and device state.
 namespace amp::presetfile {
 constexpr std::size_t maxFileBytes = 128 * 1024;
-constexpr int version = 1;
+constexpr int version = 2;
 struct Tone {
     juce::String name;
     amp::Snapshot snapshot { amp::defaultValues(), amp::defaultOrder };

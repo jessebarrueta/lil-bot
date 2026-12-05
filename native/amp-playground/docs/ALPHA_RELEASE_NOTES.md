@@ -1,20 +1,34 @@
-# Amp Playground 0.1.0-alpha.3
+# Amp Playground 0.1.0-alpha.4
 
-This alpha adds **portable sound files, five-slot banks, and diagnostic
-reports** to Amp Playground Live and Studio. Sounds can now move between the
-browser playground and native plug-ins while retaining both chains, synth
-settings, shared dynamics, Morph, and the complete effect order.
+**ALPHA / PRE-RELEASE**
 
-- Open the new **Presets** page to rename the current sound, export or import
-  an `.amp-preset.json` sound, or export or import an `.amp-bank.json` bank.
-  A native sound import loads immediately. A bank import replaces the five
-  saved slots and their names without changing the sound currently playing;
-  recall a slot when ready.
-- Bank exports use the five stored snapshots. Store current edits in a slot
-  first to include them. Imported banks and their names persist in DAW sessions.
-- In the browser's **Presets** panel, download the current tone or five-slot
-  bank, or import a file and review its preview before adding a sound to the
-  library or replacing the slots.
+This alpha makes the **five preset slots editable tabs**, each with a
+**Single / Blend** choice and its sound controls. The browser playground and
+native Live/Studio plug-ins share the same mode and portable-file contract.
+
+- **Single** plays one effect chain, A. **Blend** exposes A and B with the
+  Morph control. Switching to Single retains B's settings and the Morph
+  position, so returning to Blend restores that mix. Morph automation cannot
+  bring hidden B into the audio while Single is selected.
+- Direct edits to an active preset tab stay with that preset when you switch
+  tabs or recall it with keys or camera gestures. Ordinary DAW automation
+  changes the current sound without overwriting the saved slot. **Store**
+  remains available to capture the complete current sound or copy it to a
+  chosen slot.
+- Portable `.amp-preset.json` sounds and `.amp-bank.json` banks now export
+  **format version 2**, including Single/Blend mode. Both importers still read
+  alpha.3 version 1 files as Blend, preserving their previous A/B behavior.
+  Alpha.3 cannot read version 2 files; update both ends before exchanging new
+  exports.
+- **Import bank...** replaces the five saved slots and their names without
+  changing the sound currently playing. Editing stays detached from the new
+  bank until you select a tab or deliberately store the current sound.
+  Bank exports use the saved tab sounds; their names and settings persist in
+  DAW sessions.
+- The native **Presets** page retains sound/bank import and export and
+  diagnostic reports. A native sound import loads immediately. The browser's
+  **Library** page previews a file before adding a sound to its library or
+  replacing its five slots; Dynamics and signal order are inside Tone.
 - Output gain and Clean comparison stay local. Files contain settings and
   names, without audio, camera state, credentials, or device configuration.
   Invalid or incompatible files are rejected before any sound or slot changes.
@@ -35,7 +49,9 @@ selects Clean. The optional camera companion works offline with its embedded
 runtime and model; frames remain in the browser. Keep the companion visible
 while tracking. Native audio and number keys do not require a camera.
 
-The two native products retain their existing DSP modes and 64 parameter IDs:
+The two native products retain their existing DSP modes. All **64 released
+parameter IDs and indices** remain stable; the new `tone.mode` parameter is
+appended, for 65 host parameters and 63 portable parameters:
 
 - **Live:** no added fixed processing buffer; original-audio spectral pitch is
   omitted. Synth oscillator octaves remain available.

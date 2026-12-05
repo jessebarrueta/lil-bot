@@ -7,6 +7,7 @@
 #include <set>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace {
 void check(bool condition, const char* description) { if (!condition) throw std::runtime_error(description); }
@@ -18,14 +19,23 @@ float get(AmpAudioProcessor& processor, std::size_t index) { return processor.pa
 
 void parameterContract() {
     AmpAudioProcessor processor;
-    check(processor.getParameters().size() == 64, "Expected all 64 automatable parameters");
+    check(processor.getParameters().size() == 65, "Expected the released 64 parameters plus appended tone.mode");
     std::set<juce::String> ids;
     for (const auto& spec : amp::parameterSpecs()) {
         auto* parameter = processor.parameters.getParameter(spec.id);
         check(parameter != nullptr && parameter->isAutomatable(), "Missing automatable native parameter");
         check(ids.insert(parameter->paramID).second, "Duplicate immutable parameter ID");
-        check(parameter->getVersionHint() == 1, "AU version hints must be stable and nonzero");
+        check(parameter->getVersionHint() == (parameter->paramID == "tone.mode" ? 2 : 1), "Released AU hints must remain 1 and the appended mode must use hint 2");
     }
+    for (const auto& boundary : std::array<std::pair<const char*, int>, 10> {{
+            { "morph", 0 }, { "output.gain", 1 }, { "effects.bypass", 2 },
+            { "a.drive", 3 }, { "a.synth.glide", 27 }, { "b.drive", 28 },
+            { "b.synth.glide", 52 }, { "gate.enabled", 53 }, { "compressor.makeup", 63 }, { "tone.mode", 64 } }})
+        check(processor.parameters.getParameter(boundary.first)->getParameterIndex() == boundary.second,
+              "Adding Single/Blend changed a released automation index");
+    auto* mode = processor.parameters.getParameter("tone.mode");
+    check(mode->getText(0.f, 32) == "Single" && mode->getText(1.f, 32) == "Blend",
+          "Single/Blend automation uses the wrong values or labels");
     auto layout = processor.getBusesLayout();
     layout.inputBuses.getReference(0) = juce::AudioChannelSet::mono();
     layout.outputBuses.getReference(0) = juce::AudioChannelSet::mono();
@@ -86,6 +96,89 @@ void stateAndSlots() {
     check(get(restored, amp::Morph) == before, "Malformed state changed sound");
     restored.moveStage(-1, 99);
     check(restored.getStageOrder() == order, "Invalid routing change accepted");
+}
+
+void editablePresetTabs() {
+    AmpAudioProcessor processor;
+    check(processor.getEditingSlot() == -1, "A detached initial sound was assigned to a tab without choosing it");
+    processor.recallSlot(0);
+    check(processor.getEditingSlot() == 0, "Recalling a tab did not establish its editing identity");
+    set(processor, amp::Morph, .36f);
+    processor.recordEditorParameterEdit(amp::Morph, .36f);
+    const float savedMorph = get(processor, amp::Morph);
+    set(processor, amp::Morph, .87f); // Simulate host automation, with no editor-origin callback.
+    set(processor, amp::sideIndex(0, amp::Drive), .74f);
+    processor.recordEditorParameterEdit(amp::sideIndex(0, amp::Drive), .74f);
+    set(processor, amp::ToneMode, 0.f);
+    processor.recordEditorParameterEdit(amp::ToneMode, 0.f);
+    set(processor, amp::sideIndex(1, amp::DelayFeedback), .71f);
+    processor.recordEditorParameterEdit(amp::sideIndex(1, amp::DelayFeedback), .71f);
+    processor.moveStage(0, 7);
+    const auto savedOrder = processor.getStageOrder();
+    juce::String message, error;
+    check(processor.renameCurrentPreset("Saved single", message), "Active tab could not be renamed");
+    check(processor.getEditingSlot() == 0 && processor.getSelectedSlot() == -1,
+          "An automated current tone displaced its editing tab identity");
+    processor.recallSlot(1);
+    check(processor.getEditingSlot() == 1 && get(processor, amp::ToneMode) == 1.f,
+          "Editing Single in one tab changed another tab");
+    processor.recallSlot(0);
+    check(get(processor, amp::ToneMode) == 0.f && get(processor, amp::Morph) == savedMorph,
+          "Single mode was lost, or unrelated host Morph automation was captured in the tab");
+    check(std::abs(get(processor, amp::sideIndex(0, amp::Drive)) - .74f) < 1e-5f
+          && std::abs(get(processor, amp::sideIndex(1, amp::DelayFeedback)) - .71f) < 1e-5f,
+          "Explicit edits or retained hidden chain settings were lost when switching tabs");
+    check(processor.getStageOrder() == savedOrder && processor.getSlotName(0) == "Saved single",
+          "Tab routing or name was not remembered");
+
+    set(processor, amp::ToneMode, 1.f); // Automation changes the current sound, not the stored mode.
+    juce::MemoryBlock bytes;
+    processor.getStateInformation(bytes);
+    AmpAudioProcessor restored;
+    restored.setStateInformation(bytes.getData(), static_cast<int>(bytes.getSize()));
+    check(restored.getEditingSlot() == 0 && get(restored, amp::ToneMode) == 1.f,
+          "The editing tab or automated current mode was lost on DAW restore");
+    restored.recallSlot(0);
+    check(get(restored, amp::ToneMode) == 0.f, "DAW save captured automation over the stored Single mode");
+
+    juce::MemoryBlock beforeRejected, afterRejected;
+    restored.getStateInformation(beforeRejected);
+    restored.recordEditorParameterEdit(amp::OutputGain, 0.f);
+    restored.recordEditorParameterEdit(amp::EffectsBypass, 1.f);
+    restored.recordEditorParameterEdit(amp::parameterCount, 1.f);
+    std::thread worker([&] { restored.recordEditorParameterEdit(amp::ToneMode, 1.f); });
+    worker.join();
+    restored.getStateInformation(afterRejected);
+    check(beforeRejected == afterRejected, "A monitoring, invalid, or worker-thread edit modified the bank");
+
+    restored.chooseFactoryForEditingSlot(13);
+    check(restored.getEditingSlot() == 0 && restored.getSlotName(0) == "Deep current",
+          "Choosing a factory sound did not replace the current editing tab");
+    set(processor, amp::ToneMode, 0.f);
+    const auto singleFile = processor.exportPresetFile("Imported single", false, error);
+    check(restored.importPresetFile(singleFile, false, message), "Could not import a sound into an editing tab");
+    check(restored.getEditingSlot() == 0 && restored.getSlotName(0) == "Imported single" && get(restored, amp::ToneMode) == 0.f,
+          "Explicit sound import did not replace the active tab");
+    const auto bank = restored.exportPresetFile("Imported bank", true, error);
+    const float playingMorph = get(restored, amp::Morph), playingMode = get(restored, amp::ToneMode);
+    check(restored.importPresetFile(bank, true, message), "Could not import a tab bank");
+    check(restored.getEditingSlot() == -1 && get(restored, amp::Morph) == playingMorph
+          && get(restored, amp::ToneMode) == playingMode, "Bank import attached the current sound to a new tab or changed it");
+
+    // A real alpha.3 session lacks both tone.mode and the editing-slot property.
+    const auto xml = juce::AudioProcessor::getXmlFromBinary(bytes.getData(), static_cast<int>(bytes.getSize()));
+    auto legacy = juce::ValueTree::fromXml(*xml);
+    legacy.removeProperty("editingSlot", nullptr);
+    for (auto snapshot : legacy) snapshot.removeChild(snapshot.getChildWithProperty("id", "tone.mode"), nullptr);
+    juce::MemoryBlock legacyBytes;
+    juce::AudioProcessor::copyXmlToBinary(*legacy.createXml(), legacyBytes);
+    restored.setStateInformation(legacyBytes.getData(), static_cast<int>(legacyBytes.getSize()));
+    check(restored.getEditingSlot() == -1 && get(restored, amp::ToneMode) == 1.f,
+          "A legacy current sound did not default to detached Blend mode");
+    for (int i = 0; i < 5; ++i) {
+        restored.recallSlot(i);
+        check(get(restored, amp::ToneMode) == 1.f, "A legacy saved slot did not default to Blend mode");
+    }
 }
 
 void performanceControls() {
@@ -184,7 +277,7 @@ void performanceControls() {
     const auto xml = juce::AudioProcessor::getXmlFromBinary(after.getData(), static_cast<int>(after.getSize()));
     check(xml != nullptr, "Performance state is not valid XML");
     const auto state = juce::ValueTree::fromXml(*xml);
-    check(state.getNumProperties() == 4 && state.hasProperty("schema") && state.hasProperty("name") && state.hasProperty("bankName") && state.hasProperty("selectedSlot"),
+    check(state.getNumProperties() == 5 && state.hasProperty("schema") && state.hasProperty("name") && state.hasProperty("bankName") && state.hasProperty("selectedSlot") && state.hasProperty("editingSlot"),
           "Transient camera/session state entered project properties");
     check(state.getNumChildren() == 7, "Transient camera/session state entered project children");
     for (const auto& child : state) {
@@ -242,8 +335,8 @@ void portablePresetFiles() {
     sameValues(soundDocument.tones.front().snapshot, original, false);
     const auto json = juce::JSON::parse(sound);
     const auto parameters = json["tones"][0]["parameters"];
-    check(parameters.getDynamicObject() != nullptr && parameters.getDynamicObject()->getProperties().size() == 62,
-          "Portable sound must contain exactly 62 musical parameters");
+    check(parameters.getDynamicObject() != nullptr && parameters.getDynamicObject()->getProperties().size() == 63,
+          "Portable sound must contain exactly 63 musical parameters");
     check(!parameters.hasProperty("output.gain") && !parameters.hasProperty("effects.bypass"), "Local monitoring settings leaked into a portable file");
     std::array<juce::String, 5> originalSlotNames;
     for (int i = 0; i < 5; ++i) originalSlotNames[static_cast<std::size_t>(i)] = target.getSlotName(i);
@@ -300,7 +393,7 @@ void portablePresetFiles() {
 
     std::vector<juce::String> rejected { "{", sound.substring(0, sound.length() / 2) };
     auto future = juce::JSON::parse(sound);
-    future.getDynamicObject()->setProperty("version", 2);
+    future.getDynamicObject()->setProperty("version", 3);
     rejected.push_back(juce::JSON::toString(future));
     auto missing = juce::JSON::parse(sound);
     missing["tones"][0]["parameters"].getDynamicObject()->removeProperty("morph");
@@ -351,9 +444,10 @@ void portablePresetFiles() {
         source.storeSlot(i);
         bankSnapshots[static_cast<std::size_t>(i)] = snapshotOf(source);
     }
-    // Bank files use the stored slots, even if the current sound has new edits.
+    // Host automation does not overwrite a tab. Explicit editor routing does.
     set(source, amp::Morph, .99f);
     source.moveStage(0, 7);
+    bankSnapshots.back().order = source.getStageOrder();
     const auto bank = source.exportPresetFile("Travel bank", true, error);
     amp::presetfile::Document bankDocument;
     check(bank.isNotEmpty() && amp::presetfile::parse(bank, bankDocument).wasOk()
@@ -420,7 +514,7 @@ void portablePresetFiles() {
 
     target.prepareToPlay(48000.0, 64);
     const auto report = target.getDiagnosticReport();
-    check(report.contains("Version: 0.1.0-alpha.3") && report.contains("Sample rate: 48000 Hz")
+    check(report.contains("Version: 0.1.0-alpha.4") && report.contains("Sample rate: 48000 Hz")
         && report.contains("Maximum block: 64 samples") && report.contains("Host: ") && report.contains(target.getName()),
           "Diagnostic report omitted useful version, host or audio data");
     check(!report.contains("Portable slot") && !report.contains("Travel bank") && !report.contains("http://")
@@ -554,8 +648,9 @@ int main() {
     try {
         parameterContract(); std::cout << "PASS: stable parameters and supported bus layouts\n";
         stateAndSlots(); std::cout << "PASS: complete session, routing and slot state; malformed-state handling\n";
+        editablePresetTabs(); std::cout << "PASS: isolated editable tabs, Single/Blend persistence, automation isolation and legacy migration\n";
         performanceControls(); std::cout << "PASS: camera/keyboard performance commands, host notifications and transient-state isolation\n";
-        portablePresetFiles(); std::cout << "PASS: portable sounds and banks, 62 values/routes, monitoring isolation, host reentry, rollback and session restore\n";
+        portablePresetFiles(); std::cout << "PASS: portable sounds and banks, 63 values/routes, monitoring isolation, host reentry, rollback and session restore\n";
         audioContract(); std::cout << "PASS: changing host blocks, rates, automation, fixed latency and aligned unity bypass\n";
         delayTempoFallback(); std::cout << "PASS: manual delay fallback and known host tempo from the first audio sample\n";
         return 0;

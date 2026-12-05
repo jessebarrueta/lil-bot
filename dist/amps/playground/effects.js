@@ -1,5 +1,7 @@
 // Complete, bounded sound settings shared by the editor, engine, and library.
 // The models provide starting points; each A/B side keeps its own settings.
+export const normalizeMode = value => value === 'single' ? 'single' : 'blend';
+export const effectiveMorph = sound => normalizeMode(sound.mode) === 'single' ? 0 : sound.morph;
 export const SYNTH_DEFAULTS = Object.freeze({
   synthEnabled: false,
   synthMix: 0.65,

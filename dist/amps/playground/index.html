@@ -23,42 +23,90 @@
       <div class="intro"><p class="eyebrow">SOUND OBJECTS / QUAD</p><h1>Find your little<br>wall of sound<span>.</span></h1><p>One riff. Two tones. Somewhere<br class="desktop-break"> in between is your sound.</p></div>
       <div class="panel-tabs" role="tablist" aria-label="Amp controls">
         <button id="tab-tone" role="tab" aria-selected="true" aria-controls="panel-tone" data-panel="tone">Tone</button>
-        <button id="tab-dynamics" role="tab" aria-selected="false" aria-controls="panel-dynamics" data-panel="dynamics" tabindex="-1">Dynamics</button>
-        <button id="tab-presets" role="tab" aria-selected="false" aria-controls="panel-presets" data-panel="presets" tabindex="-1">Presets</button>
+        <button id="tab-presets" role="tab" aria-selected="false" aria-controls="panel-presets" data-panel="presets" tabindex="-1">Library</button>
         <button id="tab-loop" role="tab" aria-selected="false" aria-controls="panel-loop" data-panel="loop" tabindex="-1">Loop</button>
         <button id="tab-camera" role="tab" aria-selected="false" aria-controls="panel-camera" data-panel="camera" tabindex="-1">Camera</button>
       </div>
       <div class="panel-scroll">
         <section id="panel-tone" role="tabpanel" aria-labelledby="tab-tone">
-          <div class="section-heading"><h2>Make a little noise</h2><button class="text-button" id="reset-tone">Reset tone</button></div>
-          <div class="tone-pair">
-            <div class="tone-slot"><label for="preset-a"><span class="slot-letter">A</span> Tone A</label><div class="select-wrap"><select id="preset-a" aria-describedby="description-a"><option value="clean">Clean slate</option><option value="warm" selected>Warm glow</option><option value="fuzz">Velvet fuzz</option><option value="space">Space walk</option></select></div><p id="description-a">Soft drive. A little warmth.</p></div>
-            <div class="tone-slot"><label for="preset-b"><span class="slot-letter">B</span> Tone B</label><div class="select-wrap"><select id="preset-b" aria-describedby="description-b"><option value="clean">Clean slate</option><option value="warm">Warm glow</option><option value="fuzz">Velvet fuzz</option><option value="space" selected>Space walk</option></select></div><p id="description-b">Drifting echoes. Room to wander.</p></div>
+          <div class="cue-heading"><h2>Your five presets</h2><button id="arrange-presets" class="text-button">Choose sounds</button></div>
+          <div class="cue-buttons preset-tabs" role="tablist" aria-label="Editable preset slots">
+            <button id="preset-tab-1" data-slot="1" role="tab" aria-selected="false" aria-controls="preset-workspace" tabindex="0"><kbd>1</kbd><span>Warm room</span><small data-slot-mode>Blend</small></button>
+            <button id="preset-tab-2" data-slot="2" role="tab" aria-selected="false" aria-controls="preset-workspace" tabindex="-1"><kbd>2</kbd><span>Velvet fuzz</span><small data-slot-mode>Blend</small></button>
+            <button id="preset-tab-3" data-slot="3" role="tab" aria-selected="false" aria-controls="preset-workspace" tabindex="-1"><kbd>3</kbd><span>Orbit</span><small data-slot-mode>Blend</small></button>
+            <button id="preset-tab-4" data-slot="4" role="tab" aria-selected="false" aria-controls="preset-workspace" tabindex="-1"><kbd>4</kbd><span>Fuzz in space</span><small data-slot-mode>Blend</small></button>
+            <button id="preset-tab-5" data-slot="5" role="tab" aria-selected="false" aria-controls="preset-workspace" tabindex="-1"><kbd>5</kbd><span>Glass house</span><small data-slot-mode>Blend</small></button>
           </div>
-          <div class="customize-pair"><button class="customize-tone" data-edit-tone="a" aria-controls="effect-editor" aria-expanded="false"><i aria-hidden="true"></i>Customize A</button><button class="customize-tone" data-edit-tone="b" aria-controls="effect-editor" aria-expanded="false"><i aria-hidden="true"></i>Customize B</button></div>
-          <div class="morph-panel">
+          <div id="preset-workspace" role="tabpanel" aria-labelledby="workspace-name">
+            <div class="workspace-heading"><h2 id="workspace-name">Current sound</h2><button class="text-button" id="reset-tone">Reset tone</button></div>
+            <div class="preset-mode" role="radiogroup" aria-label="Preset mode"><button id="mode-single" data-tone-mode="single" role="radio" aria-checked="false" tabindex="-1">Single</button><button id="mode-blend" data-tone-mode="blend" role="radio" aria-checked="true">Blend</button></div>
+            <p id="mode-help" class="mode-help">Blend two sounds with the orange slider. Each side has its own effect settings.</p>
+            <p id="workspace-status" class="workspace-status">Choose a preset tab to edit its saved sound.</p>
+          <div class="morph-panel" id="blend-controls">
             <div class="section-heading"><label for="morph">Find the in-between</label><output id="morph-value" for="morph">50 / 50</output></div>
             <input id="morph" type="range" min="0" max="100" step="1" value="50" aria-valuetext="50 percent Tone A, 50 percent Tone B">
             <div class="morph-endpoints"><span><b>A</b> <span id="morph-a-name">Warm glow</span></span><span><span id="morph-b-name">Space walk</span> <b>B</b></span></div>
           </div>
           <button id="bypass" class="clean-button" aria-pressed="false"><span class="compare-icon" aria-hidden="true"><i></i><i></i></span><span id="bypass-label">Compare clean</span><kbd>C</kbd></button>
-          <div class="cue-heading"><h2>Your five slots</h2><button id="arrange-presets" class="text-button">Arrange</button></div>
-          <div class="cue-buttons" aria-label="Performance preset slots">
-            <button data-slot="1"><kbd>1</kbd><span>Warm room</span></button>
-            <button data-slot="2"><kbd>2</kbd><span>Velvet fuzz</span></button>
-            <button data-slot="3"><kbd>3</kbd><span>Orbit</span></button>
-            <button data-slot="4"><kbd>4</kbd><span>Fuzz in space</span></button>
-            <button data-slot="5"><kbd>5</kbd><span>Glass house</span></button>
-          </div>
-          <div class="preset-timing">
-            <div class="preset-timing-heading"><span>On the next bar</span><button id="bar-sync-tone" class="effect-switch" data-bar-sync role="switch" aria-checked="false" aria-label="Change presets on the next bar" aria-describedby="cue-mode"><span>Off</span><i aria-hidden="true"></i></button></div>
-            <p class="cue-mode" id="cue-mode">Presets change immediately. Enable to wait for beat 1.</p>
-          </div>
-          <div class="cue-readout"><div><span>NOW</span><strong id="now-tone">A + B</strong></div><div><span>NEXT</span><strong id="next-tone">—</strong></div><button id="cancel-cue" class="text-button" hidden>Cancel</button></div>
-          <p class="panel-hint">Keys or fingers 1–5 recall your assigned sounds. Closed fist turns all effects off. Fill the five slots from your preset library.</p>
-        </section>
-
-        <section id="panel-dynamics" role="tabpanel" aria-labelledby="tab-dynamics" hidden>
+<section id="effect-editor" class="effect-editor inline-editor" role="region" aria-labelledby="editor-title">
+    <header class="editor-heading"><h3 id="editor-title">Customize Tone A</h3><div class="editor-side" role="group" aria-label="Tone to customize"><button data-editor-side="a" aria-pressed="true">Tone A</button><button data-editor-side="b" aria-pressed="false">Tone B</button></div></header>
+    <div class="editor-scroll">
+      <label class="field-label" for="editor-model">Starting tone</label><div class="select-wrap"><select id="editor-model"></select></div>
+      <div class="editor-knobs">
+        <div class="knob-control"><span id="drive-label">Drive / fuzz</span><div class="effect-knob" id="drive-knob" role="slider" tabindex="0" aria-labelledby="drive-label" aria-describedby="knob-help" aria-valuemin="0" aria-valuemax="100" aria-valuenow="24" data-knob="drive" data-max="100"><i></i></div><output id="drive-amount">24%</output></div>
+        <div class="knob-control"><span id="reverb-label">Reverb</span><div class="effect-knob" id="reverb-knob" role="slider" tabindex="0" aria-labelledby="reverb-label" aria-describedby="knob-help" aria-valuemin="0" aria-valuemax="80" aria-valuenow="15" data-knob="reverb" data-max="80"><i></i></div><output id="reverb-amount">15%</output></div>
+      </div>
+      <p class="knob-help" id="knob-help">Drag knobs up or down. Arrow keys fine-tune.</p>
+      <div class="editor-section"><div class="parameter"><div><label for="effect-tone">Tone filter</label><output id="effect-tone-value" for="effect-tone"></output></div><input id="effect-tone" data-effect="tone" type="range" min="200" max="12000" step="50" value="3900"></div><p class="editor-help">Lower for a darker sound. Higher for more bite.</p></div>
+      <section class="synth-section pitch-section" aria-labelledby="pitch-title">
+        <div class="synth-heading"><h3 id="pitch-title">Pitch / octave</h3><button id="pitch-enabled" class="effect-switch" role="switch" aria-checked="false" aria-label="Pitch and octave effect" aria-controls="pitch-controls" aria-describedby="pitch-help"><span>Off</span><i aria-hidden="true"></i></button></div>
+        <p id="pitch-help" class="editor-help">Lower or raise the guitar itself, with fine tuning between semitones.</p>
+        <div id="pitch-controls" hidden>
+          <div class="parameter"><div><label for="effect-pitchSemitones">Semitones</label><output id="effect-pitchSemitones-value" for="effect-pitchSemitones"></output></div><input id="effect-pitchSemitones" data-effect="pitchSemitones" type="range" min="-24" max="12" step="1" value="-12" aria-describedby="pitch-interval"></div>
+          <p id="pitch-interval" class="editor-help">One octave down.</p>
+          <div class="parameter"><div><label for="effect-pitchCents">Fine tuning</label><output id="effect-pitchCents-value" for="effect-pitchCents"></output></div><input id="effect-pitchCents" data-effect="pitchCents" type="range" min="-100" max="100" step="1" value="0"></div>
+          <div class="parameter"><div><label for="effect-pitchMix">Shifted blend</label><output id="effect-pitchMix-value" for="effect-pitchMix"></output></div><input id="effect-pitchMix" data-effect="pitchMix" type="range" min="0" max="100" step="1" value="100" data-scale="100"></div>
+          <p class="editor-help">For blended octaves or echo-heavy chains, keep Guitar synth first. A 100% pitch shift can go before it.</p>
+        </div>
+      </section>
+      <section class="synth-section" aria-labelledby="synth-title">
+        <div class="synth-heading"><h3 id="synth-title">Guitar synth</h3><button id="synth-enabled" class="effect-switch" role="switch" aria-checked="false" aria-label="Guitar synth" aria-controls="synth-controls" aria-describedby="synth-help"><span>Off</span><i aria-hidden="true"></i></button></div>
+        <p id="synth-help" class="editor-help">Two oscillators follow your guitar. Best with clean, single-note melodies; chords can jump between notes.</p>
+        <div id="synth-controls" hidden>
+          <div class="parameter"><div><label for="effect-synthMix">Synth blend</label><output id="effect-synthMix-value" for="effect-synthMix"></output></div><input id="effect-synthMix" data-effect="synthMix" type="range" min="0" max="100" step="1" value="65" data-scale="100"></div>
+          <div class="synth-oscillator" role="group" aria-labelledby="synth-oscillator-1"><h4 id="synth-oscillator-1">Oscillator 1</h4><div class="synth-choices">
+            <div><label class="field-label" for="synth-wave">Waveform</label><div class="select-wrap"><select id="synth-wave" data-effect-choice="synthWave"><option value="saw">Saw</option><option value="pulse">Square</option><option value="triangle">Triangle</option><option value="sine">Sine</option></select></div></div>
+            <div><label class="field-label" for="synth-octave">Octave</label><div class="select-wrap"><select id="synth-octave" data-effect-choice="synthOctave" data-value-type="number"><option value="-1">−1 · down</option><option value="0" selected>As played</option><option value="1">+1 · up</option></select></div></div>
+          </div></div>
+          <div class="synth-oscillator" role="group" aria-labelledby="synth-oscillator-2"><h4 id="synth-oscillator-2">Oscillator 2</h4><div class="synth-choices">
+            <div><label class="field-label" for="synth-wave2">Waveform</label><div class="select-wrap"><select id="synth-wave2" data-effect-choice="synthWave2"><option value="saw">Saw</option><option value="pulse">Square</option><option value="triangle">Triangle</option><option value="sine" selected>Sine</option></select></div></div>
+            <div><label class="field-label" for="synth-octave2">Octave</label><div class="select-wrap"><select id="synth-octave2" data-effect-choice="synthOctave2" data-value-type="number"><option value="-1">−1 · down</option><option value="0" selected>As played</option><option value="1">+1 · up</option></select></div></div>
+          </div><div class="parameter"><div><label for="effect-synthDetune">Detune</label><output id="effect-synthDetune-value" for="effect-synthDetune"></output></div><input id="effect-synthDetune" data-effect="synthDetune" type="range" min="-25" max="25" step="1" value="0" aria-label="Oscillator 2 detune"></div></div>
+          <div class="parameter"><div><label for="effect-synthOscMix">Oscillator balance</label><output id="effect-synthOscMix-value" for="effect-synthOscMix"></output></div><input id="effect-synthOscMix" data-effect="synthOscMix" type="range" min="0" max="100" step="1" value="35" data-scale="100"></div>
+          <div class="parameter"><div><label for="effect-synthCutoff">Synth filter</label><output id="effect-synthCutoff-value" for="effect-synthCutoff"></output></div><input id="effect-synthCutoff" data-effect="synthCutoff" type="range" min="120" max="8000" step="10" value="2600"></div>
+          <div class="parameter"><div><label for="effect-synthResonance">Resonance</label><output id="effect-synthResonance-value" for="effect-synthResonance"></output></div><input id="effect-synthResonance" data-effect="synthResonance" type="range" min="0.5" max="6" step="0.1" value="0.8"></div>
+          <details class="synth-detail"><summary>Envelope &amp; glide</summary>
+            <div class="parameter"><div><label for="effect-synthAttack">Attack</label><output id="effect-synthAttack-value" for="effect-synthAttack"></output></div><input id="effect-synthAttack" data-effect="synthAttack" type="range" min="2" max="400" step="1" value="10" data-scale="1000"></div>
+            <div class="parameter"><div><label for="effect-synthRelease">Release</label><output id="effect-synthRelease-value" for="effect-synthRelease"></output></div><input id="effect-synthRelease" data-effect="synthRelease" type="range" min="20" max="1200" step="10" value="160" data-scale="1000"></div>
+            <div class="parameter"><div><label for="effect-synthGlide">Glide</label><output id="effect-synthGlide-value" for="effect-synthGlide"></output></div><input id="effect-synthGlide" data-effect="synthGlide" type="range" min="0" max="200" step="1" value="35" data-scale="1000"></div>
+            <p class="editor-help">A longer attack swells into each note. Glide softens the move between pitches.</p>
+          </details>
+        </div>
+      </section>
+      <div class="editor-section"><h3>Delay</h3>
+        <div class="parameter"><div><label for="effect-delay">Mix</label><output id="effect-delay-value" for="effect-delay"></output></div><input id="effect-delay" data-effect="delay" type="range" min="0" max="80" step="1" value="8" data-scale="100"></div>
+        <div class="parameter"><div><label for="effect-feedback">Repeats</label><output id="effect-feedback-value" for="effect-feedback"></output></div><input id="effect-feedback" data-effect="feedback" type="range" min="0" max="80" step="1" value="19" data-scale="100"></div>
+        <div class="delay-sync-row"><span>Sync delay to BPM</span><button id="delay-sync" class="effect-switch" role="switch" aria-checked="true" aria-label="Sync delay to BPM"><span>On</span><i aria-hidden="true"></i></button></div>
+        <div id="delay-beat-control"><label class="field-label" for="delay-beats">Echo spacing</label><div class="select-wrap"><select id="delay-beats"><option value="0.25">Sixteenth note</option><option value="0.5">Eighth note</option><option value="0.75" selected>Dotted eighth</option><option value="1">Quarter note</option><option value="1.5">Dotted quarter</option><option value="2">Half note</option></select></div></div>
+        <div class="parameter" id="delay-time-control" hidden><div><label for="effect-delayTime">Time</label><output id="effect-delayTime-value" for="effect-delayTime"></output></div><input id="effect-delayTime" data-effect="delayTime" type="range" min="40" max="1500" step="5" value="310" data-scale="1000"></div>
+        <p class="editor-help" id="delay-time-help"></p>
+      </div>
+      <div class="editor-links"><button id="editor-order" class="text-button">Change effect order</button><button id="reset-effects" class="text-button">Reset this tone</button></div>
+      <p class="editor-help">Edits stay with the selected preset tab. Save a library copy to reuse the sound in another tab.</p>
+    </div>
+    <footer class="editor-footer"><button id="editor-play" class="small-button">Play riff</button><button id="editor-save" class="small-button">Save library copy</button></footer>
+  </section>
+<details id="preset-dynamics" class="preset-dynamics"><summary>Dynamics &amp; signal order</summary><div id="panel-dynamics">
           <div class="section-heading"><h2>A little more control</h2><button class="text-button" id="reset-dynamics">Reset</button></div>
           <p class="dynamics-intro">Shape the notes. Chop the tails. Make the order part of your sound.</p>
           <div class="chain-card">
@@ -94,6 +142,14 @@
             </div>
           </div>
           <p class="panel-hint" id="dynamics-note">Both travel with every saved preset. Clean comparison and a closed fist bypass the whole chain.</p>
+        </div></details>
+          </div>
+          <div class="preset-timing">
+            <div class="preset-timing-heading"><span>On the next bar</span><button id="bar-sync-tone" class="effect-switch" data-bar-sync role="switch" aria-checked="false" aria-label="Change presets on the next bar" aria-describedby="cue-mode"><span>Off</span><i aria-hidden="true"></i></button></div>
+            <p class="cue-mode" id="cue-mode">Presets change immediately. Enable to wait for beat 1.</p>
+          </div>
+          <div class="cue-readout"><div><span>NOW</span><strong id="now-tone">A + B</strong></div><div><span>NEXT</span><strong id="next-tone">—</strong></div><button id="cancel-cue" class="text-button" hidden>Cancel</button></div>
+          <p class="panel-hint">Keys or fingers 1–5 recall your preset tabs. A closed fist turns all effects off. Edits are kept in each tab as you play.</p>
         </section>
 
         <section id="panel-presets" role="tabpanel" aria-labelledby="tab-presets" hidden>
@@ -102,7 +158,7 @@
           <label class="field-label" for="library-preset">Explore the library</label>
           <div class="library-picker"><div class="select-wrap"><select id="library-preset"></select></div><button id="load-preset" class="small-button">Load tone</button></div>
           <p id="library-description" class="panel-hint"></p>
-          <div class="save-preset"><label class="field-label" for="preset-name">Save the current tone</label><div class="save-preset-row"><input id="preset-name" type="text" maxlength="80" placeholder="Name your sound" autocomplete="off" aria-describedby="preset-name-help"><button id="save-preset" class="small-button">Save</button></div><p id="preset-name-help" class="panel-hint">Use up to 40 characters. Save keeps both tones, effect settings, blend, dynamics, and signal order in this browser’s library.</p><button id="export-tone" class="small-button">Download current tone</button><p class="panel-hint">Use the name above, or keep the current sound’s name. The file opens in Amp Playground Live and Studio.</p></div>
+          <div class="save-preset"><label class="field-label" for="preset-name">Save the current tone</label><div class="save-preset-row"><input id="preset-name" type="text" maxlength="80" placeholder="Name your sound" autocomplete="off" aria-describedby="preset-name-help"><button id="save-preset" class="small-button">Save</button></div><p id="preset-name-help" class="panel-hint">Use up to 40 characters. Save keeps Single or Blend mode, both tones, effect settings, dynamics, and signal order in this browser’s library.</p><button id="export-tone" class="small-button">Download current tone</button><p class="panel-hint">Use the name above, or keep the current sound’s name. The file opens in Amp Playground Live and Studio alpha.4 or later. Older sound files still import.</p></div>
           <div class="section-heading slot-heading"><h2>Your gesture bank</h2><button id="reset-slots" class="text-button">Reset slots</button></div>
           <div class="slot-assignments">
             <label for="slot-1"><b>1</b><span class="visually-hidden">Preset for one finger</span><span class="select-wrap"><select id="slot-1" data-assign-slot="1"></select></span></label>
@@ -117,7 +173,7 @@
             <p class="panel-hint">Download all five slots as one bank, or import sounds from the plug-in or another browser.</p>
             <label class="field-label" for="bank-name">Bank name</label>
             <input id="bank-name" type="text" maxlength="80" value="My performance bank" autocomplete="off" aria-describedby="bank-name-help">
-            <p id="bank-name-help" class="panel-hint">Up to 40 characters. Includes the saved sound assigned to each slot.</p>
+            <p id="bank-name-help" class="panel-hint">Up to 40 characters. Includes the edited sound and Single / Blend mode in every preset tab.</p>
             <div class="preset-file-actions"><button id="export-bank" class="small-button">Download five-slot bank</button><button id="import-preset-file" class="small-button">Import tone or bank</button></div>
             <input id="preset-file" type="file" accept=".json,.amp-preset.json,.amp-bank.json,application/json" hidden>
             <p id="preset-file-status" class="panel-hint" role="status" aria-live="polite">Files contain sound settings only. Your output level and Clean comparison stay local.</p>
@@ -178,66 +234,6 @@
       <p class="transport-note">Interactive concept · Browser effects<span>Space to play / pause</span></p>
     </section>
   </main>
-  <section id="effect-editor" class="effect-editor" role="dialog" aria-modal="false" aria-labelledby="editor-title" hidden>
-    <header class="editor-heading"><div><p class="eyebrow">MAKE IT YOURS</p><h2 id="editor-title">Shape Tone A</h2></div><button id="close-editor" class="editor-close" aria-label="Close effect editor">×</button></header>
-    <div class="editor-scroll">
-      <div class="editor-side" role="group" aria-label="Tone to customize"><button data-editor-side="a" aria-pressed="true">Tone A</button><button data-editor-side="b" aria-pressed="false">Tone B</button></div>
-      <label class="field-label" for="editor-model">Starting tone</label><div class="select-wrap"><select id="editor-model"></select></div>
-      <section class="synth-section pitch-section" aria-labelledby="pitch-title">
-        <div class="synth-heading"><h3 id="pitch-title">Pitch / octave</h3><button id="pitch-enabled" class="effect-switch" role="switch" aria-checked="false" aria-label="Pitch and octave effect" aria-controls="pitch-controls" aria-describedby="pitch-help"><span>Off</span><i aria-hidden="true"></i></button></div>
-        <p id="pitch-help" class="editor-help">Lower or raise the guitar itself, with fine tuning between semitones.</p>
-        <div id="pitch-controls" hidden>
-          <div class="parameter"><div><label for="effect-pitchSemitones">Semitones</label><output id="effect-pitchSemitones-value" for="effect-pitchSemitones"></output></div><input id="effect-pitchSemitones" data-effect="pitchSemitones" type="range" min="-24" max="12" step="1" value="-12" aria-describedby="pitch-interval"></div>
-          <p id="pitch-interval" class="editor-help">One octave down.</p>
-          <div class="parameter"><div><label for="effect-pitchCents">Fine tuning</label><output id="effect-pitchCents-value" for="effect-pitchCents"></output></div><input id="effect-pitchCents" data-effect="pitchCents" type="range" min="-100" max="100" step="1" value="0"></div>
-          <div class="parameter"><div><label for="effect-pitchMix">Shifted blend</label><output id="effect-pitchMix-value" for="effect-pitchMix"></output></div><input id="effect-pitchMix" data-effect="pitchMix" type="range" min="0" max="100" step="1" value="100" data-scale="100"></div>
-          <p class="editor-help">For blended octaves or echo-heavy chains, keep Guitar synth first. A 100% pitch shift can go before it.</p>
-        </div>
-      </section>
-      <section class="synth-section" aria-labelledby="synth-title">
-        <div class="synth-heading"><h3 id="synth-title">Guitar synth</h3><button id="synth-enabled" class="effect-switch" role="switch" aria-checked="false" aria-label="Guitar synth" aria-controls="synth-controls" aria-describedby="synth-help"><span>Off</span><i aria-hidden="true"></i></button></div>
-        <p id="synth-help" class="editor-help">Two oscillators follow your guitar. Best with clean, single-note melodies; chords can jump between notes.</p>
-        <div id="synth-controls" hidden>
-          <div class="parameter"><div><label for="effect-synthMix">Synth blend</label><output id="effect-synthMix-value" for="effect-synthMix"></output></div><input id="effect-synthMix" data-effect="synthMix" type="range" min="0" max="100" step="1" value="65" data-scale="100"></div>
-          <div class="synth-oscillator" role="group" aria-labelledby="synth-oscillator-1"><h4 id="synth-oscillator-1">Oscillator 1</h4><div class="synth-choices">
-            <div><label class="field-label" for="synth-wave">Waveform</label><div class="select-wrap"><select id="synth-wave" data-effect-choice="synthWave"><option value="saw">Saw</option><option value="pulse">Square</option><option value="triangle">Triangle</option><option value="sine">Sine</option></select></div></div>
-            <div><label class="field-label" for="synth-octave">Octave</label><div class="select-wrap"><select id="synth-octave" data-effect-choice="synthOctave" data-value-type="number"><option value="-1">−1 · down</option><option value="0" selected>As played</option><option value="1">+1 · up</option></select></div></div>
-          </div></div>
-          <div class="synth-oscillator" role="group" aria-labelledby="synth-oscillator-2"><h4 id="synth-oscillator-2">Oscillator 2</h4><div class="synth-choices">
-            <div><label class="field-label" for="synth-wave2">Waveform</label><div class="select-wrap"><select id="synth-wave2" data-effect-choice="synthWave2"><option value="saw">Saw</option><option value="pulse">Square</option><option value="triangle">Triangle</option><option value="sine" selected>Sine</option></select></div></div>
-            <div><label class="field-label" for="synth-octave2">Octave</label><div class="select-wrap"><select id="synth-octave2" data-effect-choice="synthOctave2" data-value-type="number"><option value="-1">−1 · down</option><option value="0" selected>As played</option><option value="1">+1 · up</option></select></div></div>
-          </div><div class="parameter"><div><label for="effect-synthDetune">Detune</label><output id="effect-synthDetune-value" for="effect-synthDetune"></output></div><input id="effect-synthDetune" data-effect="synthDetune" type="range" min="-25" max="25" step="1" value="0" aria-label="Oscillator 2 detune"></div></div>
-          <div class="parameter"><div><label for="effect-synthOscMix">Oscillator balance</label><output id="effect-synthOscMix-value" for="effect-synthOscMix"></output></div><input id="effect-synthOscMix" data-effect="synthOscMix" type="range" min="0" max="100" step="1" value="35" data-scale="100"></div>
-          <div class="parameter"><div><label for="effect-synthCutoff">Synth filter</label><output id="effect-synthCutoff-value" for="effect-synthCutoff"></output></div><input id="effect-synthCutoff" data-effect="synthCutoff" type="range" min="120" max="8000" step="10" value="2600"></div>
-          <div class="parameter"><div><label for="effect-synthResonance">Resonance</label><output id="effect-synthResonance-value" for="effect-synthResonance"></output></div><input id="effect-synthResonance" data-effect="synthResonance" type="range" min="0.5" max="6" step="0.1" value="0.8"></div>
-          <details class="synth-detail"><summary>Envelope &amp; glide</summary>
-            <div class="parameter"><div><label for="effect-synthAttack">Attack</label><output id="effect-synthAttack-value" for="effect-synthAttack"></output></div><input id="effect-synthAttack" data-effect="synthAttack" type="range" min="2" max="400" step="1" value="10" data-scale="1000"></div>
-            <div class="parameter"><div><label for="effect-synthRelease">Release</label><output id="effect-synthRelease-value" for="effect-synthRelease"></output></div><input id="effect-synthRelease" data-effect="synthRelease" type="range" min="20" max="1200" step="10" value="160" data-scale="1000"></div>
-            <div class="parameter"><div><label for="effect-synthGlide">Glide</label><output id="effect-synthGlide-value" for="effect-synthGlide"></output></div><input id="effect-synthGlide" data-effect="synthGlide" type="range" min="0" max="200" step="1" value="35" data-scale="1000"></div>
-            <p class="editor-help">A longer attack swells into each note. Glide softens the move between pitches.</p>
-          </details>
-        </div>
-      </section>
-      <div class="editor-knobs">
-        <div class="knob-control"><span id="drive-label">Drive / fuzz</span><div class="effect-knob" id="drive-knob" role="slider" tabindex="0" aria-labelledby="drive-label" aria-describedby="knob-help" aria-valuemin="0" aria-valuemax="100" aria-valuenow="24" data-knob="drive" data-max="100"><i></i></div><output id="drive-amount">24%</output></div>
-        <div class="knob-control"><span id="reverb-label">Reverb</span><div class="effect-knob" id="reverb-knob" role="slider" tabindex="0" aria-labelledby="reverb-label" aria-describedby="knob-help" aria-valuemin="0" aria-valuemax="80" aria-valuenow="15" data-knob="reverb" data-max="80"><i></i></div><output id="reverb-amount">15%</output></div>
-      </div>
-      <p class="knob-help" id="knob-help">Drag knobs up or down. Arrow keys fine-tune.</p>
-      <div class="editor-section"><div class="parameter"><div><label for="effect-tone">Tone filter</label><output id="effect-tone-value" for="effect-tone"></output></div><input id="effect-tone" data-effect="tone" type="range" min="200" max="12000" step="50" value="3900"></div><p class="editor-help">Lower for a darker sound. Higher for more bite.</p></div>
-      <div class="editor-section"><h3>Delay</h3>
-        <div class="parameter"><div><label for="effect-delay">Mix</label><output id="effect-delay-value" for="effect-delay"></output></div><input id="effect-delay" data-effect="delay" type="range" min="0" max="80" step="1" value="8" data-scale="100"></div>
-        <div class="parameter"><div><label for="effect-feedback">Repeats</label><output id="effect-feedback-value" for="effect-feedback"></output></div><input id="effect-feedback" data-effect="feedback" type="range" min="0" max="80" step="1" value="19" data-scale="100"></div>
-        <div class="delay-sync-row"><span>Sync delay to BPM</span><button id="delay-sync" class="effect-switch" role="switch" aria-checked="true" aria-label="Sync delay to BPM"><span>On</span><i aria-hidden="true"></i></button></div>
-        <div id="delay-beat-control"><label class="field-label" for="delay-beats">Echo spacing</label><div class="select-wrap"><select id="delay-beats"><option value="0.25">Sixteenth note</option><option value="0.5">Eighth note</option><option value="0.75" selected>Dotted eighth</option><option value="1">Quarter note</option><option value="1.5">Dotted quarter</option><option value="2">Half note</option></select></div></div>
-        <div class="parameter" id="delay-time-control" hidden><div><label for="effect-delayTime">Time</label><output id="effect-delayTime-value" for="effect-delayTime"></output></div><input id="effect-delayTime" data-effect="delayTime" type="range" min="40" max="1500" step="5" value="310" data-scale="1000"></div>
-        <p class="editor-help" id="delay-time-help"></p>
-      </div>
-      <div class="editor-section editor-blend"><div class="parameter"><div><label for="editor-morph">A / B blend</label><output id="editor-morph-value" for="editor-morph"></output></div><input id="editor-morph" type="range" min="0" max="100" step="1" value="50"></div><p id="editor-audition" class="editor-help"></p><div class="audition-buttons"><button data-audition="a">Hear A</button><button data-audition="b">Hear B</button></div></div>
-      <div class="editor-links"><button id="editor-order" class="text-button">Change effect order</button><button id="reset-effects" class="text-button">Reset this tone</button></div>
-      <p class="editor-help">Edits apply as you move. Save your sound to keep it in the preset library.</p>
-    </div>
-    <footer class="editor-footer"><button id="editor-play" class="small-button">Play riff</button><button id="editor-save" class="small-button">Save sound</button></footer>
-  </section>
   <noscript><div class="noscript">Enable JavaScript to play with QUAD. <a href="../">You can still explore the amp collection.</a></div></noscript>
   <script type="module" src="./app.js"></script>
 </body>

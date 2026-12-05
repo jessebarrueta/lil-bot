@@ -7,6 +7,7 @@
 
 namespace {
 juce::StringArray choicesFor(std::size_t index) {
+    if (index == amp::ToneMode) return { "Single", "Blend" };
     if (index >= 3 && index < 53) {
         const auto local = (index - 3) % amp::sideParameterCount;
         if (local == amp::DelayDivision) return { "1/16", "1/8", "Dotted 1/8", "1/4", "Dotted 1/4", "1/2" };
@@ -48,7 +49,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpAudioProcessor::makeParam
     const auto& specs = amp::parameterSpecs();
     for (std::size_t i = 0; i < amp::parameterCount; ++i) {
         const auto& s = specs[i];
-        const juce::ParameterID id { s.id, 1 }; // Never renumber/remove released IDs or AU version hints.
+        const juce::ParameterID id { s.id, i < amp::legacyParameterCount ? 1 : 2 }; // Never renumber/remove released IDs or AU version hints.
         if (s.kind == amp::ParameterKind::Boolean) {
             result.add(std::make_unique<juce::AudioParameterBool>(id, s.name, s.defaultValue > .5f));
         } else if (s.kind == amp::ParameterKind::Choice) {
@@ -205,7 +206,7 @@ bool sameTone(const amp::Snapshot& a, const amp::Snapshot& b) noexcept {
 }
 }
 
-void AmpAudioProcessor::publishSnapshot(const amp::Snapshot& source, const juce::String& name, int slot) {
+void AmpAudioProcessor::publishSnapshot(const amp::Snapshot& source, const juce::String& name, int slot, bool replaceSlot) {
     {
         std::lock_guard<std::mutex> writer(publicationMutex);
         amp::Snapshot snapshot = source;
@@ -216,7 +217,10 @@ void AmpAudioProcessor::publishSnapshot(const amp::Snapshot& source, const juce:
             std::lock_guard<std::mutex> metadata(stateMutex);
             recallSnapshot = namedSnapshot = snapshot;
             presetName = name.substring(0, 80);
+            if (replaceSlot && slot >= 0 && slot < static_cast<int>(slots.size()))
+                slots[static_cast<std::size_t>(slot)] = { snapshot, presetName };
             selectedSlot.store(slot);
+            editingSlot.store(slot, std::memory_order_release);
         }
         // Do not hold the metadata/state-reader mutex across external host callbacks.
         // Some hosts synchronously request a state snapshot from these notifications.
@@ -242,6 +246,36 @@ void AmpAudioProcessor::recallFactoryPreset(int index) {
     publishSnapshot(snapshot, factory[static_cast<std::size_t>(index)].name, -1);
 }
 
+void AmpAudioProcessor::chooseFactoryForEditingSlot(int index) {
+    const auto* messages = juce::MessageManager::getInstanceWithoutCreating();
+    if (messages == nullptr || !messages->isThisTheMessageThread()) return;
+    const auto& factory = amp::factoryPresets();
+    if (index < 0 || index >= static_cast<int>(factory.size())) return;
+    const auto editing = getEditingSlot();
+    auto snapshot = factory[static_cast<std::size_t>(index)].snapshot;
+    const juce::String name(factory[static_cast<std::size_t>(index)].name);
+    snapshot.values[amp::OutputGain] = rawParameters[amp::OutputGain]->load();
+    snapshot.values[amp::EffectsBypass] = rawParameters[amp::EffectsBypass]->load();
+    publishSnapshot(snapshot, name, editing, true);
+}
+
+void AmpAudioProcessor::recordEditorParameterEdit(std::size_t index, float physicalValue) {
+    if (index >= amp::parameterCount || index == amp::OutputGain || index == amp::EffectsBypass) return;
+    const auto* messages = juce::MessageManager::getInstanceWithoutCreating();
+    if (messages == nullptr || !messages->isThisTheMessageThread()) return;
+    {
+        std::lock_guard<std::mutex> writer(publicationMutex);
+        std::lock_guard<std::mutex> metadata(stateMutex);
+        const auto editing = editingSlot.load(std::memory_order_acquire);
+        if (editing < 0 || editing >= static_cast<int>(slots.size())) return;
+        auto& slot = slots[static_cast<std::size_t>(editing)];
+        slot.snapshot.values[index] = amp::sanitizeValue(index, physicalValue);
+        namedSnapshot = slot.snapshot;
+        selectedSlot.store(editing);
+    }
+    updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
+}
+
 void AmpAudioProcessor::storeSlot(int index) {
     if (index < 0 || index >= static_cast<int>(slots.size())) return;
     {
@@ -251,6 +285,7 @@ void AmpAudioProcessor::storeSlot(int index) {
         slots[static_cast<std::size_t>(index)] = { current, presetName.substring(0, 80) };
         namedSnapshot = current;
         selectedSlot.store(index);
+        editingSlot.store(index, std::memory_order_release);
     }
     updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
 }
@@ -312,15 +347,19 @@ bool AmpAudioProcessor::importPresetFile(const juce::String& json, bool expectBa
             slots = std::move(replacement);
             bankName = document.name;
             selectedSlot.store(-1);
+            editingSlot.store(-1, std::memory_order_release);
         }
         updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
         message = "Imported " + document.name + ". Choose a slot to hear it.";
     } else {
         auto snapshot = document.tones.front().snapshot;
+        const auto editing = getEditingSlot();
         snapshot.values[amp::OutputGain] = rawParameters[amp::OutputGain]->load();
         snapshot.values[amp::EffectsBypass] = rawParameters[amp::EffectsBypass]->load();
-        publishSnapshot(snapshot, document.tones.front().name, -1);
-        message = "Imported " + document.tones.front().name + ". Store to a slot to keep it in your bank.";
+        publishSnapshot(snapshot, document.tones.front().name, editing, true);
+        message = "Imported " + document.tones.front().name
+            + (editing >= 0 ? ". Saved in preset tab " + juce::String(editing + 1) + "."
+                            : ". Store to a slot to keep it in your bank.");
     }
     performanceCommandSerial.fetch_add(1, std::memory_order_release);
     const auto note = amp::presetfile::compatibilityNote(document, isStudio() ? amp::Mode::Studio : amp::Mode::Live);
@@ -360,12 +399,21 @@ bool AmpAudioProcessor::renameCurrentPreset(const juce::String& name, juce::Stri
         std::lock_guard<std::mutex> writer(publicationMutex);
         std::lock_guard<std::mutex> metadata(stateMutex);
         presetName = amp::presetfile::trimName(name);
-        namedSnapshot = readSnapshot();
-        selectedSlot.store(-1);
+        const auto editing = editingSlot.load(std::memory_order_acquire);
+        if (editing >= 0 && editing < static_cast<int>(slots.size())) {
+            auto& slot = slots[static_cast<std::size_t>(editing)];
+            slot.name = presetName;
+            namedSnapshot = slot.snapshot;
+            selectedSlot.store(editing);
+        } else {
+            namedSnapshot = readSnapshot();
+            selectedSlot.store(-1);
+        }
     }
     performanceCommandSerial.fetch_add(1, std::memory_order_release);
     updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
-    message = "Named " + amp::presetfile::trimName(name) + ". Store to a slot to update your bank.";
+    message = "Named " + amp::presetfile::trimName(name)
+        + (getEditingSlot() >= 0 ? ". Saved in this preset tab." : ". Store to a slot to update your bank.");
     return true;
 }
 
@@ -378,7 +426,7 @@ juce::String AmpAudioProcessor::getDiagnosticReport() const {
     const auto camera = companion->getState();
     juce::String report;
     report << "Amp Playground diagnostic report\n"
-           << "Version: 0.1.0-alpha.3\n"
+           << "Version: 0.1.0-alpha.4\n"
            << "Product: " << getName() << "\n"
            << "OS: " << juce::SystemStats::getOperatingSystemName() << "\n"
            << "Host: " << juce::PluginHostType().getHostDescription() << "\n"
@@ -406,7 +454,14 @@ void AmpAudioProcessor::moveStage(int from, int to) {
         else for (int i = from; i > to; --i) order[static_cast<std::size_t>(i)] = order[static_cast<std::size_t>(i - 1)];
         order[static_cast<std::size_t>(to)] = stage;
         orderBits.store(amp::encodeOrder(order), std::memory_order_release);
-        selectedSlot.store(-1);
+        std::lock_guard<std::mutex> metadata(stateMutex);
+        const auto editing = editingSlot.load(std::memory_order_acquire);
+        if (editing >= 0 && editing < static_cast<int>(slots.size())) {
+            auto& slot = slots[static_cast<std::size_t>(editing)];
+            slot.snapshot.order = order;
+            namedSnapshot = slot.snapshot;
+            selectedSlot.store(editing);
+        } else selectedSlot.store(-1);
     }
     updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
 }
@@ -429,6 +484,7 @@ void AmpAudioProcessor::getStateInformation(juce::MemoryBlock& destination) {
     state.setProperty("name", presetName, nullptr);
     state.setProperty("bankName", bankName, nullptr);
     state.setProperty("selectedSlot", selectedSlot.load(), nullptr);
+    state.setProperty("editingSlot", editingSlot.load(std::memory_order_acquire), nullptr);
     const auto current = (commandSerial.load(std::memory_order_acquire) & 1u) ? recallSnapshot : readSnapshot();
     state.addChild(saveSnapshot("CURRENT", current), -1, nullptr);
     state.addChild(saveSnapshot("NAMED", namedSnapshot), -1, nullptr);
@@ -458,6 +514,8 @@ void AmpAudioProcessor::setStateInformation(const void* data, int size) {
         bankName = amp::presetfile::trimName(state.getProperty("bankName", "Performance bank").toString()).substring(0, 40);
         if (bankName.isEmpty()) bankName = "Performance bank";
         selectedSlot.store(std::clamp(static_cast<int>(state.getProperty("selectedSlot", -1)), -1, 4));
+        // Older sessions have no editing tab; keep their current sound detached.
+        editingSlot.store(std::clamp(static_cast<int>(state.getProperty("editingSlot", -1)), -1, 4), std::memory_order_release);
         for (const auto& child : state) {
             if (!child.hasType("SLOT")) continue;
             const int index = static_cast<int>(child.getProperty("index", -1));

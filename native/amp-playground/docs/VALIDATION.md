@@ -4,7 +4,45 @@ This record separates measured DSP behavior from host validation and real
 monitoring performance. A passing result applies to the tested source revision;
 a workflow definition or an earlier development run is not final-release proof.
 
-## Alpha.3 preset portability: evidence and gates
+## Alpha.4 editable presets: pending release checks
+
+Release preparation started on 2026-12-04 (America/Los_Angeles). The checks
+below are required for the new Single/Blend and editable-tab behavior. No
+alpha.4 build, editor or host pass is claimed by this preparation record;
+record the exact tested revision and matching CI run before publication.
+
+- Original 64 parameter IDs/indices remain stable, and the appended
+  `tone.mode` uses its own newer AU version hint. Old DAW state restores
+  Blend without changing its A/B settings or loading a different slot.
+- Single plays chain A while retaining B and Morph. Morph automation in
+  Single cannot make B audible; returning to Blend restores the saved mix.
+  Exercise switching while audio is running in both Live and Studio.
+- Direct user edits to a selected preset persist when switching tabs or
+  recalling with keys/camera commands. Ordinary host automation does not
+  rewrite saved slots. Output/Clean stay local. Test sliders, typed values,
+  choices, toggles, names, order, factory choices and explicit Store/copy.
+- Editor identity and all five saved sounds survive DAW-state restoration.
+  Opening a legacy detached current sound does not overwrite or recall a
+  tab. Importing a bank keeps that current sound and detaches editing from
+  the replacement bank until an explicit selection or Store.
+- Strict version 1 files with 62 portable parameters import as Blend.
+  Version 2 files require all 63 parameters, including valid `tone.mode`.
+  Mixed Single/Blend presets and banks round-trip through actual browser
+  and native files. Invalid mode values and mismatched version/parameter
+  combinations must fail before any slot or current sound changes.
+- All three native build/test jobs, browser and companion tests, actual
+  JavaScript/C++ file exchange, both Linux desktop editor suites, both
+  universal macOS Audio Unit validations/architecture checks, and Linux
+  pluginval remain release gates. Package source revision, clean-state flag,
+  binary hashes and exact release notices must match that tested commit.
+- The published browser UI must complete real file download, import preview,
+  tab editing and reload checks. Logic on Jesse's Mac, physical guitar/audio
+  interface response and camera recognition remain separate hands-on checks.
+
+The historical evidence below applies only to its recorded earlier versions.
+It does not validate alpha.4's mode, editing or migration changes.
+
+## Alpha.3 preset portability: historical development evidence and gates
 
 Development checks on 2026-12-04 (America/Los_Angeles) passed 135 browser
 amp tests, all 18 core DSP groups, the standalone native preset codec

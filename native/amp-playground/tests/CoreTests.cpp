@@ -119,6 +119,34 @@ int main(int argc, char** argv) {
         const auto source=tones(48000,.3,220.3); v[Morph]=0; const auto a=render(source,v); v[Morph]=.5; const auto mid=render(source,v); v[Morph]=1; const auto b=render(source,v);
         require(delta(a[0],mid[0])<1e-7 && delta(a[0],b[0])<1e-7,"correlated A/B gains are not unity");
     });
+    test("Single ignores Morph automation and keeps chain B out of the audible mix", [] {
+        for (Mode mode : { Mode::Live, Mode::Studio }) {
+            auto single = cleanValues();
+            single[ToneMode] = 0.f;
+            single[Morph] = .82f;
+            single[sideIndex(1, Drive)] = .97f;
+            single[sideIndex(1, ToneCutoff)] = 500.f;
+            auto reference = single;
+            reference[ToneMode] = 1.f;
+            reference[Morph] = 0.f;
+            const auto source = tones(48000, .4, 223.7, 337.1);
+            auto output = source;
+            const auto expected = render(source, reference, mode);
+            Engine engine; engine.prepare(48000, 64, mode); engine.setParameters(single); engine.reset();
+            for (std::size_t at = 0; at < output[0].size(); at += 64) {
+                single[Morph] = at % 128 == 0 ? 1.f : .25f;
+                engine.setParameters(single);
+                float* channels[] { output[0].data() + at, output[1].data() + at };
+                engine.process(channels, 2, static_cast<int>(std::min<std::size_t>(64, output[0].size() - at)), 120);
+            }
+            require(delta(output[0], expected[0]) < 1e-7 && delta(output[1], expected[1]) < 1e-7,
+                    "Single leaked the hidden chain through Morph automation");
+            single[ToneMode] = 1.f;
+            single[Morph] = .82f;
+            const auto blended = render(source, single, mode);
+            require(delta(blended[0], expected[0]) > .01, "Retained chain B cannot be heard after returning to Blend");
+        }
+    });
     test("audio output is independent of 32/64/128 and odd host block boundaries", [] {
         const auto source=tones(48000,.4,223.7,337.1); auto v=cleanValues(); v[sideIndex(0,DelayMix)]=.25; v[sideIndex(0,DelayTime)]=.04; v[sideIndex(0,DelaySync)]=0;
         for(Mode mode:{Mode::Live,Mode::Studio}) { const auto expected=render(source,v,mode,48000,32); for(int n:{64,128,137}) { const auto got=render(source,v,mode,48000,n); require(delta(expected[0],got[0])<1e-6,"block-dependent rendering"); } }

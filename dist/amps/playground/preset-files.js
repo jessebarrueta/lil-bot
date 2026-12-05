@@ -2,9 +2,11 @@
 // Real parameter units; output level, Clean, recordings and camera stay local.
 import { normalizeEffects, normalizeOrder, DEFAULT_ORDER, DELAY_BEATS, SYNTH_WAVES } from './effects.js';
 import { normalizeDynamics } from './dynamics.js';
+import { normalizeMode } from './effects.js';
+import { getSlotTone } from './presets.js';
 
 export const PRESET_FILE_FORMAT = 'amp-playground';
-export const PRESET_FILE_VERSION = 1;
+export const PRESET_FILE_VERSION = 2;
 export const MAX_PRESET_FILE_BYTES = 128 * 1024;
 export const MAX_PRESET_FILE_DEPTH = 16;
 export const PRESET_FILE_EXTENSIONS = Object.freeze({ preset: '.amp-preset.json', bank: '.amp-bank.json' });
@@ -53,6 +55,7 @@ export const PORTABLE_PARAMETER_SPECS = Object.freeze([
   Object.freeze({ id: 'morph', min: 0, max: 1, kind: 'continuous' }),
   ...['a', 'b'].flatMap(side => sideFields.map(([suffix, , min, max, kind = 'continuous']) => Object.freeze({ id: side + '.' + suffix, min, max, kind }))),
   ...dynamicsFields.map(([id, min, max, kind = 'continuous']) => Object.freeze({ id, min, max, kind })),
+  Object.freeze({ id: 'tone.mode', min: 0, max: 1, kind: 'choice' }),
 ]);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const fail = message => { throw new Error(message); };
@@ -68,12 +71,13 @@ export function presetFileName(value) {
   if (Array.from(name).length < 1 || Array.from(name).length > 40) fail('Give each sound and bank a name of 1–40 characters.');
   return name;
 }
-function validateTone(tone) {
+function validateTone(tone, version = PRESET_FILE_VERSION) {
   exactKeys(tone, ['name', 'parameters', 'order'], 'A sound');
   const name = presetFileName(tone.name);
-  exactKeys(tone.parameters, PORTABLE_PARAMETER_SPECS.map(spec => spec.id), 'The sound settings');
+  const specs = version === 1 ? PORTABLE_PARAMETER_SPECS.filter(spec => spec.id !== 'tone.mode') : PORTABLE_PARAMETER_SPECS;
+  exactKeys(tone.parameters, specs.map(spec => spec.id), 'The sound settings');
   const parameters = {};
-  for (const { id, min, max, kind } of PORTABLE_PARAMETER_SPECS) {
+  for (const { id, min, max, kind } of specs) {
     const value = tone.parameters[id];
     if (typeof value !== 'number' || !Number.isFinite(value)) fail('The setting "' + id + '" needs a finite number.');
     if (kind !== 'continuous' && !Number.isInteger(value)) fail('The setting "' + id + '" needs a whole-number choice.');
@@ -81,6 +85,7 @@ function validateTone(tone) {
     if (value < min - epsilon || value > max + epsilon) fail('The setting "' + id + '" is outside the supported range.');
     parameters[id] = Math.max(min, Math.min(max, value));
   }
+  if (version === 1) parameters['tone.mode'] = 1;
   if (!Array.isArray(tone.order) || tone.order.length !== DEFAULT_ORDER.length || new Set(tone.order).size !== DEFAULT_ORDER.length || !DEFAULT_ORDER.every(stage => tone.order.includes(stage))) {
     fail('The effect order must contain each of the eight stages exactly once.');
   }
@@ -89,11 +94,11 @@ function validateTone(tone) {
 export function validatePresetDocument(value) {
   exactKeys(value, ['format', 'version', 'kind', 'name', 'origin', 'tones'], 'The preset file');
   if (value.format !== PRESET_FILE_FORMAT) fail('Choose an Amp Playground preset or bank file.');
-  if (value.version !== PRESET_FILE_VERSION) fail('This preset-file version is not supported. Update Amp Playground before importing it.');
+  if (value.version !== 1 && value.version !== PRESET_FILE_VERSION) fail('This preset-file version is not supported. Update Amp Playground before importing it.');
   if (value.kind !== 'preset' && value.kind !== 'bank') fail('Choose a sound preset or a five-slot bank.');
   if (!origins.has(value.origin)) fail('This file has an unsupported source engine.');
   if (!Array.isArray(value.tones) || value.tones.length !== (value.kind === 'preset' ? 1 : 5)) fail(value.kind === 'preset' ? 'A preset must contain one complete sound.' : 'A bank must contain exactly five complete sounds.');
-  return { format: PRESET_FILE_FORMAT, version: PRESET_FILE_VERSION, kind: value.kind, name: presetFileName(value.name), origin: value.origin, tones: value.tones.map(validateTone) };
+  return { format: PRESET_FILE_FORMAT, version: PRESET_FILE_VERSION, kind: value.kind, name: presetFileName(value.name), origin: value.origin, tones: value.tones.map(tone => validateTone(tone, value.version)) };
 }
 
 // Reject ambiguous JSON before schema validation. A decoded NUL is never valid
@@ -188,6 +193,7 @@ export function browserToneToPortable(tone, name = tone?.name || 'Untitled tone'
     const [section, field] = id.split('.');
     parameters[id] = kind === 'boolean' ? Number(dynamics[section][field]) : dynamics[section][field];
   }
+  parameters['tone.mode'] = normalizeMode(tone.mode) === 'single' ? 0 : 1;
   return validateTone({ name, parameters, order: normalizeOrder(tone.order) });
 }
 export function portableToneToBrowser(value, id = 'user-imported') {
@@ -202,15 +208,15 @@ export function portableToneToBrowser(value, id = 'user-imported') {
     const [section, field] = key.split('.'), value = tone.parameters[key];
     dynamics[section][field] = kind === 'boolean' ? value === 1 : value;
   }
-  return { id, name: tone.name, presetA: 'warm', presetB: 'space', morph: tone.parameters.morph, dynamics, effects, order: [...tone.order], factory: false };
+  return { id, name: tone.name, presetA: 'warm', presetB: 'space', morph: tone.parameters.morph, mode: tone.parameters['tone.mode'] === 0 ? 'single' : 'blend', dynamics, effects, order: [...tone.order], factory: false };
 }
 export function createPresetDocument(tone, name = tone?.name || 'Untitled tone') {
   return validatePresetDocument({ format: PRESET_FILE_FORMAT, version: PRESET_FILE_VERSION, kind: 'preset', name, origin: 'browser', tones: [browserToneToPortable(tone, name)] });
 }
 export function createBankDocument(library, name = 'My performance bank') {
   if (!Array.isArray(library?.slots) || library.slots.length !== 5 || !Array.isArray(library?.presets)) fail('Assign a sound to each of the five slots before exporting.');
-  const tones = library.slots.map(id => {
-    const tone = library.presets.find(preset => preset.id === id);
+  const tones = library.slots.map((id, index) => {
+    const tone = getSlotTone(library, index);
     if (!tone) fail('One of the five slots is missing its sound. Assign it before exporting.');
     return browserToneToPortable(tone);
   });
@@ -230,7 +236,7 @@ export function importPresetDocument(library, value, makeId = () => 'user-' + (g
     return portableToneToBrowser(tone, id);
   });
   return {
-    library: { presets: [...library.presets, ...imported], slots: document.kind === 'bank' ? imported.map(tone => tone.id) : [...library.slots] },
+    library: { presets: [...library.presets, ...imported], slots: document.kind === 'bank' ? imported.map(tone => tone.id) : [...library.slots], slotEdits: document.kind === 'bank' ? Array(5).fill(null) : [...(library.slotEdits || Array(5).fill(null))] },
     imported,
   };
 }

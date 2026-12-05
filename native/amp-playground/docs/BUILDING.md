@@ -213,10 +213,18 @@ a push to `feat/amp-native-plugin` whose head commit includes `[publish-alpha]`.
 It verifies each downloaded package's source commit, clean source flag, JUCE
 pin, module hashes, and matching alpha licence/notices and preset-format
 documentation before naming the downloads
-`Amp_Playground_0.1.0-alpha.3_{macOS,Windows,Linux}.zip`. The internal plug-in
+`Amp_Playground_0.1.0-alpha.4_{macOS,Windows,Linux}.zip`. The internal plug-in
 version remains `0.1.0`. The release includes `SHA256SUMS.txt` and links its exact
 source revision and validation run. Its built-in GitHub token is scoped to the
 release job; an existing tag for another commit is never moved or overwritten.
+
+Alpha.4 adds the `tone.mode` host parameter after the 64 previously released
+parameters. Their IDs, indices, ranges and AU version hints remain unchanged;
+the new parameter uses its own newer AU version hint. The numeric product
+version and intermediate package roots stay `0.1.0`, while the public archive
+names and notices identify `0.1.0-alpha.4`. New portable files use format
+version 2; version 1 imports remain supported. See
+[PRESET_FILES.md](PRESET_FILES.md) for the parameter contract and migration.
 
 ## Official references
 

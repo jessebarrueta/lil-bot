@@ -5,13 +5,11 @@ const text = (node, value) => { if (node.textContent !== String(value)) node.tex
 const percent = value => `${Math.round(value * 100)}%`;
 const frequency = value => value >= 1000 ? `${Number((value / 1000).toFixed(2))} kHz` : `${Math.round(value)} Hz`;
 
-// A non-modal drawer keeps the amp, transport, and A/B controls within reach.
+// One inline editor follows the selected preset tab; no detached sound state.
 export function createEffectEditor({ getState, onChange, onModel, onReset, onMorph, onPlay, onSave, onOrder }) {
   const drawer = $('effect-editor');
   let side = 'a';
-  let opener = null;
   let lastSignature = '';
-  const openers = [...document.querySelectorAll('[data-edit-tone]')];
   const sides = [...drawer.querySelectorAll('[data-editor-side]')];
   const inputs = [...drawer.querySelectorAll('[data-effect]')];
   const choices = [...drawer.querySelectorAll('[data-effect-choice]')];
@@ -26,15 +24,15 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
   }));
 
   function sync(state = getState()) {
-    if (drawer.hidden) return;
+    if (state.mode === 'single') side = 'a';
     const effect = values(state);
-    const signature = JSON.stringify([side, model(state), effect, state.morph, state.bpm, state.bypass]);
+    const signature = JSON.stringify([side, state.mode, model(state), effect, state.morph, state.bpm, state.bypass]);
     if (signature !== lastSignature) {
       lastSignature = signature;
-      text($('editor-title'), `Shape Tone ${side.toUpperCase()}`);
+      text($('editor-title'), state.mode === 'single' ? 'Customize your sound' : `Customize Tone ${side.toUpperCase()}`);
+      drawer.querySelector('.editor-side').hidden = state.mode === 'single';
       $('editor-model').value = model(state);
       sides.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.editorSide === side)));
-      openers.forEach(button => button.setAttribute('aria-expanded', String(button.dataset.editTone === side)));
       for (const knob of knobs) {
         const value = Math.round(effect[knob.dataset.knob] * 100);
         knob.style.setProperty('--angle', `${-135 + 270 * value / Number(knob.dataset.max)}deg`);
@@ -72,38 +70,17 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
       $('delay-time-control').hidden = effect.delaySync && Boolean(state.bpm);
       const milliseconds = Math.round((effect.delaySync && state.bpm ? 60 / state.bpm * effect.delayBeats : effect.delayTime) * 1000);
       text($('delay-time-help'), effect.delaySync && state.bpm ? `${milliseconds} ms at ${state.bpm} BPM. This controls echo spacing.` : effect.delaySync ? 'No BPM set. Manual time is used until you add a tempo in Loop.' : `${milliseconds} ms between echoes. Free from the tempo grid.`);
-      const blend = Math.round(state.morph * 100);
-      $('editor-morph').value = blend;
-      text($('editor-morph-value'), `${100 - blend} A / ${blend} B`);
-      $('editor-morph').setAttribute('aria-valuetext', `${100 - blend} percent Tone A, ${blend} percent Tone B`);
-      const contribution = side === 'a' ? 100 - blend : blend;
-      text($('editor-audition'), state.bypass ? 'Clean comparison is on. Moving a control brings the effects back.' : contribution === 0 ? `Tone ${side.toUpperCase()} is out of the mix. Tap Hear ${side.toUpperCase()} to audition your edits.` : `Tone ${side.toUpperCase()} makes up ${contribution}% of the blend.`);
+
     }
     text($('editor-play'), state.loadingSource ? 'Loading…' : state.playing ? 'Pause riff' : 'Play riff');
     $('editor-play').disabled = state.loadingSource || $('play-toggle').disabled;
   }
 
-  function open(nextSide, trigger) {
-    side = nextSide === 'b' ? 'b' : 'a';
-    if (trigger) opener = trigger;
-    drawer.hidden = false;
-    lastSignature = '';
-    sync();
-    $('close-editor').focus({ preventScroll: true });
+  function open(nextSide) {
+    side = getState().mode === 'single' ? 'a' : nextSide === 'b' ? 'b' : 'a';
+    lastSignature = ''; sync();
   }
-
-  function close(restoreFocus = true) {
-    drawer.hidden = true;
-    openers.forEach(button => button.setAttribute('aria-expanded', 'false'));
-    if (restoreFocus) {
-      const target = opener?.isConnected && opener.getClientRects().length ? opener : document.querySelector('[data-panel][aria-selected="true"]');
-      target?.focus({ preventScroll: true });
-    }
-  }
-
-  openers.forEach(button => button.addEventListener('click', () => open(button.dataset.editTone, button)));
-  sides.forEach(button => button.addEventListener('click', () => { side = button.dataset.editorSide; lastSignature = ''; sync(); }));
-  $('close-editor').addEventListener('click', () => close());
+  sides.forEach(button => button.addEventListener('click', () => open(button.dataset.editorSide)));
   $('editor-model').addEventListener('change', event => onModel(side, event.target.value));
   inputs.forEach(input => input.addEventListener('input', () => onChange(side, { [input.dataset.effect]: Number(input.value) / Number(input.dataset.scale || 1) })));
   choices.forEach(input => input.addEventListener('change', () => onChange(side, { [input.dataset.effectChoice]: input.dataset.valueType === 'number' ? Number(input.value) : input.value })));
@@ -111,12 +88,10 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
   $('pitch-enabled').addEventListener('click', () => onChange(side, { pitchEnabled: !values(getState()).pitchEnabled }));
   $('delay-sync').addEventListener('click', () => onChange(side, { delaySync: !values(getState()).delaySync }));
   $('delay-beats').addEventListener('change', event => onChange(side, { delayBeats: Number(event.target.value) }));
-  $('editor-morph').addEventListener('input', event => onMorph(Number(event.target.value) / 100));
-  drawer.querySelectorAll('[data-audition]').forEach(button => button.addEventListener('click', () => onMorph(button.dataset.audition === 'a' ? 0 : 1)));
   $('reset-effects').addEventListener('click', () => onReset(side));
   $('editor-play').addEventListener('click', onPlay);
-  $('editor-save').addEventListener('click', () => { close(false); onSave(); });
-  $('editor-order').addEventListener('click', () => { close(false); onOrder(); });
+  $('editor-save').addEventListener('click', onSave);
+  $('editor-order').addEventListener('click', onOrder);
 
   for (const knob of knobs) {
     const key = knob.dataset.knob, max = Number(knob.dataset.max);
@@ -147,11 +122,5 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
     });
     knob.addEventListener('dblclick', () => onChange(side, { [key]: effectDefaults(model(getState()))[key] }));
   }
-  drawer.addEventListener('keydown', event => {
-    // Escape dismisses a native select's popup first. Keep that same key from
-    // also reaching the drawer/document handlers and closing the entire editor.
-    if (event.key === 'Escape' && event.target.closest?.('select')) { event.stopPropagation(); return; }
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-  });
-  return { open, close, sync, get isOpen() { return !drawer.hidden; } };
+  return { open, sync };
 }
