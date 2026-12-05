@@ -81,12 +81,44 @@ def zip_tree(source: Path, destination: Path) -> None:
                 archive.writestr(info, b"")
 
 
+def verify_macos_bundle(bundle: Path, require_notarized: bool = False) -> str:
+    """Check the sealed bundle, all architectures, and optionally its ticket."""
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", "--all-architectures",
+                    str(bundle)], check=True)
+    details = subprocess.run(["codesign", "--display", "--verbose=4", str(bundle)],
+                             check=True, capture_output=True, text=True)
+    developer_id = "Authority=Developer ID Application:" in details.stdout + details.stderr
+    if require_notarized:
+        if not developer_id:
+            raise RuntimeError(f"{bundle.name}: a Developer ID Application signature is required")
+        subprocess.run(["xcrun", "stapler", "validate", str(bundle)], check=True)
+    return "developer-id" if developer_id else "development"
+
+
+def archive_macos(source: Path, destination: Path, require_notarized: bool = False) -> None:
+    """Preserve macOS bundle metadata and verify what users actually extract."""
+    subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent",
+                    str(source), str(destination)], check=True)
+    with tempfile.TemporaryDirectory(prefix="amp-package-check-") as temporary:
+        subprocess.run(["ditto", "-x", "-k", str(destination), temporary], check=True)
+        extracted = Path(temporary) / source.name
+        bundles = [*extracted.glob("Audio_Units/*.component"), *extracted.glob("VST3/*.vst3")]
+        if len(bundles) != 4:
+            raise RuntimeError("The extracted macOS package must contain all four plug-in bundles")
+        for bundle in bundles:
+            verify_macos_bundle(bundle, require_notarized)
+        if binary_hashes(extracted) != binary_hashes(source):
+            raise RuntimeError("The extracted macOS package differs from the staged executable modules")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("build_dir", type=Path)
     parser.add_argument("--output-dir", type=Path, default=Path("packages"))
     parser.add_argument("--platform", choices=("macOS", "Windows", "Linux"))
     parser.add_argument("--juce-source", type=Path)
+    parser.add_argument("--require-notarized", action="store_true",
+                        help="Require Developer ID signatures, accepted notary report and stapled tickets (macOS only)")
     args = parser.parse_args()
     project = Path(__file__).resolve().parents[1]
     version_match = re.search(r"project\(\s*AmpPlayground\s+VERSION\s+(\d+\.\d+\.\d+)",
@@ -99,6 +131,21 @@ def main() -> None:
     if not juce_commit_match:
         raise RuntimeError("Cannot identify the pinned JUCE commit")
     system = args.platform or {"Darwin": "macOS"}.get(platform.system(), platform.system())
+    if system == "macOS" and platform.system() != "Darwin":
+        raise RuntimeError("Package macOS bundles on macOS so signatures and archive metadata can be verified")
+    if args.require_notarized and system != "macOS":
+        raise RuntimeError("--require-notarized is only valid for macOS packages")
+    macos_distribution = None
+    if system == "macOS":
+        macos_distribution = {"signature": "development", "notarizationVerified": False,
+                              "stapled": False, "archiveRoundTripVerified": True}
+    if args.require_notarized:
+        report_dir = Path(os.environ.get("AMP_MACOS_NOTARY_REPORT_DIR", args.build_dir / "validation"))
+        report = json.loads((report_dir / "macos-notary-result.json").read_text())
+        if report.get("status") != "Accepted" or not report.get("id"):
+            raise RuntimeError("The notary report does not identify an accepted submission")
+        macos_distribution.update(signature="developer-id", notarizationVerified=True, stapled=True,
+                                  notarizationSubmissionId=report["id"])
     formats = ("vst3", "component") if system == "macOS" else ("vst3",)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     package_name = f"Amp_Playground_{version}_{system}"
@@ -106,13 +153,26 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="amp-package-") as temporary:
         staging = Path(temporary) / package_name
         staging.mkdir()
+        signatures = set()
         for product in ("Amp Playground Live", "Amp Playground Studio"):
             for extension in formats:
                 matches = [p for p in args.build_dir.rglob(f"{product}.{extension}") if p.is_dir()]
                 if len(matches) != 1:
                     raise RuntimeError(f"Expected one {product}.{extension}; found {matches}")
                 group = "Audio_Units" if extension == "component" else "VST3"
-                shutil.copytree(matches[0], staging / group / matches[0].name, symlinks=True)
+                destination = staging / group / matches[0].name
+                if system == "macOS":
+                    signature = verify_macos_bundle(matches[0], args.require_notarized)
+                    signatures.add(signature)
+                    if args.require_notarized and signature != "developer-id":
+                        raise RuntimeError("Notarized packages require Developer ID signatures")
+                    # ditto retains resource forks and stapled ticket metadata.
+                    subprocess.run(["ditto", str(matches[0]), str(destination)], check=True)
+                    verify_macos_bundle(destination, args.require_notarized)
+                else:
+                    shutil.copytree(matches[0], destination, symlinks=True)
+        if macos_distribution is not None:
+            macos_distribution["signature"] = next(iter(signatures)) if len(signatures) == 1 else "mixed"
         for name in ("README.md", "THIRD_PARTY_NOTICES.md", "LICENSE_ALPHA.md"):
             if (project / name).exists():
                 shutil.copy2(project / name, staging / name)
@@ -159,8 +219,13 @@ def main() -> None:
                     "platform": system, **source_provenance(project),
                     "juceCommit": juce_commit_match.group(1), "cameraCompanion": camera,
                     "binaries": modules}
+        if macos_distribution is not None:
+            manifest["macOSDistribution"] = macos_distribution
         (staging / "BuildManifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-        zip_tree(staging, output)
+        if system == "macOS":
+            archive_macos(staging, output, args.require_notarized)
+        else:
+            zip_tree(staging, output)
     print(output)
 
 

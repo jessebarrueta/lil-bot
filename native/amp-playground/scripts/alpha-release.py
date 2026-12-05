@@ -33,6 +33,22 @@ def stream_sha256(stream) -> str:
     return digest.hexdigest()
 
 
+def verify_macos_distribution(manifest: dict) -> None:
+    """Future public downloads must pass the real Mac signing/package gates."""
+    distribution = manifest.get("macOSDistribution", {})
+    if not isinstance(distribution, dict):
+        raise RuntimeError("macOS distribution evidence must be an object")
+    if distribution.get("signature") != "developer-id":
+        raise RuntimeError("Public macOS downloads require Developer ID Application signing")
+    for key in ("notarizationVerified", "stapled", "archiveRoundTripVerified"):
+        if distribution.get(key) is not True:
+            raise RuntimeError(f"Public macOS downloads require verified {key}")
+    submission = distribution.get("notarizationSubmissionId")
+    if not isinstance(submission, str) or not re.fullmatch(
+            r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", submission):
+        raise RuntimeError("Public macOS downloads require an accepted notarization submission ID")
+
+
 def verify_package(path: Path, platform: str, commit: str) -> None:
     root = f"Amp_Playground_{VERSION}_{platform}/"
     with zipfile.ZipFile(path) as archive:
@@ -51,6 +67,8 @@ def verify_package(path: Path, platform: str, commit: str) -> None:
             if actual != (vendor / source).read_text(encoding="utf-8"):
                 raise RuntimeError(f"{path.name}: missing or different MediaPipe notice: {packaged}")
         manifest = json.loads(archive.read(root + "BuildManifest.json"))
+        if platform == "macOS":
+            verify_macos_distribution(manifest)
         expected = {"version": VERSION, "platform": platform,
                     "sourceCommit": commit, "sourceCommitOrigin": "github-actions",
                     "sourceDirty": False}

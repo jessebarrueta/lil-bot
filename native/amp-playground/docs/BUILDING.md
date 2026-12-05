@@ -72,8 +72,15 @@ auval -v aufx AmSt EnBr
 
 Then test each in Logic's Plug-in Manager and on a real audio track. Passing
 `auval` does not measure physical monitoring latency or establish listening
-quality. CI builds are development binaries; Developer ID signing and
-notarization are a separate distribution step.
+quality. Ordinary CI builds are development binaries; Developer ID signing and
+notarization require the configured distribution credentials. See
+[macOS distribution and Logic troubleshooting](MACOS_DISTRIBUTION.md) for
+the one-time signing setup, package verification, and installation diagnostics.
+
+AU development bundles are explicitly sealed after linking, since copying
+plug-ins after build is disabled. Ad-hoc sealing establishes bundle integrity;
+it does not provide Developer ID trust or notarization. The installer verifies
+all four source bundles before replacing any installed copy.
 
 ## Linux: VST3
 
@@ -206,6 +213,9 @@ On the disposable macOS CI runner, the workflow checks the installed bundle
 metadata and both architectures, refreshes that runner user's Audio Unit
 registrar, and waits up to 15 discovery attempts for the new components. Both
 `auval` runs remain hard gates; failed validation is not retried or ignored.
+The pre-install CTest command excludes the `installed-au` label. After packaging,
+CI extracts and installs the ZIP, then runs `AmpAUViewTests` with that label to
+instantiate and render the actual Live/Studio Cocoa factories in mono and stereo.
 The user installer does not reset caches or change security settings.
 
 The public alpha release job runs only after all three build jobs succeed, for
@@ -215,7 +225,10 @@ pin, module hashes, and matching alpha licence/notices and preset-format
 documentation before naming the downloads
 `Amp_Playground_0.1.0-alpha.4_{macOS,Windows,Linux}.zip`. The internal plug-in
 version remains `0.1.0`. The release includes `SHA256SUMS.txt` and links its exact
-source revision and validation run. Its built-in GitHub token is scoped to the
+source revision and validation run. Future public Mac packages must also have
+verified Developer ID signing, accepted notarization, stapled tickets, and
+archive round-trip evidence; unsigned development artifacts cannot be published
+through this gate. Its built-in GitHub token is scoped to the
 release job; an existing tag for another commit is never moved or overwritten.
 
 Alpha.4 adds the `tone.mode` host parameter after the 64 previously released

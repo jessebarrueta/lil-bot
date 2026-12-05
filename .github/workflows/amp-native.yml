@@ -78,6 +78,10 @@ jobs:
       - name: Compile both products
         run: cmake --build build/amp --config Release --parallel 3
 
+      - name: Test macOS distribution guards
+        if: runner.os != 'Windows'
+        run: python3 -m unittest discover -s native/amp-playground/tests -p 'test_*distribution.py' -v
+
       - name: Test browser sound files, controls, and camera companion
         run: node --test scripts/amp-*.test.mjs native/amp-playground/companion/app.test.mjs
 
@@ -92,11 +96,66 @@ jobs:
 
       - name: Test native core, state, and preset files
         if: runner.os != 'Linux'
-        run: ctest --test-dir build/amp -C Release --output-on-failure
+        run: ctest --test-dir build/amp -C Release --output-on-failure -LE installed-au
 
       - name: Test native core, state, preset files, and editors on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a ctest --test-dir build/amp -C Release --output-on-failure
+
+      # Credentials are never provided to pull-request jobs or other branches.
+      # Enabling this variable is explicit: missing credentials fail the job.
+      - name: Prepare Developer ID and notarization credentials
+        id: mac_signing
+        if: >-
+          ${{ runner.os == 'macOS' && vars.AMP_MACOS_SIGNING_ENABLED == 'true' &&
+              github.repository == 'jessebarrueta/lil-bot' &&
+              github.ref == 'refs/heads/feat/amp-native-plugin' &&
+              (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        env:
+          AMP_MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.AMP_MACOS_CERTIFICATE_P12_BASE64 }}
+          AMP_MACOS_CERTIFICATE_PASSWORD: ${{ secrets.AMP_MACOS_CERTIFICATE_PASSWORD }}
+          AMP_APPLE_ID: ${{ secrets.AMP_APPLE_ID }}
+          AMP_APPLE_TEAM_ID: ${{ secrets.AMP_APPLE_TEAM_ID }}
+          AMP_APPLE_APP_PASSWORD: ${{ secrets.AMP_APPLE_APP_PASSWORD }}
+        run: |
+          for variable in AMP_MACOS_CERTIFICATE_P12_BASE64 AMP_MACOS_CERTIFICATE_PASSWORD AMP_APPLE_ID AMP_APPLE_TEAM_ID AMP_APPLE_APP_PASSWORD; do
+            if [[ -z "${!variable}" ]]; then
+              echo "::error::Signing is enabled, but $variable is missing."
+              exit 1
+            fi
+          done
+          umask 077
+          export AMP_MACOS_SIGNING_DIR
+          AMP_MACOS_SIGNING_DIR="$(mktemp -d "$RUNNER_TEMP/amp-signing.XXXXXX")"
+          keychain="$AMP_MACOS_SIGNING_DIR/signing.keychain-db"
+          printf 'AMP_MACOS_SIGNING_DIR=%s\nAMP_MACOS_KEYCHAIN=%s\n' "$AMP_MACOS_SIGNING_DIR" "$keychain" >> "$GITHUB_ENV"
+          keychain_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$keychain_password"
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          encoded = ''.join(os.environ['AMP_MACOS_CERTIFICATE_P12_BASE64'].split())
+          (Path(os.environ['AMP_MACOS_SIGNING_DIR']) / 'identity.p12').write_bytes(base64.b64decode(encoded, validate=True))
+          PY
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$AMP_MACOS_SIGNING_DIR/identity.p12" -P "$AMP_MACOS_CERTIFICATE_PASSWORD" -k "$keychain" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application:/ { print $2 }')"
+          if [[ ! "$identity" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+            echo '::error::The P12 must contain exactly one valid Developer ID Application identity and its private key.'
+            exit 1
+          fi
+          xcrun notarytool store-credentials amp-playground-ci --keychain "$keychain" \
+            --apple-id "$AMP_APPLE_ID" --team-id "$AMP_APPLE_TEAM_ID" --password "$AMP_APPLE_APP_PASSWORD" >/dev/null
+          printf 'AMP_MACOS_SIGN_IDENTITY=%s\nAMP_MACOS_NOTARY_PROFILE=amp-playground-ci\n' "$identity" >> "$GITHUB_ENV"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
+      - name: Sign and notarize macOS distribution
+        if: steps.mac_signing.outputs.ready == 'true'
+        timeout-minutes: 20
+        run: bash native/amp-playground/scripts/sign-notarize-macos.sh build/amp
 
       - name: Validate Audio Units and universal architectures
         if: runner.os == 'macOS'
@@ -147,7 +206,30 @@ jobs:
           done
 
       - name: Package plug-ins
-        run: python3 native/amp-playground/scripts/package.py build/amp --platform '${{ matrix.platform }}' --output-dir packages
+        env:
+          AMP_SIGNED_PACKAGE: ${{ steps.mac_signing.outputs.ready }}
+        run: |
+          package_flags=()
+          if [[ "$AMP_SIGNED_PACKAGE" == true ]]; then package_flags+=(--require-notarized); fi
+          python3 native/amp-playground/scripts/package.py build/amp --platform '${{ matrix.platform }}' --output-dir packages "${package_flags[@]}"
+
+      - name: Load and render Audio Unit editors from the extracted macOS package
+        if: runner.os == 'macOS'
+        run: |
+          extracted="$RUNNER_TEMP/amp-extracted-package"
+          ditto -x -k packages/Amp_Playground_0.1.0_macOS.zip "$extracted"
+          bash "$extracted/Amp_Playground_0.1.0_macOS/install-macos.sh"
+          ctest --test-dir build/amp -C Release -L installed-au --output-on-failure
+
+      - name: Remove temporary signing credentials
+        if: always() && runner.os == 'macOS'
+        run: |
+          if [[ -n "${AMP_MACOS_KEYCHAIN:-}" && -f "$AMP_MACOS_KEYCHAIN" ]]; then
+            security delete-keychain "$AMP_MACOS_KEYCHAIN"
+          fi
+          if [[ -n "${AMP_MACOS_SIGNING_DIR:-}" && "$AMP_MACOS_SIGNING_DIR" == "$RUNNER_TEMP"/amp-signing.* ]]; then
+            rm -rf -- "$AMP_MACOS_SIGNING_DIR"
+          fi
 
       - name: Upload plug-in package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -166,6 +248,7 @@ jobs:
             build/amp/Testing/Temporary/*.log
             build/amp/validation/*.log
             build/amp/validation/*.png
+            build/amp/validation/macos-notary-*.json
           if-no-files-found: ignore
           retention-days: 30
 

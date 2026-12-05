@@ -4,12 +4,37 @@ This record separates measured DSP behavior from host validation and real
 monitoring performance. A passing result applies to the tested source revision;
 a workflow definition or an earlier development run is not final-release proof.
 
-## Alpha.4 editable presets: pending release checks
+## macOS downloaded-install investigation — 2026-12-05
 
-Release preparation started on 2026-12-04 (America/Los_Angeles). The checks
-below are required for the new Single/Blend and editable-tab behavior. No
-alpha.4 build, editor or host pass is claimed by this preparation record;
-record the exact tested revision and matching CI run before publication.
+Jesse reported Gatekeeper verification alerts, Logic's separate Audio Unit
+sandbox prompt, and a blank Studio editor. He confirmed approving the sandbox
+prompt. Rejecting that prompt therefore does not explain his blank window.
+
+Inspection of the published alpha.4 ZIP found no
+`Contents/_CodeSignature/CodeResources` in either AU bundle; both VST3 bundles
+contain it. Pinned JUCE signs VST3 automatically, while AU signing was only
+triggered by the copy-after-build step that this project disables. The fix adds
+explicit development AU bundle sealing and strict all-architecture verification.
+This is a confirmed integrity gap, not proof of the blank editor's root cause.
+
+New checks cover source/install/archive signature integrity and actual installed
+AU Cocoa view loading and rendering. Future public Mac releases require real
+Developer ID signatures and accepted/stapled notarization. These new checks need
+their own matching CI evidence; they are not retroactive alpha.4 passes. Actual
+Logic behavior after installing the corrected signed package remains to be
+confirmed on the user's Mac. See [MACOS_DISTRIBUTION.md](MACOS_DISTRIBUTION.md).
+
+## Alpha.4 editable presets: published automated evidence
+
+Source `d15ee13fd0dd42c60ece6e5c07c0001b898bf9a1` passed
+[CI run 47492824718](https://github.com/jessebarrueta/lil-bot/actions/runs/47492824718)
+and was published as alpha.4. All three platform builds passed 155 browser and
+companion tests, ten actual browser/native file round trips, and the native
+state/core/codec suites. Linux's two direct editor suites and pluginval passed;
+macOS universal architecture checks and both `auval` runs passed. Those checks
+did not test browser-downloaded Gatekeeper approval or actual Mac AU Cocoa views.
+
+The automated tests cover the following new behavior:
 
 - Original 64 parameter IDs/indices remain stable, and the appended
   `tone.mode` uses its own newer AU version hint. Old DAW state restores
@@ -35,9 +60,11 @@ record the exact tested revision and matching CI run before publication.
   universal macOS Audio Unit validations/architecture checks, and Linux
   pluginval remain release gates. Package source revision, clean-state flag,
   binary hashes and exact release notices must match that tested commit.
-- The published browser UI must complete real file download, import preview,
-  tab editing and reload checks. Logic on Jesse's Mac, physical guitar/audio
-  interface response and camera recognition remain separate hands-on checks.
+- A browser smoke check completed tab editing, mode switching, retained B/Morph
+  settings, page-reload persistence, and a bank download. The final manual bank
+  reimport was interrupted by a browser connection failure; automated file
+  interoperability passed. Physical guitar/interface and camera recognition
+  remain separate hands-on checks. The subsequent Logic report is recorded above.
 
 The historical evidence below applies only to its recorded earlier versions.
 It does not validate alpha.4's mode, editing or migration changes.

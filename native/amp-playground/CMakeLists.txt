@@ -151,6 +151,19 @@ function(amp_add_product target product_name plugin_code variant studio_mode)
     elseif(APPLE)
         find_library(AMP_SECURITY_FRAMEWORK Security REQUIRED)
         target_link_libraries(${target} PRIVATE "${AMP_SECURITY_FRAMEWORK}")
+        # With COPY_PLUGIN_AFTER_BUILD off, pinned JUCE seals VST3 bundles but
+        # not AU bundles. The linker's Mach-O signature alone does not seal the
+        # AU's Info.plist/resources. Sign the completed development bundle here,
+        # before validation/package creation; never repair signatures at install.
+        # Public macOS distribution still needs the later Developer ID/notary
+        # step. Ad-hoc signing does not establish developer trust in Gatekeeper.
+        add_custom_command(TARGET ${target}_AU POST_BUILD
+            COMMAND /usr/bin/codesign --force --sign - --timestamp=none
+                "$<TARGET_BUNDLE_DIR:${target}_AU>"
+            COMMAND /usr/bin/codesign --verify --deep --strict --all-architectures
+                "$<TARGET_BUNDLE_DIR:${target}_AU>"
+            COMMENT "Seal and verify the development Audio Unit bundle"
+            VERBATIM)
     endif()
 
     if(AMP_BUILD_TESTS)
@@ -176,6 +189,23 @@ amp_add_product(AmpPlaygroundLive "Amp Playground Live" AmLv live 0)
 amp_add_product(AmpPlaygroundStudio "Amp Playground Studio" AmSt studio 1)
 
 if(AMP_BUILD_TESTS)
+    if(APPLE)
+        enable_language(OBJCXX)
+        add_executable(AmpAUViewTests tests/AUViewTests.mm)
+        set_target_properties(AmpAUViewTests PROPERTIES
+            OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES OBJCXX_EXTENSIONS NO)
+        target_compile_options(AmpAUViewTests PRIVATE -fobjc-arc)
+        target_link_libraries(AmpAUViewTests PRIVATE
+            "-framework Cocoa" "-framework AudioToolbox" "-framework AudioUnit")
+        # Run after installing the built .component bundles and refreshing the
+        # AU registrar. Ordinary pre-install CTest runs exclude this label.
+        add_test(NAME AmpAUViewTests COMMAND AmpAUViewTests
+            "$ENV{HOME}/Library/Audio/Plug-Ins/Components"
+            "${CMAKE_CURRENT_BINARY_DIR}/validation")
+        set_tests_properties(AmpAUViewTests PROPERTIES
+            LABELS installed-au TIMEOUT 60 RUN_SERIAL TRUE)
+    endif()
+
     add_executable(AmpPresetFileTests tests/PresetFileTests.cpp plugin/PresetFile.cpp)
     target_include_directories(AmpPresetFileTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/plugin")
     target_link_libraries(AmpPresetFileTests PRIVATE AmpCore juce::juce_core)

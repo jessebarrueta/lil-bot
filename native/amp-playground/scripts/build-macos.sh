@@ -24,7 +24,7 @@ cmake -S "$PROJECT_DIR" -B "$BUILD_DIR" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
     -DAMP_BUILD_TESTS=ON "$@"
 cmake --build "$BUILD_DIR" --config Release --parallel "${AMP_BUILD_JOBS:-4}"
-ctest --test-dir "$BUILD_DIR" -C Release --output-on-failure
+ctest --test-dir "$BUILD_DIR" -C Release --output-on-failure -LE installed-au
 
 echo "Built Live and Studio AU/VST3 bundles in $BUILD_DIR."
 echo "Install with: bash \"$SCRIPT_DIR/install-macos.sh\" \"$BUILD_DIR\""
