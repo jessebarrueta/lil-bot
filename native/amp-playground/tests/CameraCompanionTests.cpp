@@ -207,32 +207,37 @@ void backgroundDestruction() {
     // Hosts can dispose a processor on a worker while the message thread is in
     // its control callback. Teardown must drain that callback without waiting
     // for a new message-thread lock or leaving a raw timer target behind.
-    std::atomic<bool> callbackStarted { false }, destructionStarted { false }, destroyed { false };
+    std::atomic<bool> callbackStarted { false }, destroyed { false };
+    juce::WaitableEvent callbackEntered, destructionRequested;
     int commands = 0;
-    bool teardownWaitedForCallback = false;
+    bool teardownStartedDuringCallback = false, teardownWaitedForCallback = false;
     auto service = std::make_unique<CameraCompanion>([&](int) {
         callbackStarted.store(true);
-        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000.0;
-        while (!destructionStarted.load() && juce::Time::getMillisecondCounterHiRes() < deadline)
-            std::this_thread::yield();
+        callbackEntered.signal();
+        teardownStartedDuringCallback = destructionRequested.wait(1000);
         juce::Thread::sleep(40);
-        teardownWaitedForCallback = destructionStarted.load() && !destroyed.load();
+        teardownWaitedForCallback = !destroyed.load();
         ++commands;
     });
     check(service->start(), "Background teardown setup failed");
     Endpoint endpoint(*service); connect(endpoint);
     check(request(endpoint, "POST", "/api/event", event(1, 3)).status == 200, "Callback teardown setup failed");
-    std::thread remover([owned = std::move(service), &callbackStarted, &destructionStarted, &destroyed]() mutable {
-        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1500.0;
-        while (!callbackStarted.load() && juce::Time::getMillisecondCounterHiRes() < deadline)
-            std::this_thread::yield();
-        destructionStarted.store(true);
+    std::thread remover([owned = std::move(service), &callbackEntered, &destructionRequested, &destroyed]() mutable {
+        if (callbackEntered.wait(1500)) destructionRequested.signal();
         owned.reset();
         destroyed.store(true);
     });
-    pump();
-    remover.join();
-    check(callbackStarted.load() && destroyed.load() && commands == 1, "Background destruction did not drain the active callback");
+    // callPendingTimersSynchronously dispatches timers that are already due;
+    // JUCE's TimerThread advances their countdown separately. Keep pumping
+    // until the callback actually enters instead of joining after one tick.
+    const auto dispatchDeadline = juce::Time::getMillisecondCounterHiRes() + 1000.0;
+    while (!callbackStarted.load() && juce::Time::getMillisecondCounterHiRes() < dispatchDeadline)
+        pump();
+    const bool enteredBeforeJoin = callbackStarted.load();
+    remover.join(); // Join on timeout too, so every failure cleans up safely.
+    check(enteredBeforeJoin, "Message-thread dispatch did not enter the teardown callback before timeout");
+    check(teardownStartedDuringCallback, "Background teardown did not start while the callback was active");
+    check(destroyed.load() && commands == 1, "Background destruction did not drain the active callback");
     check(teardownWaitedForCallback, "Processor lifetime ended while its control callback was still running");
     pump();
     check(commands == 1, "Destroyed companion retained an active callback");
