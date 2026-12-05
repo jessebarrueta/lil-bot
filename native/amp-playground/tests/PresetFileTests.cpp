@@ -86,6 +86,9 @@ void malformed() {
     for (const auto* large : { "18446744073709551616", "-18446744073709551616", "100000000000000000000e-20", "1e4294967296", "1e-4294967296" })
         rejects(good.replace("\"a.drive\": " + firstNumber, "\"a.drive\": " + juce::String(large)));
     rejects(good.replace("\"a.drive\": " + firstNumber, "\"a.drive\": 0.0000000000000000015e18"));
+    Document underflow;
+    check(parse(good.replace("\"a.drive\": " + firstNumber, "\"a.drive\": 1e-999"), underflow).wasOk()
+          && underflow.tones[0].snapshot.values[amp::sideIndex(0, amp::Drive)] == 0.f, "Decimal underflow differs across platforms");
     const auto waveNumber = juce::JSON::toString(root["tones"][0]["parameters"]["a.synth.wave"], true);
     rejects(good.replace("\"a.synth.wave\": " + waveNumber, "\"a.synth.wave\": 0.0000000000000000001"));
     rejects(good + " trailing");

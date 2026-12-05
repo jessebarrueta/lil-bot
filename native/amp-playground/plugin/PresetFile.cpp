@@ -103,7 +103,12 @@ private:
         std::istringstream reader(input.substr(tokenStart, position - tokenStart));
         reader.imbue(std::locale::classic());
         double decoded = 0.0;
-        if (!(reader >> decoded) || !std::isfinite(decoded)) return false;
+        reader >> decoded;
+        // libc++ and MSVC flag decimal underflow-to-zero as a conversion
+        // failure; libstdc++ accepts it. JSON/JavaScript represents it as zero.
+        // Syntax is already checked, and overflow cannot saturate to zero.
+        if (!reader.eof() || reader.bad() || !std::isfinite(decoded)
+            || (reader.fail() && decoded != 0.0)) return false;
         std::ostringstream writer;
         writer.imbue(std::locale::classic());
         writer << std::scientific << std::setprecision(std::numeric_limits<double>::max_digits10 - 1) << decoded;
