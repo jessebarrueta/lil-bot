@@ -14,6 +14,7 @@ async function boot() {
   const { FEATURED_RECORDING } = await import('./recordings.js');
   const { normalizeEffects, normalizeOrder, EFFECT_STAGES, DEFAULT_ORDER } = await import('./effects.js');
   const { createEffectEditor } = await import('./effect-editor.js');
+  const { parsePresetFile, writePresetFile, createPresetDocument, createBankDocument, importPresetDocument, presetDownloadName, presetFileName, presetOriginLabel, MAX_PRESET_FILE_BYTES } = await import('./preset-files.js');
   const engine = new AmpAudio();
   engine.useRecording(FEATURED_RECORDING);
   engine.setMorph(0.5);
@@ -38,6 +39,8 @@ async function boot() {
   let lastDynamicsError = null;
   let pendingCueNotice = null;
   let library = restoreLibrary(null);
+  let pendingPresetImport = null;
+  let presetImportRequest = 0;
   const waveform = $('waveform');
   const waveContext = waveform.getContext('2d');
   const status = $('app-status');
@@ -61,6 +64,9 @@ async function boot() {
       if (['cream', 'ink', 'sage'].includes(saved.finish)) finish = saved.finish;
       if (typeof saved.grid === 'boolean') grid = saved.grid;
       library = restoreLibrary(saved.library);
+      if (typeof saved.bankName === 'string') {
+        try { $('bank-name').value = presetFileName(saved.bankName); } catch { /* Use the default name for obsolete saves. */ }
+      }
       const active = library.presets.find(preset => preset.id === saved.activeTone?.id);
       if (active && sameTone(active, engine.getState())) {
         const slot = saved.activeTone.slot;
@@ -73,7 +79,7 @@ async function boot() {
     const state = engine.getState();
     try {
       // Bar sync is an explicit choice for this visit, not a saved tone setting.
-      localStorage.setItem(storageKey, JSON.stringify({ a: state.presetA, b: state.presetB, morph: state.morph, dynamics: state.dynamics, effects: state.effects, order: state.order, volume: state.volume, finish, grid, activeTone: state.tone ? { id: state.tone.id, slot: state.tone.slot } : null, library: serializeLibrary(library) }));
+      localStorage.setItem(storageKey, JSON.stringify({ a: state.presetA, b: state.presetB, morph: state.morph, dynamics: state.dynamics, effects: state.effects, order: state.order, volume: state.volume, finish, grid, activeTone: state.tone ? { id: state.tone.id, slot: state.tone.slot } : null, library: serializeLibrary(library), bankName: $('bank-name').value }));
       return true;
     } catch { return false; }
   }
@@ -505,12 +511,13 @@ async function boot() {
   $('library-preset').addEventListener('change', libraryDescription);
   $('load-preset').addEventListener('click', () => cueTone(findPreset($('library-preset').value)));
   $('save-preset').addEventListener('click', () => {
-    const name = $('preset-name').value.trim();
-    if (!name) { setStatus('Give this tone a name, then save it.'); $('preset-name').focus(); return; }
+    let name;
+    try { name = presetFileName($('preset-name').value); }
+    catch (error) { setStatus(error.message); $('preset-name').focus(); return; }
     const state = engine.getState();
     if (state.bypass) { setStatus('Turn clean comparison off before saving this tone.'); return; }
     const id = `user-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
-    const preset = { id, name: name.slice(0, 40), presetA: state.presetA, presetB: state.presetB, morph: state.morph, dynamics: normalizeDynamics(state.dynamics), effects: normalizeEffects(state.effects, state.presetA, state.presetB), order: normalizeOrder(state.order), factory: false };
+    const preset = { id, name, presetA: state.presetA, presetB: state.presetB, morph: state.morph, dynamics: normalizeDynamics(state.dynamics), effects: normalizeEffects(state.effects, state.presetA, state.presetB), order: normalizeOrder(state.order), factory: false };
     library.presets.push(preset);
     syncLibrary(id);
     $('preset-name').value = '';
@@ -531,6 +538,102 @@ async function boot() {
     library.slots = [...DEFAULT_SLOTS];
     syncLibrary(); saveSettings();
     setStatus('Five slots restored. Your saved sounds stay in the library.');
+  });
+  const fileStatus = (message, error = false) => {
+    setText($('preset-file-status'), message);
+    $('preset-file-status').dataset.error = String(error);
+  };
+  function downloadPresetFile(document) {
+    const text = writePresetFile(document);
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+    const link = window.document.createElement('a');
+    link.href = url; link.download = presetDownloadName(document);
+    window.document.body.append(link);
+    link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    fileStatus((document.kind === 'bank' ? 'Five-slot bank' : 'Current tone') + ' downloaded: ' + link.download);
+  }
+  $('export-tone').addEventListener('click', () => {
+    try {
+      const state = engine.getState();
+      const enteredName = $('preset-name').value;
+      const name = enteredName.trim() ? enteredName : currentPreset(state)?.name || 'My sound';
+      downloadPresetFile(createPresetDocument(state, name));
+    } catch (error) { fileStatus(error.message || 'This tone could not be exported.', true); }
+  });
+  $('export-bank').addEventListener('click', () => {
+    try { downloadPresetFile(createBankDocument(library, $('bank-name').value)); }
+    catch (error) { fileStatus(error.message || 'This bank could not be exported.', true); }
+  });
+  $('bank-name').addEventListener('change', () => saveSettings());
+  function closeImportPreview() {
+    pendingPresetImport = null;
+    $('preset-import-preview').hidden = true;
+    $('preset-file').value = '';
+  }
+  $('import-preset-file').addEventListener('click', () => $('preset-file').click());
+  $('preset-file').addEventListener('change', async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const request = ++presetImportRequest;
+    closeImportPreview();
+    $('import-preset-file').disabled = true;
+    fileStatus('Reading ' + file.name + ' on this device…');
+    try {
+      if (file.size <= 0 || file.size > MAX_PRESET_FILE_BYTES) throw new Error('Choose a preset or bank file smaller than 128 KiB.');
+      const bytes = await file.arrayBuffer();
+      if (disposed || request !== presetImportRequest) return;
+      if (bytes.byteLength > MAX_PRESET_FILE_BYTES) throw new Error('This file exceeds 128 KiB.');
+      // Preserve a BOM for strict rejection; never silently repair invalid UTF-8.
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      const imported = parsePresetFile(text);
+      pendingPresetImport = imported;
+      setText($('preset-import-title'), imported.name);
+      setText($('preset-import-summary'), (imported.kind === 'bank' ? 'Five-slot bank' : 'One sound') + ' · ' + presetOriginLabel(imported.origin));
+      $('preset-import-tones').replaceChildren(...imported.tones.map((tone, index) => {
+        const item = document.createElement('li');
+        item.textContent = (imported.kind === 'bank' ? (index + 1) + ' · ' : '') + tone.name;
+        return item;
+      }));
+      setText($('preset-import-detail'), imported.kind === 'bank'
+        ? 'Replace the five slot assignments. Existing library sounds stay, and your current sound keeps playing.'
+        : 'Add this sound to your library. Load it when you are ready to hear it.');
+      setText($('apply-preset-import'), imported.kind === 'bank' ? 'Replace five slots' : 'Add tone to library');
+      $('preset-import-preview').hidden = false;
+      fileStatus('Ready to import. Review the file before applying.');
+      $('apply-preset-import').focus();
+    } catch (error) {
+      if (!disposed && request === presetImportRequest) {
+        closeImportPreview();
+        fileStatus(error.message || 'This file could not be read as UTF-8 JSON.', true);
+      }
+    } finally {
+      if (!disposed && request === presetImportRequest) $('import-preset-file').disabled = false;
+    }
+  });
+  $('cancel-preset-import').addEventListener('click', () => {
+    ++presetImportRequest; closeImportPreview();
+    $('import-preset-file').disabled = false;
+    fileStatus('Import canceled. Your sounds and slots are unchanged.');
+    $('import-preset-file').focus();
+  });
+  $('apply-preset-import').addEventListener('click', () => {
+    if (!pendingPresetImport) return;
+    try {
+      // Construct and validate the complete replacement before mutating state.
+      const importedDocument = pendingPresetImport;
+      const result = importPresetDocument(library, importedDocument);
+      if (importedDocument.kind === 'bank') { engine.cancelQueued(); pendingCueNotice = null; }
+      library = result.library;
+      if (importedDocument.kind === 'bank') $('bank-name').value = importedDocument.name;
+      syncLibrary(result.imported[0].id); syncControls();
+      const saved = saveSettings();
+      closeImportPreview();
+      fileStatus((importedDocument.kind === 'bank' ? 'Five slots imported. ' : 'Tone added to your library. ')
+        + (saved ? '' : 'This browser could not save the change for your next visit. ')
+        + 'Choose a slot or Load tone when you are ready to play it.');
+      $('library-preset').focus();
+    } catch (error) { fileStatus(error.message || 'That file could not be imported.', true); }
   });
   $('cancel-cue').addEventListener('click', () => { engine.cancelQueued(); setStatus('Queued change canceled.'); });
   $('recorded-loop').addEventListener('click', () => { engine.useRecording(FEATURED_RECORDING); syncControls(); syncTrack(engine.getState()); setStatus(`${FEATURED_RECORDING.title} is ready. Tap Play when you are.`); });
@@ -620,6 +723,7 @@ async function boot() {
     else if (!disposed) { lastFrame = 0; frameId = requestAnimationFrame(render); }
   });
   window.addEventListener('pagehide', event => {
+    ++presetImportRequest; closeImportPreview(); $('import-preset-file').disabled = false;
     engine.pause(); cameraRequested = false; camera.stop();
     if (!event.persisted) { disposed = true; cancelAnimationFrame(frameId); waveObserver.disconnect(); camera.dispose(); scene?.dispose(); engine.dispose(); }
   });

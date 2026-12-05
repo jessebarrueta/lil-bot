@@ -2,9 +2,11 @@
 #include "PluginProcessor.h"
 #include "CameraCompanion.h"
 #include "Parameters.h"
+#include "PresetFile.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -446,11 +448,18 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     juce::Label morphReadout, status, outputLabel;
     LevelMeter meter;
     std::array<std::unique_ptr<SlotButton>, 5> slots;
-    std::array<juce::TextButton, 6> pages;
+    std::array<juce::TextButton, 7> pages;
     juce::TextButton cameraOpen { "Open camera companion" }, cameraDisconnect { "Disconnect" };
     juce::TextButton keyboardToggle { "Shortcuts on" }, keyboardFocus { "Focus for keys" };
     juce::Label cameraStatus, cameraMessage, keyboardHint, gestureReadout, lastAction;
     CameraCompanion::State cameraState;
+    juce::TextEditor soundFileName, bankFileName;
+    juce::TextButton renameSound { "Rename current" }, exportSound { "Export sound..." }, importSound { "Import sound..." };
+    juce::TextButton exportBank { "Export bank..." }, importBank { "Import bank..." }, copyDiagnostics { "Copy diagnostic report" };
+    juce::Label soundFileMessage, bankFileMessage;
+    std::unique_ptr<juce::FileChooser> fileChooser;
+    bool fileDialogOpen = false;
+    juce::String autoSoundName, autoBankName;
     std::array<juce::TextButton, 8> stages;
     juce::TextButton earlier { "Earlier" }, later { "Later" };
     std::array<std::unique_ptr<ParameterControl>, amp::parameterCount> controls;
@@ -566,13 +575,73 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         editor.addAndMakeVisible(outputLabel);
         editor.addAndMakeVisible(meter);
 
-        constexpr const char* pageTitles[] { "Effects", "Synth voice", "Synth shape", "Pitch / octave", "Dynamics", "Camera / keys" };
+        constexpr const char* pageTitles[] { "Effects", "Synth voice", "Synth shape", "Pitch / octave", "Dynamics", "Camera / keys", "Presets" };
         for (int i = 0; i < (int)pages.size(); ++i) {
             pages[(std::size_t)i].setButtonText(pageTitles[i]);
             pages[(std::size_t)i].getProperties().set("tab", true);
             pages[(std::size_t)i].onClick = [this, i] { selectPage(i); };
             editor.addAndMakeVisible(pages[(std::size_t)i]);
         }
+
+        for (auto* field : { &soundFileName, &bankFileName }) {
+            field->setMultiLine(false);
+            field->setReturnKeyStartsNewLine(false);
+            field->setInputRestrictions(40);
+            field->setFont(font(14.f));
+            field->setSelectAllWhenFocused(true);
+            field->setColour(juce::TextEditor::backgroundColourId, paper);
+            field->setColour(juce::TextEditor::textColourId, ink);
+            field->setColour(juce::TextEditor::outlineColourId, line);
+            field->setColour(juce::TextEditor::focusedOutlineColourId, orange);
+            editor.addChildComponent(*field);
+        }
+        soundFileName.setTitle("Sound file name");
+        bankFileName.setTitle("Performance bank name");
+        autoSoundName = processor.getPresetName();
+        if (autoSoundName.endsWith(" *")) autoSoundName = autoSoundName.dropLastCharacters(2);
+        autoBankName = processor.getBankName();
+        soundFileName.setText(autoSoundName, false);
+        bankFileName.setText(autoBankName, false);
+        renameSound.onClick = [this] {
+            juce::String message;
+            if (processor.renameCurrentPreset(soundFileName.getText(), message)) {
+                setStoring(false);
+                lastPerformanceSerial = processor.getPerformanceCommandSerial();
+                autoSoundName = processor.getPresetName();
+                soundFileName.setText(autoSoundName, false);
+            }
+            showFileMessage(false, message);
+            refresh();
+        };
+        exportSound.onClick = [this] { choosePresetFile(false, false); };
+        importSound.onClick = [this] { choosePresetFile(true, false); };
+        exportBank.onClick = [this] { choosePresetFile(false, true); };
+        importBank.onClick = [this] { choosePresetFile(true, true); };
+        copyDiagnostics.onClick = [this] {
+            juce::SystemClipboard::copyTextToClipboard(processor.getDiagnosticReport());
+            showFileMessage(true, "Diagnostic report copied. Paste it into your bug report; it includes no sound contents or camera session details.");
+        };
+        for (auto* button : { &renameSound, &exportSound, &importSound, &exportBank, &importBank, &copyDiagnostics }) {
+            button->getProperties().set("small", true);
+            editor.addChildComponent(*button);
+        }
+        renameSound.setTooltip("Name the current sound. Use Store to update a performance slot.");
+        exportSound.setTooltip("Save both tones, Morph, dynamics and signal order to a portable sound file.");
+        importSound.setTooltip("Load a portable sound. Your output level and Clean setting stay as they are.");
+        exportBank.setTooltip("Save all five stored slots. Unstored edits to the current sound are not included.");
+        importBank.setTooltip("Replace all five slots from a bank file. Your current sound keeps playing.");
+        copyDiagnostics.setTooltip("Copy version, host, audio settings and companion status for a bug report.");
+        for (auto* label : { &soundFileMessage, &bankFileMessage }) {
+            label->setColour(juce::Label::textColourId, muted);
+            label->setFont(font(12.f));
+            label->setJustificationType(juce::Justification::topLeft);
+            label->setInterceptsMouseClicks(false, false);
+            editor.addChildComponent(*label);
+        }
+        soundFileMessage.setTitle("Sound file status");
+        bankFileMessage.setTitle("Bank file status");
+        soundFileMessage.setText("Sound files keep both tones and their stage order. Import keeps your output level and Clean setting.", juce::dontSendNotification);
+        bankFileMessage.setText("Import replaces all five slots. Your current sound keeps playing. Export your bank first to keep a copy.", juce::dontSendNotification);
 
         cameraOpen.setTooltip("Open the local companion for this plug-in instance. Camera permission is requested there only after you choose Enable camera.");
         cameraOpen.onClick = [this] {
@@ -723,12 +792,92 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         }
     }
 
+    void setFileButtonsEnabled(bool enabled) {
+        for (auto* button : { &exportSound, &importSound, &exportBank, &importBank }) button->setEnabled(enabled);
+    }
+
+    void showFileMessage(bool bank, const juce::String& message) {
+        (bank ? bankFileMessage : soundFileMessage).setText(message, juce::dontSendNotification);
+        flashStatus(message);
+    }
+
+    void choosePresetFile(bool importing, bool bank) {
+        if (fileDialogOpen) return;
+        const auto requestedName = (bank ? bankFileName : soundFileName).getText();
+        juce::String content, error;
+        if (!importing) {
+            content = processor.exportPresetFile(requestedName, bank, error);
+            if (content.isEmpty()) { showFileMessage(bank, error); return; }
+        }
+        const juce::String suffix = bank ? ".amp-bank.json" : ".amp-preset.json";
+        const auto filename = juce::File::createLegalFileName(requestedName.trim().isEmpty() ? "Amp Playground" : requestedName.trim()) + suffix;
+        const auto initial = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile(filename);
+        fileChooser = std::make_unique<juce::FileChooser>(
+            juce::String(importing ? "Import " : "Export ") + (bank ? "five-slot bank" : "sound"), initial, "*.json");
+        fileDialogOpen = true;
+        setFileButtonsEnabled(false);
+        const juce::Component::SafePointer<AmpAudioProcessorEditor> safeEditor(&editor);
+        const int flags = importing
+            ? juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+            : juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting;
+        fileChooser->launchAsync(flags, [safeEditor, importing, bank, content](const juce::FileChooser& chooser) {
+            if (safeEditor == nullptr || safeEditor->impl == nullptr) return;
+            auto& self = *safeEditor->impl;
+            self.fileDialogOpen = false;
+            self.setFileButtonsEnabled(true);
+            const auto file = chooser.getResult();
+            if (file == juce::File()) return;
+            if (importing) {
+                const auto size = file.getSize();
+                if (size <= 0 || size > static_cast<juce::int64>(amp::presetfile::maxFileBytes)) {
+                    self.showFileMessage(bank, "Choose a nonempty preset or bank file no larger than 128 KiB.");
+                    return;
+                }
+                juce::FileInputStream stream(file);
+                juce::MemoryBlock bytes(amp::presetfile::maxFileBytes + 1);
+                const int read = stream.openedOk() ? stream.read(bytes.getData(), static_cast<int>(bytes.getSize())) : -1;
+                if (read <= 0 || read > static_cast<int>(amp::presetfile::maxFileBytes) || !stream.isExhausted()
+                    || std::memchr(bytes.getData(), 0, static_cast<std::size_t>(juce::jmax(0, read))) != nullptr
+                    || !juce::CharPointer_UTF8::isValidString(static_cast<const char*>(bytes.getData()), read)) {
+                    self.showFileMessage(bank, "This file could not be read as UTF-8 JSON.");
+                    return;
+                }
+                const auto json = juce::String::fromUTF8(static_cast<const char*>(bytes.getData()), read);
+                juce::String message;
+                if (self.processor.importPresetFile(json, bank, message)) {
+                    self.setStoring(false);
+                    self.lastPerformanceSerial = self.processor.getPerformanceCommandSerial();
+                    if (bank) {
+                        self.autoBankName = self.processor.getBankName();
+                        self.bankFileName.setText(self.autoBankName, false);
+                    } else {
+                        self.autoSoundName = self.processor.getPresetName();
+                        self.soundFileName.setText(self.autoSoundName, false);
+                    }
+                }
+                self.showFileMessage(bank, message);
+                self.refresh();
+            } else {
+                juce::TemporaryFile temporary(file);
+                if (!temporary.getFile().replaceWithText(content) || !temporary.overwriteTargetFileWithTemporary()) {
+                    self.showFileMessage(bank, "The file could not be saved. Choose a writable folder and try again.");
+                    return;
+                }
+                self.showFileMessage(bank, "Exported " + file.getFileName() + ".");
+            }
+        });
+    }
+
     void selectPage(int nextPage) {
         page = juce::jlimit(0, (int)pages.size() - 1, nextPage);
         for (int i = 0; i < (int)pages.size(); ++i) pages[(std::size_t)i].setToggleState(i == page, juce::dontSendNotification);
         for (auto* component : std::initializer_list<juce::Component*> { &cameraOpen, &cameraDisconnect, &keyboardToggle, &keyboardFocus,
                                                                       &cameraStatus, &cameraMessage, &keyboardHint, &gestureReadout, &lastAction })
             component->setVisible(page == 5);
+        for (auto* component : std::initializer_list<juce::Component*> { &soundFileName, &bankFileName, &renameSound, &exportSound,
+                                                                      &importSound, &exportBank, &importBank, &copyDiagnostics,
+                                                                      &soundFileMessage, &bankFileMessage })
+            component->setVisible(page == 6);
         for (auto& control : controls) if (control) control->setVisible(false);
         visibleLeft.clear(); visibleRight.clear();
         auto addSides = [this](std::initializer_list<amp::SideParameter> list) {
@@ -838,6 +987,23 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         gestureReadout.setBounds(cameraRight.getX() + 67, rightPanel.getY() + 144, cameraRight.getWidth() - 76, 48);
         lastAction.setBounds(cameraRight.withY(rightPanel.getY() + 218).withHeight(30));
 
+        auto soundArea = leftPanel.reduced(17, 0);
+        soundFileName.setBounds(soundArea.withY(leftPanel.getY() + 49).withHeight(31));
+        renameSound.setBounds(soundArea.getX(), leftPanel.getY() + 89, 130, 30);
+        auto soundButtons = soundArea.withY(leftPanel.getY() + 129).withHeight(32);
+        exportSound.setBounds(soundButtons.removeFromLeft((soundButtons.getWidth() - 9) / 2));
+        soundButtons.removeFromLeft(9);
+        importSound.setBounds(soundButtons);
+        soundFileMessage.setBounds(soundArea.withY(leftPanel.getY() + 177).withHeight(leftPanel.getHeight() - 192));
+        auto bankArea = rightPanel.reduced(17, 0);
+        bankFileName.setBounds(bankArea.withY(rightPanel.getY() + 49).withHeight(31));
+        auto bankButtons = bankArea.withY(rightPanel.getY() + 89).withHeight(32);
+        exportBank.setBounds(bankButtons.removeFromLeft((bankButtons.getWidth() - 9) / 2));
+        bankButtons.removeFromLeft(9);
+        importBank.setBounds(bankButtons);
+        copyDiagnostics.setBounds(bankArea.getX(), rightPanel.getY() + 129, 184, 32);
+        bankFileMessage.setBounds(bankArea.withY(rightPanel.getY() + 177).withHeight(rightPanel.getHeight() - 192));
+
         auto chain = chainBounds.reduced(0, 5);
         auto heading = chain.removeFromTop(24);
         later.setBounds(heading.removeFromRight(66));
@@ -895,6 +1061,14 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
             slots[(std::size_t)i]->setSlotName(processor.getSlotName(i));
         }
         const auto presetName = processor.getPresetName();
+        const auto fileName = presetName.endsWith(" *") ? presetName.dropLastCharacters(2) : presetName;
+        if (!soundFileName.hasKeyboardFocus(true) && soundFileName.getText() == autoSoundName)
+            soundFileName.setText(fileName, false);
+        autoSoundName = fileName;
+        const auto currentBankName = processor.getBankName();
+        if (!bankFileName.hasKeyboardFocus(true) && bankFileName.getText() == autoBankName)
+            bankFileName.setText(currentBankName, false);
+        autoBankName = currentBankName;
         if (!library.isPopupActive() && !library.hasKeyboardFocus(true)) {
             if (library.getText() != presetName) library.setText(presetName, juce::dontSendNotification);
         }
@@ -995,6 +1169,17 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
                          content.withY(area.getBottom() - 38).withHeight(30), juce::Justification::topLeft, 2, 1.f);
     }
 
+    void paintPresetPanel(juce::Graphics& g, juce::Rectangle<int> area, bool bank) {
+        g.setColour(panel);
+        g.fillRoundedRectangle(area.toFloat(), 12.f);
+        g.setColour(line);
+        g.drawRoundedRectangle(area.toFloat().reduced(0.5f), 12.f, 1.f);
+        g.setColour(ink);
+        g.setFont(font(15.f, true));
+        g.drawText(bank ? "Five-slot bank" : "Current sound", area.reduced(17, 0).withY(area.getY() + 13).withHeight(25),
+                   juce::Justification::centredLeft);
+    }
+
     void paint(juce::Graphics& g) {
         g.fillAll(paper);
         drawBrand(g, juce::Rectangle<float>(24.f, 23.f, 39.f, 39.f));
@@ -1003,7 +1188,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         g.drawText("Amp playground", 76, 18, 230, 32, juce::Justification::centredLeft);
         g.setColour(muted);
         g.setFont(font(9.5f, true));
-        g.drawText("ENORMOUS BRAIN / QUAD / 0.1.0-alpha.2", 78, 51, 245, 17, juce::Justification::centredLeft);
+        g.drawText("ENORMOUS BRAIN / QUAD / 0.1.0-alpha.3", 78, 51, 245, 17, juce::Justification::centredLeft);
         const auto badge = juce::Rectangle<float>(317.f, 28.f, processor.isStudio() ? 66.f : 53.f, 24.f);
         g.setColour(processor.isStudio() ? sage : paleOrange);
         g.fillRoundedRectangle(badge, 12.f);
@@ -1027,6 +1212,9 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         if (page == 5) {
             paintCameraPanel(g, leftPanel, false);
             paintCameraPanel(g, rightPanel, true);
+        } else if (page == 6) {
+            paintPresetPanel(g, leftPanel, false);
+            paintPresetPanel(g, rightPanel, true);
         } else {
             paintPanel(g, leftPanel, false);
             paintPanel(g, rightPanel, true);

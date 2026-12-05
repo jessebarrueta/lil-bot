@@ -90,7 +90,7 @@ function normalizeSide(value, presetId) {
     synthGlide: number(source.synthGlide, defaults.synthGlide, 0, 0.2),
     pitchEnabled: typeof source.pitchEnabled === 'boolean' ? source.pitchEnabled : defaults.pitchEnabled,
     pitchSemitones: Math.round(number(source.pitchSemitones, defaults.pitchSemitones, -24, 12)),
-    pitchCents: Math.round(number(source.pitchCents, defaults.pitchCents, -100, 100)),
+    pitchCents: number(source.pitchCents, defaults.pitchCents, -100, 100),
     pitchMix: number(source.pitchMix, defaults.pitchMix, 0, 1),
   };
 }

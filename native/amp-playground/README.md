@@ -1,6 +1,6 @@
 # Amp Playground — native plug-ins
 
-**Version 0.1.0-alpha.2 · ALPHA / PRE-RELEASE**
+**Version 0.1.0-alpha.3 · ALPHA / PRE-RELEASE**
 
 The native instrument from Enormous Brain's Amp Playground: two independent
 guitar effect chains, a continuous A/B morph fader, and a two-oscillator guitar
@@ -77,6 +77,40 @@ key, external service or camera. It also processes an existing guitar region.
   Clean comparison using a local camera companion, or the focused editor's
   number keys. These controls use the same saved slots as the performance row.
 
+### Portable sounds and five-slot banks
+
+The **Presets** page exchanges settings with the browser playground and with
+other Live or Studio instances:
+
+- **Rename current** gives the current sound a name. **Export sound...** writes
+  its complete settings to an `.amp-preset.json` file; **Import sound...**
+  loads one immediately.
+- **Export bank...** writes the five stored slot snapshots and their names to
+  an `.amp-bank.json` file. Store current edits in a slot before exporting if
+  you want those edits in the bank.
+- **Import bank...** replaces the five saved slots together, without changing
+  the sound currently playing. Recall a slot when you are ready to hear it.
+  The imported bank name and slots are retained in the DAW session.
+
+Files include both chains, the guitar synth, gate/compressor, Morph, and the
+complete eight-stage order. Output gain and Clean comparison stay local;
+neither a file export nor an import includes audio, camera settings, or device
+configuration.
+
+In the browser's **Presets** panel, use **Download current tone** or
+**Download five-slot bank**. **Import tone or bank** shows a preview before
+you add a sound to the browser library or replace the five slots. Loading an
+imported browser library sound is a separate action. The native and browser
+engines retain their different drive, dynamics, and room implementations, so
+portable settings do not promise identical audio. Live retains original-audio
+pitch settings for exchange, but Studio is required to hear that native stage.
+
+**Copy diagnostic report**, also on Presets, copies the product/build, OS,
+host, sample rate, block size, reported latency, and camera state for a bug
+report. It excludes camera credentials and URLs, file paths, and sound data.
+Nothing is sent automatically; review and paste it when reporting a problem.
+See [PRESET_FILES.md](docs/PRESET_FILES.md) for the file format and workflow.
+
 ### Camera gestures and keyboard control
 
 Open the native **Camera / keys** page and open the camera companion. It
@@ -147,9 +181,8 @@ browser's random convolution impulse, and drive does not yet use the browser's
 The native editor is drawn with JUCE controls in the playground's
 warm white/orange/charcoal style. It does not embed the Three.js scene. Camera
 recognition runs in the optional local browser companion, outside the DAW's
-audio callback. The browser loop player/importer, a user preset-file library,
-bar-queued recall, a WASM build and commercial signing/notarization are outside
-this alpha. The architecture leaves the C++ engine reusable for a later WASM
+audio callback. The browser's audio-loop player/importer, bar-queued recall,
+a WASM build and commercial signing/notarization are outside this native alpha. The architecture leaves the C++ engine reusable for a later WASM
 AudioWorklet. The browser audio engine remains separate; the playground links
 to the native alpha downloads.
 
@@ -163,8 +196,9 @@ ctest --test-dir build/amp --output-on-failure
 
 For a universal Mac build, use `scripts/build-macos.sh` inside this directory.
 The CI workflow builds Linux/Windows VST3 and universal macOS AU/VST3, tests
-the native engine and wrapper, validates Linux VST3 with pluginval, and runs
-Apple's `auval` on the Mac artifacts. A workflow definition alone is not a
+the native engine, wrapper, preset codec and browser/native file exchange.
+Linux additionally runs the real editor interaction suites under Xvfb and
+validates VST3 with pluginval; Apple's `auval` checks the Mac artifacts. A workflow definition alone is not a
 successful build; use the actual run results and [VALIDATION.md](docs/VALIDATION.md).
 
 The code and tests are split into `core/`, `plugin/`, and `tests/`; dependency

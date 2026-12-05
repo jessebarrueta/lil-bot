@@ -70,7 +70,7 @@ export function restoreLibrary(saved) {
   for (const candidate of Array.isArray(saved?.custom) ? saved.custom : []) {
     if (!validTone(candidate) || typeof candidate.id !== 'string' || !/^user-[A-Za-z0-9-]{1,90}$/.test(candidate.id)
       || ids.has(candidate.id) || typeof candidate.name !== 'string' || !candidate.name.trim()) continue;
-    presets.push({ id: candidate.id, name: candidate.name.trim().slice(0, 40), presetA: candidate.presetA, presetB: candidate.presetB, morph: candidate.morph, dynamics: normalizeDynamics(candidate.dynamics), effects: normalizeEffects(candidate.effects, candidate.presetA, candidate.presetB), order: normalizeOrder(candidate.order), factory: false });
+    presets.push({ id: candidate.id, name: Array.from(candidate.name.trim()).slice(0, 40).join(''), presetA: candidate.presetA, presetB: candidate.presetB, morph: candidate.morph, dynamics: normalizeDynamics(candidate.dynamics), effects: normalizeEffects(candidate.effects, candidate.presetA, candidate.presetB), order: normalizeOrder(candidate.order), factory: false });
     ids.add(candidate.id);
   }
   const slots = DEFAULT_SLOTS.map((fallback, index) => ids.has(saved?.slots?.[index]) ? saved.slots[index] : fallback);

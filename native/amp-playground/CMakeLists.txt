@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(AMP_BUILD_PLUGINS "Build the Live and Studio native plug-ins" ON)
 option(AMP_BUILD_TESTS "Build DSP and plug-in contract tests" ON)
+option(AMP_BUILD_EDITOR_TESTS "Build desktop editor interaction tests (requires a display)" OFF)
 option(AMP_BUILD_RENDERER "Build the offline WAV reference renderer" ON)
 option(AMP_BUILD_STANDALONE "Also build standalone audio applications" OFF)
 set(AMP_JUCE_SOURCE_DIR "" CACHE PATH "An existing JUCE 9.0.6 checkout; otherwise fetch the pinned archive")
@@ -128,6 +129,7 @@ function(amp_add_product target product_name plugin_code variant studio_mode)
     target_sources(${target} PRIVATE
         plugin/PluginProcessor.cpp
         plugin/PluginEditor.cpp
+        plugin/PresetFile.cpp
         plugin/CameraCompanion.cpp)
     target_include_directories(${target} PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/core"
@@ -158,12 +160,29 @@ function(amp_add_product target product_name plugin_code variant studio_mode)
             $<TARGET_PROPERTY:${target},COMPILE_DEFINITIONS>)
         add_test(NAME ${target}Tests COMMAND ${target}Tests)
     endif()
+    if(AMP_BUILD_EDITOR_TESTS)
+        add_executable(${target}EditorTests tests/EditorTests.cpp)
+        target_link_libraries(${target}EditorTests PRIVATE ${target})
+        target_compile_definitions(${target}EditorTests PRIVATE
+            $<TARGET_PROPERTY:${target},COMPILE_DEFINITIONS>)
+        if(AMP_BUILD_TESTS)
+            add_test(NAME ${target}EditorTests COMMAND ${target}EditorTests)
+            set_tests_properties(${target}EditorTests PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+        endif()
+    endif()
 endfunction()
 
 amp_add_product(AmpPlaygroundLive "Amp Playground Live" AmLv live 0)
 amp_add_product(AmpPlaygroundStudio "Amp Playground Studio" AmSt studio 1)
 
 if(AMP_BUILD_TESTS)
+    add_executable(AmpPresetFileTests tests/PresetFileTests.cpp plugin/PresetFile.cpp)
+    target_include_directories(AmpPresetFileTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/plugin")
+    target_link_libraries(AmpPresetFileTests PRIVATE AmpCore juce::juce_core)
+    target_compile_definitions(AmpPresetFileTests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
+    add_test(NAME AmpPresetFileTests COMMAND AmpPresetFileTests)
+    set_tests_properties(AmpPresetFileTests PROPERTIES TIMEOUT 30)
+
     add_executable(AmpCameraCompanionTests tests/CameraCompanionTests.cpp)
     target_link_libraries(AmpCameraCompanionTests PRIVATE AmpPlaygroundLive AmpCameraAssets)
     target_compile_definitions(AmpCameraCompanionTests PRIVATE

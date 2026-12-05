@@ -102,7 +102,7 @@
           <label class="field-label" for="library-preset">Explore the library</label>
           <div class="library-picker"><div class="select-wrap"><select id="library-preset"></select></div><button id="load-preset" class="small-button">Load tone</button></div>
           <p id="library-description" class="panel-hint"></p>
-          <div class="save-preset"><label class="field-label" for="preset-name">Save the current tone</label><div class="save-preset-row"><input id="preset-name" type="text" maxlength="40" placeholder="Name your sound" autocomplete="off"><button id="save-preset" class="small-button">Save</button></div><p class="panel-hint">Saves both tones and their effect settings, the blend, gate, compressor, and signal order to this browser’s library.</p></div>
+          <div class="save-preset"><label class="field-label" for="preset-name">Save the current tone</label><div class="save-preset-row"><input id="preset-name" type="text" maxlength="80" placeholder="Name your sound" autocomplete="off" aria-describedby="preset-name-help"><button id="save-preset" class="small-button">Save</button></div><p id="preset-name-help" class="panel-hint">Use up to 40 characters. Save keeps both tones, effect settings, blend, dynamics, and signal order in this browser’s library.</p><button id="export-tone" class="small-button">Download current tone</button><p class="panel-hint">Use the name above, or keep the current sound’s name. The file opens in Amp Playground Live and Studio.</p></div>
           <div class="section-heading slot-heading"><h2>Your gesture bank</h2><button id="reset-slots" class="text-button">Reset slots</button></div>
           <div class="slot-assignments">
             <label for="slot-1"><b>1</b><span class="visually-hidden">Preset for one finger</span><span class="select-wrap"><select id="slot-1" data-assign-slot="1"></select></span></label>
@@ -112,6 +112,24 @@
             <label for="slot-5"><b>5</b><span class="visually-hidden">Preset for five fingers</span><span class="select-wrap"><select id="slot-5" data-assign-slot="5"></select></span></label>
           </div>
           <div class="fist-rule"><span aria-hidden="true">✊</span><div><strong>Closed fist = effects off</strong><p>Always available. It does not use a slot.</p></div></div>
+          <section class="preset-file-tools" aria-labelledby="preset-files-heading">
+            <h3 id="preset-files-heading">Take your sounds with you</h3>
+            <p class="panel-hint">Download all five slots as one bank, or import sounds from the plug-in or another browser.</p>
+            <label class="field-label" for="bank-name">Bank name</label>
+            <input id="bank-name" type="text" maxlength="80" value="My performance bank" autocomplete="off" aria-describedby="bank-name-help">
+            <p id="bank-name-help" class="panel-hint">Up to 40 characters. Includes the saved sound assigned to each slot.</p>
+            <div class="preset-file-actions"><button id="export-bank" class="small-button">Download five-slot bank</button><button id="import-preset-file" class="small-button">Import tone or bank</button></div>
+            <input id="preset-file" type="file" accept=".json,.amp-preset.json,.amp-bank.json,application/json" hidden>
+            <p id="preset-file-status" class="panel-hint" role="status" aria-live="polite">Files contain sound settings only. Your output level and Clean comparison stay local.</p>
+            <div id="preset-import-preview" class="preset-import-preview" role="region" aria-labelledby="preset-import-title" hidden>
+              <h4 id="preset-import-title"></h4>
+              <p id="preset-import-summary" class="panel-hint"></p>
+              <ul id="preset-import-tones"></ul>
+              <p id="preset-import-detail" class="panel-hint"></p>
+              <div class="preset-file-actions"><button id="apply-preset-import" class="small-button">Add tone to library</button><button id="cancel-preset-import" class="text-button">Cancel</button></div>
+            </div>
+            <p class="panel-hint">Browser and native drive, room, and dynamics can sound different. Live keeps original-audio pitch settings in the file, but only Studio and the browser play that pitch effect.</p>
+          </section>
         </section>
 
         <section id="panel-loop" role="tabpanel" aria-labelledby="tab-loop" hidden>

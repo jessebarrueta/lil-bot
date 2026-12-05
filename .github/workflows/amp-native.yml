@@ -6,21 +6,23 @@ on:
       - 'native/amp-playground/**'
       - '.github/workflows/amp-native.yml'
       - '.gitattributes'
-      - 'dist/amps/playground/camera.js'
+      - 'dist/amps/playground/**'
       - 'dist/vendor/mediapipe/**'
       - 'vendor-cache/mediapipe/**'
       - 'scripts/prepare-amp-runtime.mjs'
-      - 'scripts/amp-camera.test.mjs'
+      - 'scripts/amp-*.test.mjs'
+      - 'scripts/amp-preset-interop.mjs'
   pull_request:
     paths:
       - 'native/amp-playground/**'
       - '.github/workflows/amp-native.yml'
       - '.gitattributes'
-      - 'dist/amps/playground/camera.js'
+      - 'dist/amps/playground/**'
       - 'dist/vendor/mediapipe/**'
       - 'vendor-cache/mediapipe/**'
       - 'scripts/prepare-amp-runtime.mjs'
-      - 'scripts/amp-camera.test.mjs'
+      - 'scripts/amp-*.test.mjs'
+      - 'scripts/amp-preset-interop.mjs'
   workflow_dispatch:
 
 permissions:
@@ -67,7 +69,7 @@ jobs:
 
       - name: Configure Linux VST3
         if: runner.os == 'Linux'
-        run: cmake -S native/amp-playground -B build/amp -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMP_BUILD_TESTS=ON
+        run: cmake -S native/amp-playground -B build/amp -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMP_BUILD_TESTS=ON -DAMP_BUILD_EDITOR_TESTS=ON
 
       - name: Configure Windows VST3
         if: runner.os == 'Windows'
@@ -76,14 +78,23 @@ jobs:
       - name: Compile both products
         run: cmake --build build/amp --config Release --parallel 3
 
-      - name: Test camera classifier and companion controls
-        run: node --test scripts/amp-camera.test.mjs native/amp-playground/companion/app.test.mjs
+      - name: Test browser sound files, controls, and camera companion
+        run: node --test scripts/amp-*.test.mjs native/amp-playground/companion/app.test.mjs
 
-      - name: Test native core and plug-in state
+      - name: Test browser and native preset interoperability
+        run: |
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            preset_test="build/amp/Release/AmpPresetFileTests.exe"
+          else
+            preset_test="build/amp/AmpPresetFileTests"
+          fi
+          node scripts/amp-preset-interop.mjs --native "$preset_test"
+
+      - name: Test native core, state, and preset files
         if: runner.os != 'Linux'
         run: ctest --test-dir build/amp -C Release --output-on-failure
 
-      - name: Test native core and plug-in state on Linux
+      - name: Test native core, state, preset files, and editors on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a ctest --test-dir build/amp -C Release --output-on-failure
 

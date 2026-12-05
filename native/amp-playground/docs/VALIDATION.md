@@ -1,7 +1,47 @@
 # Native build validation
 
-Development validation, 2026-12-03 (America/Los_Angeles). This record separates
-measured DSP behavior from host validation and real monitoring performance.
+This record separates measured DSP behavior from host validation and real
+monitoring performance. A passing result applies to the tested source revision;
+a workflow definition or an earlier development run is not final-release proof.
+
+## Alpha.3 preset portability: evidence and gates
+
+Development checks on 2026-12-04 (America/Los_Angeles) passed 135 browser
+amp tests, all 18 core DSP groups, the standalone native preset codec
+self-tests, and eight actual JavaScript/C++ file round trips with malformed-file
+rejection cases. The round trips exercised the complete 62-parameter portable
+payload and routing, including fractional pitch cents, discrete settings,
+names and five-slot banks. A browser smoke check completed an actual current-tone
+download. Browser import confirmation and the full native GUI/host checks were
+not completed in that development pass.
+
+The final source snapshot must independently pass its matching CI run.
+Changes reconstructed after development validation are not covered by those
+earlier passes. Publication is gated on:
+
+- All three platforms compiling both products and passing the five standard
+  native CTest suites: DSP core, Live wrapper, Studio wrapper, camera bridge,
+  and preset codec.
+- All browser amp suites and the camera companion suite on each platform,
+  plus real file exchange through the just-built `AmpPresetFileTests`
+  executable and the browser codec.
+- Both real desktop editor suites on Linux under Xvfb, including the seventh
+  Presets tab and its controls.
+- Both macOS Audio Unit validations and universal-architecture checks, and
+  Linux pluginval v1.0.4 at strictness 5.
+- Release ZIP source-commit/clean-state checks, binary hashes, and exact
+  matching release notices and `docs/PRESET_FILES.md`.
+
+Use the actual matching workflow results to establish which final-snapshot
+gates passed. Logic on Jesse's Mac, physical guitar/interface round-trip
+measurements, physical-camera recognition and a full manual browser/native
+listening pass remain separate checks. No alpha.3 editor screenshot or
+end-to-end host result is implied by the alpha.2 record below.
+
+## Alpha.2 development record
+
+The following measurements and outcomes were recorded on 2026-12-03
+(America/Los_Angeles) before portable preset files were added.
 
 ## DSP fixtures
 

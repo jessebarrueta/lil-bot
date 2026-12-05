@@ -47,6 +47,13 @@ public:
     amp::Order getStageOrder() const noexcept;
     void moveStage(int from, int to);
     juce::String getPresetName() const;
+    // Portable files exclude local output level and Clean comparison.
+    // Import/rename are message-thread operations; export is read-only.
+    bool importPresetFile(const juce::String& json, bool expectBank, juce::String& message);
+    juce::String exportPresetFile(const juce::String& name, bool bank, juce::String& error) const;
+    bool renameCurrentPreset(const juce::String& name, juce::String& message);
+    juce::String getBankName() const;
+    juce::String getDiagnosticReport() const;
     float getInputPeak() const noexcept { return inputPeak.load(); }
     float getOutputPeak() const noexcept { return outputPeak.load(); }
     float getTrackedFrequency(int side) const noexcept;
@@ -65,12 +72,15 @@ private:
     amp::Snapshot namedSnapshot;
     amp::Snapshot recallSnapshot; // Coherent state while a complete recall updates host parameters.
     juce::String presetName { "Warm room / Orbit" };
+    juce::String bankName { "Performance bank" };
     std::atomic<std::uint32_t> orderBits { amp::encodeOrder(amp::defaultOrder) };
     std::atomic<std::uint64_t> commandSerial { 0 };
     std::uint64_t lastCommandSerial = 0;
     amp::Snapshot appliedSnapshot;
     amp::Engine engine;
     double currentRate = 48000.0;
+    std::atomic<double> diagnosticRate { 0.0 };
+    std::atomic<int> diagnosticBlock { 0 };
     bool prepared = false;
     std::atomic<float> inputPeak { 0 }, outputPeak { 0 };
     std::array<std::atomic<float>, 2> trackedFrequency {{ 0.f, 0.f }};

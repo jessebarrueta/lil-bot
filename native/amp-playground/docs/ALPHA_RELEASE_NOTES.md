@@ -1,28 +1,47 @@
-# Amp Playground 0.1.0-alpha.2
+# Amp Playground 0.1.0-alpha.3
 
-This alpha adds **camera gestures and focused keyboard controls** to Amp
-Playground Live and Studio. Existing sessions retain the same 64 parameter
-IDs, two amp/effects chains, saved performance slots, and guitar synth.
+This alpha adds **portable sound files, five-slot banks, and diagnostic
+reports** to Amp Playground Live and Studio. Sounds can now move between the
+browser playground and native plug-ins while retaining both chains, synth
+settings, shared dynamics, Morph, and the complete effect order.
 
-- Open the **Camera / keys** page to start the optional local browser companion.
-  Hold **1–5 fingers** to recall the corresponding performance slot; hold a
-  **closed fist** for **Clean comparison**. Recall is immediate after gesture
-  recognition, without waiting for a bar.
-- With the native editor focused, keys **1–5** recall slots and **0** selects
-  Clean comparison. These are local plug-in shortcuts, not global hotkeys.
-- The camera runtime and model are embedded and work offline. Camera frames
-  remain in the browser; only control events reach the plug-in. No external
-  camera upload or microphone access is used.
-- **Keep the camera companion visible.** It stops when hidden or closed;
-  background browser pages can pause tracking. Native audio processing and
-  manual controls do not require the companion.
+- Open the new **Presets** page to rename the current sound, export or import
+  an `.amp-preset.json` sound, or export or import an `.amp-bank.json` bank.
+  A native sound import loads immediately. A bank import replaces the five
+  saved slots and their names without changing the sound currently playing;
+  recall a slot when ready.
+- Bank exports use the five stored snapshots. Store current edits in a slot
+  first to include them. Imported banks and their names persist in DAW sessions.
+- In the browser's **Presets** panel, download the current tone or five-slot
+  bank, or import a file and review its preview before adding a sound to the
+  library or replacing the slots.
+- Output gain and Clean comparison stay local. Files contain settings and
+  names, without audio, camera state, credentials, or device configuration.
+  Invalid or incompatible files are rejected before any sound or slot changes.
+  See **docs/PRESET_FILES.md** for the versioned format.
+- **Copy diagnostic report** copies product/build, host, OS, sample rate,
+  block size, latency and camera state for a bug report. Camera URLs/tokens,
+  file paths and sound contents are excluded; nothing is sent automatically.
 
-The two native products retain their existing DSP modes:
+The browser and native DSP implementations still differ in drive, dynamics,
+and room sound. Portable settings are not a promise of identical audio.
+Live retains original-audio pitch settings in files and slots for exchange,
+but does not process that stage.
+
+Camera and keyboard controls remain available on **Camera / keys**. Hold
+**1–5 fingers** to recall slots or a **closed fist** for Clean comparison;
+the focused native editor's top-row or numpad **1–5** recalls slots, and **0**
+selects Clean. The optional camera companion works offline with its embedded
+runtime and model; frames remain in the browser. Keep the companion visible
+while tracking. Native audio and number keys do not require a camera.
+
+The two native products retain their existing DSP modes and 64 parameter IDs:
 
 - **Live:** no added fixed processing buffer; original-audio spectral pitch is
   omitted. Synth oscillator octaves remain available.
 - **Studio:** original-audio spectral pitch with aligned clean comparison and
-  bypass. Its fixed delay is 2,048 samples, or **42.67 ms at 48 kHz**.
+  bypass. Its fixed delay is 2,048 samples, or **42.67 ms at 48 kHz**;
+  at 96 kHz it is 4,096 samples.
 - **Synth tracking:** monophonic. Controlled tests produced a first pitch
   estimate at about **37 ms**. Note acquisition is separate from Live's zero
   fixed buffering; real input, audio interfaces, and host buffers affect
@@ -38,8 +57,9 @@ The macOS package includes a user-scope installer with backups. These are
 development binaries without Developer ID signing or notarization.
 
 Each ZIP includes `BuildManifest.json` with the exact source revision and binary
-hashes. `SHA256SUMS.txt` checks the three download archives. The linked CI run must
-pass all three native build/test jobs, both macOS AU validations and architecture
-checks, the camera classifier/bridge checks, and Linux VST3 pluginval before
-this prerelease is published. Automated bridge and classifier checks do not
-establish physical-camera recognition quality or compatibility with every DAW.
+hashes. `SHA256SUMS.txt` checks the three download archives. Before publication,
+the matching CI run must pass all three native build/test jobs, browser and
+companion tests, actual JavaScript/C++ preset round trips, both Linux editor
+suites, both macOS AU validations and architecture checks, and Linux VST3
+pluginval. Automated tests do not establish physical-camera recognition
+quality, real monitoring response, or compatibility with every DAW.

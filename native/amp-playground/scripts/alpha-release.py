@@ -14,7 +14,7 @@ import zipfile
 
 
 VERSION = "0.1.0"
-ALPHA = "0.1.0-alpha.2"
+ALPHA = "0.1.0-alpha.3"
 TAG = f"amp-playground-v{ALPHA}"
 TITLE = f"Amp Playground {ALPHA} — pre-release"
 PLATFORMS = ("macOS", "Windows", "Linux")
@@ -37,7 +37,7 @@ def verify_package(path: Path, platform: str, commit: str) -> None:
     root = f"Amp_Playground_{VERSION}_{platform}/"
     with zipfile.ZipFile(path) as archive:
         for notice in ("README.md", "LICENSE_ALPHA.md", "THIRD_PARTY_NOTICES.md",
-                       "docs/ALPHA_RELEASE_NOTES.md"):
+                       "docs/ALPHA_RELEASE_NOTES.md", "docs/PRESET_FILES.md"):
             packaged = archive.read(root + notice).decode("utf-8").replace("\r\n", "\n")
             if packaged != (PROJECT / notice).read_text(encoding="utf-8"):
                 raise RuntimeError(f"{path.name}: missing or different release notice: {notice}")

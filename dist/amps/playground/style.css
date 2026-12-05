@@ -66,3 +66,16 @@
 .masthead nav .plugin-alpha-link{justify-content:center;white-space:nowrap;min-height:40px;padding:8px 14px;border:1px solid #e1b89d;border-radius:22px;background:#f6e3d6;color:#934026;text-decoration:none;font-size:14px;font-weight:650}.masthead nav .plugin-alpha-link:hover{background:#efd2be}
 @media(max-width:760px){.masthead nav{gap:13px}.masthead nav .plugin-alpha-link{padding:8px 12px;font-size:13px}}
 @media(max-width:520px){.masthead nav .collection-link{display:none}.masthead nav .plugin-alpha-link{font-size:12px;padding:8px 11px}}
+
+.preset-file-tools{margin-top:24px;padding-top:20px;border-top:1px solid var(--line,#d9d9cf)}
+.preset-file-tools h3{font-size:1.05rem;margin:0 0 8px}
+.preset-file-tools input[type=text]{display:block;width:100%;min-width:0;box-sizing:border-box;padding:11px 12px;border:1px solid #d0d3c6;border-radius:12px;background:#fffdf8;color:inherit;font:inherit;font-size:1rem}
+.preset-file-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px}
+.preset-file-actions button{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.preset-file-tools .panel-hint{font-size:.875rem;line-height:1.5;overflow-wrap:anywhere}
+#preset-file-status[data-error=true]{color:#a33d2d}
+.preset-import-preview{margin-top:14px;padding:14px;border:1px solid #d8c0ad;border-radius:14px;background:#f8eee5}
+.preset-import-preview[hidden]{display:none}
+.preset-import-preview h4{font-size:1rem;margin:0 0 8px;overflow-wrap:anywhere}
+.preset-import-preview ul{padding-left:18px;margin:10px 0;font-size:.875rem;line-height:1.6;overflow-wrap:anywhere}
+#export-tone{margin-top:8px}

@@ -2,7 +2,7 @@
 
 Copyright © 2026 Jesse Barrueta. All rights reserved except as stated below.
 
-You may download, install, and use the Amp Playground 0.1.0-alpha.2 binaries,
+You may download, install, and use the Amp Playground 0.1.0-alpha.3 binaries,
 free of charge, to create music and other audio, including commercial work.
 This permission places no restriction on the audio you create with the plug-in.
 You may share the complete, unmodified alpha package with this notice and all

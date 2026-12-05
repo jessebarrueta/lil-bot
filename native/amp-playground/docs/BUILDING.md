@@ -124,6 +124,31 @@ cmake --build build-core --parallel 4
 ctest --test-dir build-core --output-on-failure
 ```
 
+## Preset file and editor checks
+
+A normal plug-in test build registers five CTest suites: the core, both native
+wrappers, the camera bridge, and `AmpPresetFileTests`. The codec test target
+links the common core and JUCE core directly, without creating a plug-in
+editor. The portable contract is documented in [PRESET_FILES.md](PRESET_FILES.md).
+
+From the repository root, after compiling the native targets:
+
+```sh
+node --test scripts/amp-*.test.mjs native/amp-playground/companion/app.test.mjs
+node scripts/amp-preset-interop.mjs --native build/amp/AmpPresetFileTests
+```
+
+For a Visual Studio build, pass
+`--native build/amp/Release/AmpPresetFileTests.exe`. The interoperability
+script exercises actual JSON files through both JavaScript and C++ codecs;
+its executable path must point to the just-built test binary.
+
+Set `-DAMP_BUILD_EDITOR_TESTS=ON` to build both products' real desktop
+interaction suites. With `AMP_BUILD_TESTS=ON`, CTest then registers seven
+suites. The editor checks require a display; Linux CI runs them under Xvfb.
+The option is off by default so ordinary codec/core validation does not
+require a desktop editor session.
+
 ## Packages and continuous integration
 
 Build from the complete repository checkout. The native build reuses
@@ -154,7 +179,7 @@ For an externally supplied JUCE checkout, append
 `--juce-source /path/to/JUCE`. On macOS use `build-macos` as the build directory.
 Packaging preserves bundle directories, symlinks, and executable file modes,
 and includes `LICENSE_ALPHA.md`, the README, release/build/validation notes,
-and the JUCE, VST3, and MediaPipe notices. The macOS package also includes the user-scope
+`docs/PRESET_FILES.md`, and the JUCE, VST3, and MediaPipe notices. The macOS package also includes the user-scope
 install script.
 
 Each package contains `BuildManifest.json` with the product version, platform,
@@ -162,17 +187,19 @@ source commit (`GITHUB_SHA` in CI, otherwise the local Git HEAD), pinned JUCE
 commit, and SHA-256 and size of each plug-in module. The camera companion
 section records the MediaPipe version, runtime/model hashes, and classifier
 hash. `sourceDirty` records tracked or untracked changes to this native
-project's source, its workflow, and the shared camera inputs;
+project's source, its workflow, shared browser playground/runtime inputs,
+the browser amp test suites, and the cross-language preset check;
 unrelated repository files and ignored build outputs do not affect that flag.
 If packaging a source archive without Git metadata, unavailable revision/dirty
 fields are `null`. The manifest identifies the binaries; it does not claim
 that any validation, signing, notarization, or listening test passed.
 
 The repository workflow `.github/workflows/amp-native.yml` builds Linux VST3,
-Windows VST3, and macOS universal AU/VST3. It runs the native tests on all three
-systems, the gesture classifier tests, `auval` on macOS, and pinned pluginval
-v1.0.4 on Linux before uploading
-packages. A workflow definition is not evidence that a platform build passed;
+Windows VST3, and macOS universal AU/VST3. It runs the five native suites,
+all browser amp tests and camera companion tests, and real JavaScript/C++
+preset interoperability on all three systems. Linux additionally enables
+the two editor suites and runs pinned pluginval v1.0.4. macOS runs `auval`
+and checks both architectures before packages are uploaded. A workflow definition is not evidence that a platform build passed;
 check the corresponding run and logs.
 
 On the disposable macOS CI runner, the workflow checks the installed bundle
@@ -184,8 +211,9 @@ The user installer does not reset caches or change security settings.
 The public alpha release job runs only after all three build jobs succeed, for
 a push to `feat/amp-native-plugin` whose head commit includes `[publish-alpha]`.
 It verifies each downloaded package's source commit, clean source flag, JUCE
-pin, module hashes, and matching alpha licence/notices before naming the downloads
-`Amp_Playground_0.1.0-alpha.2_{macOS,Windows,Linux}.zip`. The internal plug-in
+pin, module hashes, and matching alpha licence/notices and preset-format
+documentation before naming the downloads
+`Amp_Playground_0.1.0-alpha.3_{macOS,Windows,Linux}.zip`. The internal plug-in
 version remains `0.1.0`. The release includes `SHA256SUMS.txt` and links its exact
 source revision and validation run. Its built-in GitHub token is scoped to the
 release job; an existing tag for another commit is never moved or overwritten.

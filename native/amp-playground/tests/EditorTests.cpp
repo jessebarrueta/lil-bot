@@ -130,6 +130,97 @@ static void verifyKeys(AmpAudioProcessor& processor, juce::AudioProcessorEditor&
     std::cout << "PASS: top-row 0-5, numpad 0-5, hold suppression/release, modifiers, host focus, slider/text/combo exclusion, child key bubbling, shortcut toggle, Store race cancellation (" << checkCount - firstCheck << " assertions)\n";
 }
 
+static void verifyPresets(AmpAudioProcessor& processor, juce::AudioProcessorEditor& editor) {
+    const auto firstCheck = checkCount;
+    selectPage(editor, "Presets");
+    auto* soundName = find<juce::TextEditor>(editor, "Sound file name");
+    auto* bankName = find<juce::TextEditor>(editor, "Performance bank name");
+    auto* soundStatus = find<juce::Label>(editor, "Sound file status");
+    auto* bankStatus = find<juce::Label>(editor, "Bank file status");
+    check(soundName && bankName && soundStatus && bankStatus, "Preset fields or status labels are missing");
+    check(soundName->isVisible() && bankName->isVisible(), "Presets tab did not show its name fields");
+    auto* rename = textButton(editor, "Rename current");
+    auto* exportSound = textButton(editor, "Export sound...");
+    auto* importSound = textButton(editor, "Import sound...");
+    auto* exportBank = textButton(editor, "Export bank...");
+    auto* importBank = textButton(editor, "Import bank...");
+    auto* diagnostic = textButton(editor, "Copy diagnostic report");
+    check(rename && exportSound && importSound && exportBank && importBank && diagnostic, "Preset file actions are missing");
+    for (auto* button : { rename, exportSound, importSound, exportBank, importBank, diagnostic })
+        check(button->isVisible() && button->isEnabled() && button->onClick, "Preset action is not available");
+
+    editor.setSize(880, 680);
+    for (auto* component : std::initializer_list<juce::Component*> {
+            soundName, bankName, soundStatus, bankStatus, rename, exportSound, importSound, exportBank, importBank, diagnostic }) {
+        check(component->getWidth() > 0 && component->getHeight() > 0
+            && editor.getLocalBounds().contains(component->getBounds()), "Preset controls overflow the minimum editor size");
+    }
+    check(!soundName->getBounds().intersects(rename->getBounds())
+        && !exportSound->getBounds().intersects(importSound->getBounds())
+        && !exportBank->getBounds().intersects(importBank->getBounds())
+        && !bankStatus->getBounds().intersects(diagnostic->getBounds()), "Preset controls overlap at minimum size");
+    auto* peer = editor.getPeer();
+    check(peer != nullptr, "Preset input test has no peer");
+    for (auto* field : { soundName, bankName }) {
+        field->grabKeyboardFocus();
+        check(field->hasKeyboardFocus(true), "Preset name field could not receive focus");
+        const auto serial = processor.getPerformanceCommandSerial();
+        peer->handleKeyPress(juce::KeyPress('1', juce::ModifierKeys(), '1'));
+        peer->handleKeyUpOrDown(false);
+        peer->handleKeyPress(juce::KeyPress(juce::KeyPress::numberPad2, juce::ModifierKeys(), '2'));
+        peer->handleKeyUpOrDown(false);
+        check(processor.getPerformanceCommandSerial() == serial, "Typing a preset name recalled a performance slot");
+    }
+
+    juce::MemoryBlock beforeExport, afterExport;
+    processor.getStateInformation(beforeExport);
+    soundName->setText("", false);
+    exportSound->onClick();
+    check(soundStatus->getText().isNotEmpty(), "Invalid sound name did not display an export error");
+    bankName->setText("", false);
+    exportBank->onClick();
+    check(bankStatus->getText().isNotEmpty(), "Invalid bank name did not display an export error");
+    processor.getStateInformation(afterExport);
+    check(beforeExport == afterExport, "Rejected export changed the current sound or bank");
+    for (auto* button : { exportSound, importSound, exportBank, importBank })
+        check(button->isEnabled(), "Rejected export left a file dialog in flight");
+
+    std::array<float, amp::parameterCount> beforeRename;
+    for (std::size_t i = 0; i < amp::parameterCount; ++i)
+        beforeRename[i] = processor.parameters.getRawParameterValue(amp::parameterSpecs()[i].id)->load();
+    const auto originalSlotName = processor.getSlotName(0);
+    const auto originalRoute = processor.getStageOrder();
+    auto* store = textButton(editor, "Store");
+    check(store && store->onClick, "Store button missing before explicit rename");
+    store->onClick();
+    check(store->getButtonText() == "Cancel", "Store did not arm before explicit rename");
+    soundName->setText("Stage 123", false);
+    const auto beforeSerial = processor.getPerformanceCommandSerial();
+    rename->onClick();
+    check(processor.getPresetName() == "Stage 123" && processor.getPerformanceCommandSerial() == beforeSerial + 1,
+          "Rename current did not name the sound");
+    check(store->getButtonText() == "Store" && processor.getSlotName(0) == originalSlotName,
+          "Explicit rename left Store armed or silently changed a bank slot");
+    check(processor.getStageOrder() == originalRoute, "Rename current changed the signal route");
+    for (std::size_t i = 0; i < amp::parameterCount; ++i)
+        check(processor.parameters.getRawParameterValue(amp::parameterSpecs()[i].id)->load() == beforeRename[i],
+              "Rename current changed an audio parameter");
+    diagnostic->onClick();
+    const auto report = juce::SystemClipboard::getTextFromClipboard();
+    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.3")
+        && report.contains("Maximum block: 64 samples"), "Diagnostic action did not copy the native report");
+    check(!report.contains("Stage 123") && !report.contains("http://") && !report.contains("token"),
+          "Diagnostic clipboard report exposed sound or session details");
+    selectPage(editor, "Effects");
+    check(!soundName->isVisible() && !bankName->isVisible() && !diagnostic->isVisible(), "Preset controls remained on an effects page");
+    selectPage(editor, "Presets");
+    check(soundName->isVisible() && soundName->getText() == "Stage 123", "Presets page lost its current sound name");
+    editor.setSize(1000, 760);
+    editor.grabKeyboardFocus();
+    std::cout << "PASS: Presets page, minimum layout, numeric name entry, export rejection, explicit rename/Store cancellation and diagnostic clipboard ("
+              << checkCount - firstCheck << " assertions)\n";
+}
+
 int main() {
     try {
         juce::ScopedJuceInitialiser_GUI gui;
@@ -149,6 +240,7 @@ int main() {
         editor->setVisible(true);
         check(hostControl.hasKeyboardFocus(false), "Editor construction/showing grabbed keyboard focus");
         verifyKeys(processor, *editor, hostControl);
+        verifyPresets(processor, *editor);
         processor.releaseResources();
         std::cout << "PASS: editor construction/showing preserves host focus (" << checkCount << " total assertions)\n";
         return 0;

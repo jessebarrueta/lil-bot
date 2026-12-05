@@ -351,7 +351,7 @@ test('synth and pitch settings clamp unsafe values and reject invalid enums and 
   assert.deepEqual([extremes.synthMix, extremes.synthDetune, extremes.synthOscMix, extremes.synthCutoff, extremes.synthResonance, extremes.synthAttack, extremes.synthRelease, extremes.synthGlide, extremes.pitchSemitones, extremes.pitchCents, extremes.pitchMix], [0, 25, 0, 8000, 0.5, 0.4, 0.02, 0.2, 12, -100, 1]);
   const rounded = normalizeEffects({ a: { pitchSemitones: -4.6, pitchCents: 17.8 } }).a;
   assert.equal(rounded.pitchSemitones, -5);
-  assert.equal(rounded.pitchCents, 18);
+  assert.equal(rounded.pitchCents, 17.8);
   for (const wave of ['saw', 'pulse', 'triangle', 'sine']) {
     const effects = normalizeEffects({ a: { synthWave: wave }, b: { synthWave2: wave } });
     assert.equal(effects.a.synthWave, wave);

@@ -36,9 +36,9 @@ def source_provenance(project: Path) -> dict:
         changes = subprocess.check_output(
             ["git", "status", "--porcelain", "--untracked-files=all", "--",
              project.relative_to(repo).as_posix(), ".github/workflows/amp-native.yml", ".gitattributes",
-             "dist/amps/playground/camera.js", "dist/vendor/mediapipe",
+             "dist/amps/playground", "dist/vendor/mediapipe",
              "vendor-cache/mediapipe", "scripts/prepare-amp-runtime.mjs",
-             "scripts/amp-camera.test.mjs"],
+             ":(glob)scripts/amp-*.test.mjs", "scripts/amp-preset-interop.mjs"],
             cwd=repo, stderr=subprocess.DEVNULL)
         dirty = bool(changes.strip())
     except (OSError, subprocess.CalledProcessError, ValueError):

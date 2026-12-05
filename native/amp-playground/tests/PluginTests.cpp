@@ -1,4 +1,6 @@
 #include "PluginProcessor.h"
+#include "PresetFile.h"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -182,7 +184,7 @@ void performanceControls() {
     const auto xml = juce::AudioProcessor::getXmlFromBinary(after.getData(), static_cast<int>(after.getSize()));
     check(xml != nullptr, "Performance state is not valid XML");
     const auto state = juce::ValueTree::fromXml(*xml);
-    check(state.getNumProperties() == 3 && state.hasProperty("schema") && state.hasProperty("name") && state.hasProperty("selectedSlot"),
+    check(state.getNumProperties() == 4 && state.hasProperty("schema") && state.hasProperty("name") && state.hasProperty("bankName") && state.hasProperty("selectedSlot"),
           "Transient camera/session state entered project properties");
     check(state.getNumChildren() == 7, "Transient camera/session state entered project children");
     for (const auto& child : state) {
@@ -197,6 +199,233 @@ void performanceControls() {
     AmpAudioProcessor restored;
     restored.setStateInformation(after.getData(), static_cast<int>(after.getSize()));
     check(restored.getPerformanceCommandSerial() == 0, "Session restore revived transient performance commands");
+}
+
+void portablePresetFiles() {
+    const auto& specs = amp::parameterSpecs();
+    const auto snapshotOf = [](AmpAudioProcessor& processor) {
+        amp::Snapshot snapshot;
+        for (std::size_t i = 0; i < amp::parameterCount; ++i) snapshot.values[i] = get(processor, i);
+        snapshot.order = processor.getStageOrder();
+        return snapshot;
+    };
+    const auto sameValues = [&](const amp::Snapshot& actual, const amp::Snapshot& expected, bool includeLocal) {
+        check(actual.order == expected.order, "Portable file lost stage order");
+        for (std::size_t i = 0; i < amp::parameterCount; ++i) {
+            if (!includeLocal && (i == amp::OutputGain || i == amp::EffectsBypass)) continue;
+            const float tolerance = std::max(1e-5f, (specs[i].maximum - specs[i].minimum) * 1e-6f);
+            check(std::abs(actual.values[i] - expected.values[i]) <= tolerance, "Portable file lost a parameter value");
+        }
+    };
+    AmpAudioProcessor source, target;
+    for (std::size_t i = 0; i < amp::parameterCount; ++i) {
+        const auto fraction = static_cast<float>((i % 5) + 1) / 6.f;
+        set(source, i, amp::sanitizeValue(i, specs[i].minimum + (specs[i].maximum - specs[i].minimum) * fraction));
+    }
+    for (int side = 0; side < 2; ++side) {
+        set(source, amp::sideIndex(side, amp::PitchEnabled), 1.f);
+        set(source, amp::sideIndex(side, amp::PitchSemitones), 7.f);
+    }
+    source.moveStage(0, 7);
+    source.moveStage(3, 1);
+    const auto original = snapshotOf(source);
+    juce::String error, message;
+    juce::MemoryBlock beforeExport, afterExport;
+    source.getStateInformation(beforeExport);
+    const auto sound = source.exportPresetFile("Portable sound", false, error);
+    source.getStateInformation(afterExport);
+    check(sound.isNotEmpty() && error.isEmpty() && beforeExport == afterExport, "Export failed or changed the current session");
+    amp::presetfile::Document soundDocument;
+    check(amp::presetfile::parse(sound, soundDocument).wasOk(), "Export did not produce a valid shared sound");
+    check(!soundDocument.isBank && soundDocument.tones.size() == 1 && soundDocument.name == "Portable sound"
+        && soundDocument.origin == amp::presetfile::nativeOrigin(source.isStudio()), "Export metadata is wrong");
+    sameValues(soundDocument.tones.front().snapshot, original, false);
+    const auto json = juce::JSON::parse(sound);
+    const auto parameters = json["tones"][0]["parameters"];
+    check(parameters.getDynamicObject() != nullptr && parameters.getDynamicObject()->getProperties().size() == 62,
+          "Portable sound must contain exactly 62 musical parameters");
+    check(!parameters.hasProperty("output.gain") && !parameters.hasProperty("effects.bypass"), "Local monitoring settings leaked into a portable file");
+    std::array<juce::String, 5> originalSlotNames;
+    for (int i = 0; i < 5; ++i) originalSlotNames[static_cast<std::size_t>(i)] = target.getSlotName(i);
+    set(target, amp::OutputGain, .43f);
+    set(target, amp::EffectsBypass, 1.f);
+    auto expected = original;
+    expected.values[amp::OutputGain] = get(target, amp::OutputGain);
+    expected.values[amp::EffectsBypass] = get(target, amp::EffectsBypass);
+
+    struct ImportHost final : juce::AudioProcessorListener {
+        std::array<int, amp::parameterCount> active {}, began {}, changed {}, ended {};
+        bool captured = false, balanced = true, messageThread = true;
+        juce::MemoryBlock state;
+        void checkThread() {
+            const auto* messages = juce::MessageManager::getInstanceWithoutCreating();
+            messageThread = messageThread && messages != nullptr && messages->isThisTheMessageThread();
+        }
+        void audioProcessorParameterChanged(juce::AudioProcessor* processor, int index, float) override {
+            checkThread();
+            const auto i = static_cast<std::size_t>(index);
+            balanced = balanced && active[i] == 1;
+            ++changed[i];
+            if (!captured) { captured = true; processor->getStateInformation(state); }
+        }
+        void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int index) override {
+            checkThread();
+            const auto i = static_cast<std::size_t>(index);
+            balanced = balanced && active[i] == 0;
+            ++active[i]; ++began[i];
+        }
+        void audioProcessorParameterChangeGestureEnd(juce::AudioProcessor*, int index) override {
+            checkThread();
+            const auto i = static_cast<std::size_t>(index);
+            balanced = balanced && active[i] == 1;
+            --active[i]; ++ended[i];
+        }
+        void audioProcessorChanged(juce::AudioProcessor*, const ChangeDetails&) override { checkThread(); }
+    } host;
+    target.addListener(&host);
+    check(target.importPresetFile(sound, false, message), "Valid sound import rejected");
+    target.removeListener(&host);
+    check(host.captured && host.messageThread && host.balanced, "Sound import broke synchronous host state capture or host gestures");
+    for (std::size_t i = 0; i < amp::parameterCount; ++i)
+        check(host.active[i] == 0 && host.began[i] == 1 && host.changed[i] == 1 && host.ended[i] == 1,
+              "Sound import did not notify every host parameter exactly once");
+    sameValues(snapshotOf(target), expected, true);
+    check(target.getPresetName() == "Portable sound" && target.getSelectedSlot() == -1
+        && target.getPerformanceCommandSerial() == 1, "Sound import did not name the current sound or cancel pending Store");
+    for (int i = 0; i < 5; ++i)
+        check(target.getSlotName(i) == originalSlotNames[static_cast<std::size_t>(i)], "Single sound import replaced a bank slot");
+    AmpAudioProcessor captured;
+    captured.setStateInformation(host.state.getData(), static_cast<int>(host.state.getSize()));
+    sameValues(snapshotOf(captured), expected, true);
+
+    std::vector<juce::String> rejected { "{", sound.substring(0, sound.length() / 2) };
+    auto future = juce::JSON::parse(sound);
+    future.getDynamicObject()->setProperty("version", 2);
+    rejected.push_back(juce::JSON::toString(future));
+    auto missing = juce::JSON::parse(sound);
+    missing["tones"][0]["parameters"].getDynamicObject()->removeProperty("morph");
+    rejected.push_back(juce::JSON::toString(missing));
+    auto outside = juce::JSON::parse(sound);
+    outside["tones"][0]["parameters"].getDynamicObject()->setProperty("morph", 1.5);
+    rejected.push_back(juce::JSON::toString(outside));
+    auto local = juce::JSON::parse(sound);
+    local["tones"][0]["parameters"].getDynamicObject()->setProperty("output.gain", 1.0);
+    rejected.push_back(juce::JSON::toString(local));
+    juce::MemoryBlock beforeRejected, afterRejected;
+    target.getStateInformation(beforeRejected);
+    const auto serialBeforeRejected = target.getPerformanceCommandSerial();
+    for (const auto& invalid : rejected)
+        check(!target.importPresetFile(invalid, false, message) && message.isNotEmpty(), "Malformed sound file accepted");
+    check(!target.importPresetFile(sound, true, message), "Single sound was accepted as a bank");
+    check(!target.renameCurrentPreset(" ", message) && !target.renameCurrentPreset("\nPortable sound", message),
+          "Blank or control-character names were accepted");
+    check(target.exportPresetFile(juce::String::repeatedString("x", 41), false, error).isEmpty() && error.isNotEmpty(),
+          "Overlong export name accepted");
+    bool workerImport = true, workerRename = true;
+    std::thread worker([&] {
+        juce::String workerMessage;
+        workerImport = target.importPresetFile(sound, false, workerMessage);
+        workerRename = target.renameCurrentPreset("Worker rename", workerMessage);
+    });
+    worker.join();
+    check(!workerImport && !workerRename, "Worker-thread file action dispatched host notifications");
+    target.getStateInformation(afterRejected);
+    check(beforeRejected == afterRejected && target.getPerformanceCommandSerial() == serialBeforeRejected,
+          "Rejected file or rename changed parameters, bank, metadata, or Store serial");
+
+    const auto boundarySpaces = juce::String::charToString(0x00a0) + juce::String::charToString(0xfeff);
+    check(target.renameCurrentPreset(boundarySpaces + "  Named variation  " + boundarySpaces, message),
+          "Valid Unicode-boundary current-sound rename rejected");
+    check(target.getPresetName() == "Named variation" && target.getPerformanceCommandSerial() == serialBeforeRejected + 1,
+          "Explicit rename did not trim NBSP/BOM consistently or failed to cancel pending Store");
+    sameValues(snapshotOf(target), expected, true);
+    for (int i = 0; i < 5; ++i)
+        check(target.getSlotName(i) == originalSlotNames[static_cast<std::size_t>(i)], "Rename changed a slot without Store");
+
+    std::array<amp::Snapshot, 5> bankSnapshots;
+    for (int i = 0; i < 5; ++i) {
+        source.recallFactoryPreset(i + 5);
+        set(source, amp::Morph, .13f * static_cast<float>(i + 1));
+        source.moveStage(0, i + 1);
+        check(source.renameCurrentPreset("Portable slot " + juce::String(i + 1), message), "Bank source rename failed");
+        source.storeSlot(i);
+        bankSnapshots[static_cast<std::size_t>(i)] = snapshotOf(source);
+    }
+    // Bank files use the stored slots, even if the current sound has new edits.
+    set(source, amp::Morph, .99f);
+    source.moveStage(0, 7);
+    const auto bank = source.exportPresetFile("Travel bank", true, error);
+    amp::presetfile::Document bankDocument;
+    check(bank.isNotEmpty() && amp::presetfile::parse(bank, bankDocument).wasOk()
+        && bankDocument.isBank && bankDocument.tones.size() == 5, "Five-slot bank export failed");
+    for (int i = 0; i < 5; ++i) {
+        check(bankDocument.tones[static_cast<std::size_t>(i)].name == "Portable slot " + juce::String(i + 1), "Bank export lost a slot name");
+        sameValues(bankDocument.tones[static_cast<std::size_t>(i)].snapshot, bankSnapshots[static_cast<std::size_t>(i)], false);
+    }
+    check(!target.importPresetFile(bank, false, message), "Bank was accepted as a single sound");
+    const auto playing = snapshotOf(target);
+    const auto playingName = target.getPresetName();
+    struct BankHost final : juce::AudioProcessorListener {
+        int parameterChanges = 0, displayChanges = 0;
+        juce::MemoryBlock state;
+        void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override { ++parameterChanges; }
+        void audioProcessorChanged(juce::AudioProcessor* processor, const ChangeDetails&) override {
+            ++displayChanges;
+            processor->getStateInformation(state);
+        }
+    } bankHost;
+    target.addListener(&bankHost);
+    const auto serialBeforeBank = target.getPerformanceCommandSerial();
+    check(target.importPresetFile(bank, true, message), "Valid bank import rejected");
+    target.removeListener(&bankHost);
+    sameValues(snapshotOf(target), playing, true);
+    check(target.getPresetName() == playingName && target.getBankName() == "Travel bank" && target.getSelectedSlot() == -1,
+          "Bank import changed the current sound or failed to update bank metadata");
+    check(target.getPerformanceCommandSerial() == serialBeforeBank + 1 && bankHost.parameterChanges == 0
+        && bankHost.displayChanges > 0 && bankHost.state.getSize() > 0, "Bank replacement changed audio parameters or failed host state reentry");
+    AmpAudioProcessor restoredBank;
+    restoredBank.setStateInformation(bankHost.state.getData(), static_cast<int>(bankHost.state.getSize()));
+    sameValues(snapshotOf(restoredBank), playing, true);
+    check(restoredBank.getBankName() == "Travel bank", "Bank name was not saved in the DAW session");
+    auto invalidBank = juce::JSON::parse(bank);
+    invalidBank["tones"][4]["parameters"].getDynamicObject()->removeProperty("morph");
+    juce::MemoryBlock beforeInvalidBank, afterInvalidBank;
+    target.getStateInformation(beforeInvalidBank);
+    const auto serialBeforeInvalidBank = target.getPerformanceCommandSerial();
+    check(!target.importPresetFile(juce::JSON::toString(invalidBank), true, message), "Bank with an invalid final slot was accepted");
+    target.getStateInformation(afterInvalidBank);
+    check(beforeInvalidBank == afterInvalidBank && target.getPerformanceCommandSerial() == serialBeforeInvalidBank,
+          "Rejected bank partially replaced slots, names, current sound or Store serial");
+    for (int i = 0; i < 5; ++i) {
+        check(target.getSlotName(i) == "Portable slot " + juce::String(i + 1)
+            && restoredBank.getSlotName(i) == target.getSlotName(i), "Bank import or session restore published incomplete slot names");
+        target.recallSlot(i);
+        restoredBank.recallSlot(i);
+        auto recalled = bankSnapshots[static_cast<std::size_t>(i)];
+        recalled.values[amp::OutputGain] = playing.values[amp::OutputGain];
+        recalled.values[amp::EffectsBypass] = playing.values[amp::EffectsBypass];
+        sameValues(snapshotOf(target), recalled, true);
+        sameValues(snapshotOf(restoredBank), recalled, true);
+    }
+
+    // An alpha.2 session has no bank name; optional alpha.3 metadata remains backward compatible.
+    const auto legacyXml = juce::AudioProcessor::getXmlFromBinary(beforeExport.getData(), static_cast<int>(beforeExport.getSize()));
+    check(legacyXml != nullptr, "Cannot make legacy session fixture");
+    auto legacyState = juce::ValueTree::fromXml(*legacyXml);
+    legacyState.removeProperty("bankName", nullptr);
+    juce::MemoryBlock legacyBytes;
+    juce::AudioProcessor::copyXmlToBinary(*legacyState.createXml(), legacyBytes);
+    restoredBank.setStateInformation(legacyBytes.getData(), static_cast<int>(legacyBytes.getSize()));
+    check(restoredBank.getBankName() == "Performance bank", "Legacy session failed to restore its default bank name");
+
+    target.prepareToPlay(48000.0, 64);
+    const auto report = target.getDiagnosticReport();
+    check(report.contains("Version: 0.1.0-alpha.3") && report.contains("Sample rate: 48000 Hz")
+        && report.contains("Maximum block: 64 samples") && report.contains("Host: ") && report.contains(target.getName()),
+          "Diagnostic report omitted useful version, host or audio data");
+    check(!report.contains("Portable slot") && !report.contains("Travel bank") && !report.contains("http://")
+        && !report.contains("https://") && !report.contains("token"), "Diagnostic report exposed sound contents or companion session data");
+    target.releaseResources();
 }
 
 std::vector<float> renderDelayImpulse(bool sync, float manualSeconds, juce::AudioPlayHead* playhead, int& latency) {
@@ -326,6 +555,7 @@ int main() {
         parameterContract(); std::cout << "PASS: stable parameters and supported bus layouts\n";
         stateAndSlots(); std::cout << "PASS: complete session, routing and slot state; malformed-state handling\n";
         performanceControls(); std::cout << "PASS: camera/keyboard performance commands, host notifications and transient-state isolation\n";
+        portablePresetFiles(); std::cout << "PASS: portable sounds and banks, 62 values/routes, monitoring isolation, host reentry, rollback and session restore\n";
         audioContract(); std::cout << "PASS: changing host blocks, rates, automation, fixed latency and aligned unity bypass\n";
         delayTempoFallback(); std::cout << "PASS: manual delay fallback and known host tempo from the first audio sample\n";
         return 0;
