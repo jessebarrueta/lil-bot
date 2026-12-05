@@ -77,31 +77,45 @@ for bundle in "${bundles[@]}"; do
 done
 ditto -c -k --sequesterRsrc --keepParent "$WORK_DIR/AmpPlayground" "$WORK_DIR/submit.zip"
 
+submission="$REPORT_DIR/macos-notary-submission.json"
 result="$REPORT_DIR/macos-notary-result.json"
+info="$REPORT_DIR/macos-notary-info.json"
 log="$REPORT_DIR/macos-notary-log.json"
 submit_status=0
-xcrun notarytool submit "$WORK_DIR/submit.zip" "${notary_auth[@]}" --wait \
-    --output-format json > "$result" || submit_status=$?
-submission_id="$(python3 - "$result" <<'PY'
-import json, sys
-try:
-    result = json.load(open(sys.argv[1]))
-    print(result.get("id", ""))
-except (OSError, ValueError):
-    pass
-PY
-)"
-if [[ -n "$submission_id" ]]; then
-    xcrun notarytool log "$submission_id" "${notary_auth[@]}" "$log"
-fi
+# JSON output is buffered until a subcommand completes. Save the upload's ID
+# before waiting, so an external CI timeout cannot erase our submission record.
+xcrun notarytool submit "$WORK_DIR/submit.zip" "${notary_auth[@]}" --no-wait \
+    --output-format json > "$submission" || submit_status=$?
 if [[ "$submit_status" != 0 ]]; then
-    echo "Notary submission failed. See $result and $log; no distribution package is ready." >&2
+    echo "Notary upload failed. See $submission; no distribution package is ready." >&2
     exit "$submit_status"
 fi
-python3 - "$result" <<'PY'
-import json, sys
+submission_id="$(python3 - "$submission" <<'PY'
+import json, sys, uuid
+try:
+    result = json.load(open(sys.argv[1]))
+    print(str(uuid.UUID(result["id"])))
+except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    raise SystemExit("Notary upload returned no valid submission UUID; no distribution package is ready.")
+PY
+)"
+echo "Uploaded notarization submission $submission_id; waiting for Apple's verdict."
+wait_status=0
+xcrun notarytool wait "$submission_id" "${notary_auth[@]}" --timeout 15m \
+    --output-format json > "$result" || wait_status=$?
+if [[ "$wait_status" != 0 ]]; then
+    # A timeout is not a verdict. Retain diagnostics for this same submission;
+    # never resubmit automatically or proceed to stapling on incomplete status.
+    xcrun notarytool info "$submission_id" "${notary_auth[@]}" --output-format json > "$info" || true
+    xcrun notarytool log "$submission_id" "${notary_auth[@]}" "$log" || true
+    echo "Notary wait failed or timed out for $submission_id. See $submission, $result and $info; no distribution package is ready." >&2
+    exit "$wait_status"
+fi
+xcrun notarytool log "$submission_id" "${notary_auth[@]}" "$log"
+python3 - "$result" "$submission_id" <<'PY'
+import json, sys, uuid
 result = json.load(open(sys.argv[1]))
-if result.get("status") != "Accepted" or not result.get("id"):
+if result.get("status") != "Accepted" or str(uuid.UUID(result.get("id", ""))) != sys.argv[2]:
     raise SystemExit("Apple did not accept this submission; no distribution package is ready.")
 print("Apple accepted notarization submission " + result["id"])
 PY

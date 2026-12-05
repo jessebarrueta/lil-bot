@@ -1,6 +1,6 @@
 # Amp Playground — native plug-ins
 
-**Version 0.1.0-alpha.4 · ALPHA / PRE-RELEASE**
+**Version 0.1.0-alpha.5 · ALPHA / PRE-RELEASE**
 
 The native instrument from Enormous Brain's Amp Playground: two independent
 guitar effect chains, five editable presets with Single/Blend modes, a
@@ -45,11 +45,14 @@ Mac; Logic uses the Audio Unit `.component` version.
 
 For a macOS package, quit Logic or the other DAW, extract the complete ZIP,
 then run `bash install-macos.sh` from the extracted package directory. It
-installs both versions into your own Audio Plug-Ins folders and keeps backups
-of existing copies. Reopen Logic and insert **Audio Units → Enormous Brain →
-Amp Playground Live** on an audio track. A development build is not a signed,
-notarized product release. See [BUILDING.md](docs/BUILDING.md) for building,
-installation, validation, and the Windows/Linux locations.
+checks all four bundles before installing both versions into your own Audio
+Plug-Ins folders and keeps backups of existing copies. Reopen Logic and insert
+**Audio Units → Enormous Brain → Amp Playground Live** on an audio track.
+Public macOS downloads must pass Developer ID signing, Apple notarization,
+stapled-ticket checks, and validation of the extracted package. Local development
+artifacts do not establish those results. See [MACOS_DISTRIBUTION.md](docs/MACOS_DISTRIBUTION.md)
+for signing and Logic troubleshooting, and [BUILDING.md](docs/BUILDING.md) for
+building, installation, validation, and the Windows/Linux locations.
 
 Connect an audio interface, enable input monitoring in your DAW, and begin at
 a low monitoring level. The plug-in requires no browser audio, account, API
@@ -205,7 +208,7 @@ The native editor is drawn with JUCE controls in the playground's
 warm white/orange/charcoal style. It does not embed the Three.js scene. Camera
 recognition runs in the optional local browser companion, outside the DAW's
 audio callback. The browser's audio-loop player/importer, bar-queued recall,
-a WASM build and commercial signing/notarization are outside this native alpha. The architecture leaves the C++ engine reusable for a later WASM
+and a WASM build remain outside this native alpha. The architecture leaves the C++ engine reusable for a later WASM
 AudioWorklet. The browser audio engine remains separate; the playground links
 to the native alpha downloads.
 
@@ -214,14 +217,16 @@ to the native alpha downloads.
 ```sh
 cmake -S native/amp-playground -B build/amp -DCMAKE_BUILD_TYPE=Release
 cmake --build build/amp --parallel 4
-ctest --test-dir build/amp --output-on-failure
+ctest --test-dir build/amp --output-on-failure -LE installed-au
 ```
 
 For a universal Mac build, use `scripts/build-macos.sh` inside this directory.
 The CI workflow builds Linux/Windows VST3 and universal macOS AU/VST3, tests
 the native engine, wrapper, preset codec and browser/native file exchange.
 Linux additionally runs the real editor interaction suites under Xvfb and
-validates VST3 with pluginval; Apple's `auval` checks the Mac artifacts. A workflow definition alone is not a
+validates VST3 with pluginval; Apple's `auval` checks the Mac artifacts. The Mac
+job also installs the extracted package and loads and renders both actual AU
+Cocoa editors in mono and stereo. A workflow definition alone is not a
 successful build; use the actual run results and [VALIDATION.md](docs/VALIDATION.md).
 
 The code and tests are split into `core/`, `plugin/`, and `tests/`; dependency

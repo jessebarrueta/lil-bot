@@ -1,6 +1,6 @@
 # Portable sound and bank files
 
-Updated for **Amp Playground 0.1.0-alpha.4**. The browser playground and
+Updated for **Amp Playground 0.1.0-alpha.5**. The browser playground and
 native Live/Studio plug-ins export format version 2 and also import the
 version 1 files introduced in alpha.3. A file
 contains settings and names; it does not contain a recording or an impulse
@@ -254,6 +254,6 @@ On Windows with a Visual Studio build, use
 checks against the just-built executable on all three platforms. See
 [VALIDATION.md](VALIDATION.md) for evidence and the limits of the checks.
 
-Every public alpha.4 ZIP includes this document. The release-preparation
+Every public alpha.5 ZIP includes this document. The release-preparation
 script compares it with the exact source revision before publishing the
 packages and their SHA-256 checksums.

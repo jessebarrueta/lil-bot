@@ -12,6 +12,7 @@ import unittest
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+SUBMISSION_ID = "11111111-1111-4111-8111-111111111111"
 MOCK_TOOL = r'''#!/usr/bin/env python3
 import json, os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
@@ -35,7 +36,18 @@ elif name == "xcrun":
     if args[0] == "--find":
         print("/mock/" + args[1])
     elif args[:2] == ["notarytool", "submit"]:
-        print(json.dumps({"id": "test-submission", "status": os.environ.get("AMP_TEST_NOTARY_STATUS", "Invalid")}))
+        print(json.dumps({"id": os.environ.get("AMP_TEST_SUBMISSION_ID", "11111111-1111-4111-8111-111111111111")}))
+    elif args[:2] == ["notarytool", "wait"]:
+        if os.environ.get("AMP_TEST_WAIT_EXIT"):
+            sys.exit(int(os.environ["AMP_TEST_WAIT_EXIT"]))
+        print(json.dumps({"id": args[2], "status": os.environ.get("AMP_TEST_NOTARY_STATUS", "Invalid")}))
+    elif args[:2] == ["notarytool", "info"]:
+        print(json.dumps({"id": args[2], "status": os.environ.get("AMP_TEST_NOTARY_STATUS", "Invalid")}))
+    elif args[:2] == ["notarytool", "log"]:
+        if os.environ.get("AMP_TEST_NOTARY_STATUS") == "In Progress":
+            print("Submission log is not available yet", file=sys.stderr)
+            sys.exit(69)
+        pathlib.Path(args[-1]).write_text(json.dumps({"jobId": args[2], "status": os.environ.get("AMP_TEST_NOTARY_STATUS", "Invalid")}))
 '''
 
 
@@ -105,6 +117,8 @@ class MacDistributionTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("did not accept", result.stderr)
         self.assertFalse(any(call[:3] == ["xcrun", "stapler", "staple"] for call in self.calls()))
+        report = json.loads((self.source / "validation/macos-notary-submission.json").read_text())
+        self.assertEqual(report["id"], SUBMISSION_ID)
 
     def test_accepted_notarization_requires_each_bundle_ticket(self):
         self.signing_env()
@@ -115,6 +129,37 @@ class MacDistributionTests(unittest.TestCase):
         self.assertEqual(sum(call[:3] == ["xcrun", "stapler", "staple"] for call in calls), 4)
         self.assertEqual(sum(call[:3] == ["xcrun", "stapler", "validate"] for call in calls), 4)
         self.assertEqual(sum(call[0] == "codesign" and "--sign" in call for call in calls), 4)
+        submit = next(call for call in calls if call[:3] == ["xcrun", "notarytool", "submit"])
+        self.assertIn("--no-wait", submit)
+        self.assertNotIn("--wait", submit)
+        wait = next(call for call in calls if call[:3] == ["xcrun", "notarytool", "wait"])
+        self.assertEqual(wait[3], SUBMISSION_ID)
+        self.assertEqual(wait[wait.index("--timeout") + 1], "15m")
+        self.assertIn(SUBMISSION_ID, result.stdout)
+
+    def test_timed_out_wait_retains_id_and_status_without_stapling_or_resubmitting(self):
+        self.signing_env()
+        self.env.update(AMP_TEST_WAIT_EXIT="75", AMP_TEST_NOTARY_STATUS="In Progress")
+        result = self.run_script("sign-notarize-macos.sh", self.source)
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertIn(SUBMISSION_ID, result.stdout)
+        self.assertIn("timed out", result.stderr)
+        reports = self.source / "validation"
+        self.assertEqual(json.loads((reports / "macos-notary-submission.json").read_text())["id"], SUBMISSION_ID)
+        self.assertEqual(json.loads((reports / "macos-notary-info.json").read_text()),
+                         {"id": SUBMISSION_ID, "status": "In Progress"})
+        calls = self.calls()
+        self.assertEqual(sum(call[:3] == ["xcrun", "notarytool", "submit"] for call in calls), 1)
+        self.assertFalse(any(call[:2] == ["xcrun", "stapler"] for call in calls))
+
+    def test_invalid_submission_uuid_never_waits_or_staples(self):
+        self.signing_env()
+        self.env["AMP_TEST_SUBMISSION_ID"] = "not-a-submission-id"
+        result = self.run_script("sign-notarize-macos.sh", self.source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("valid submission UUID", result.stderr)
+        self.assertFalse(any(call[:3] == ["xcrun", "notarytool", "wait"] for call in self.calls()))
+        self.assertFalse(any(call[:2] == ["xcrun", "stapler"] for call in self.calls()))
 
     def test_ad_hoc_identity_never_submits_to_notary(self):
         self.signing_env()

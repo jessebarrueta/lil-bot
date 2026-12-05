@@ -207,7 +207,7 @@ static void verifyPresets(AmpAudioProcessor& processor, juce::AudioProcessorEdit
               "Rename current changed an audio parameter");
     diagnostic->onClick();
     const auto report = juce::SystemClipboard::getTextFromClipboard();
-    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.4")
+    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.5")
         && report.contains("Maximum block: 64 samples"), "Diagnostic action did not copy the native report");
     check(!report.contains("Stage 123") && !report.contains("http://") && !report.contains("token"),
           "Diagnostic clipboard report exposed sound or session details");

@@ -198,8 +198,11 @@ project's source, its workflow, shared browser playground/runtime inputs,
 the browser amp test suites, and the cross-language preset check;
 unrelated repository files and ignored build outputs do not affect that flag.
 If packaging a source archive without Git metadata, unavailable revision/dirty
-fields are `null`. The manifest identifies the binaries; it does not claim
-that any validation, signing, notarization, or listening test passed.
+fields are `null`. Base provenance identifies the binaries. On macOS, the
+additional `macOSDistribution` fields record the checked signature type,
+notarization/stapling results when required, and archive round-trip verification.
+Use the matching workflow evidence to assess those results; the manifest does
+not establish listening quality, Logic compatibility, or physical latency.
 
 The repository workflow `.github/workflows/amp-native.yml` builds Linux VST3,
 Windows VST3, and macOS universal AU/VST3. It runs the five native suites,
@@ -223,21 +226,24 @@ a push to `feat/amp-native-plugin` whose head commit includes `[publish-alpha]`.
 It verifies each downloaded package's source commit, clean source flag, JUCE
 pin, module hashes, and matching alpha licence/notices and preset-format
 documentation before naming the downloads
-`Amp_Playground_0.1.0-alpha.4_{macOS,Windows,Linux}.zip`. The internal plug-in
+`Amp_Playground_0.1.0-alpha.5_{macOS,Windows,Linux}.zip`. The internal plug-in
 version remains `0.1.0`. The release includes `SHA256SUMS.txt` and links its exact
-source revision and validation run. Future public Mac packages must also have
+source revision and validation run. Public Mac packages must also have
 verified Developer ID signing, accepted notarization, stapled tickets, and
 archive round-trip evidence; unsigned development artifacts cannot be published
 through this gate. Its built-in GitHub token is scoped to the
 release job; an existing tag for another commit is never moved or overwritten.
 
-Alpha.4 adds the `tone.mode` host parameter after the 64 previously released
+Alpha.4 added the `tone.mode` host parameter after the 64 previously released
 parameters. Their IDs, indices, ranges and AU version hints remain unchanged;
 the new parameter uses its own newer AU version hint. The numeric product
 version and intermediate package roots stay `0.1.0`, while the public archive
-names and notices identify `0.1.0-alpha.4`. New portable files use format
+names and notices identify `0.1.0-alpha.5`. New portable files use format
 version 2; version 1 imports remain supported. See
 [PRESET_FILES.md](PRESET_FILES.md) for the parameter contract and migration.
+Alpha.5 retains those 65 host parameters and the same sound/session formats.
+Its changes address macOS bundle sealing, signed distribution, installer
+diagnostics, and validation of actual Audio Unit editors after ZIP extraction.
 
 ## Official references
 

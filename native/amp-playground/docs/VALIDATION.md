@@ -4,6 +4,32 @@ This record separates measured DSP behavior from host validation and real
 monitoring performance. A passing result applies to the tested source revision;
 a workflow definition or an earlier development run is not final-release proof.
 
+## Alpha.5 release gates and provenance
+
+Alpha.5 adds the corrected macOS distribution path. Its core product
+version stays `0.1.0`; host parameter IDs, DSP behavior, portable format version
+2, and compatibility with alpha.4 sessions and sound files are unchanged.
+The visible plug-in/diagnostic/companion labels and public archive/tag names
+identify `0.1.0-alpha.5`.
+
+Before publication, the exact alpha.5 source revision must pass all platform
+gates, strict signatures on all four macOS bundles, an accepted Apple
+notarization submission, ticket validation,
+ZIP extraction/integrity verification, and the installed AU Cocoa editor test.
+
+Use the published release's exact source-commit and CI-run links to inspect
+the results for that revision. Every archive includes `BuildManifest.json`
+with its source commit, clean-source flag, pinned dependency revision, and
+executable hashes. The macOS manifest additionally records the Developer ID
+signature type, accepted notarization submission ID, and verified stapling and
+archive round-trip results. Release preparation rejects absent or incomplete
+evidence; an earlier development build or this list of requirements is not a
+substitute. The matching CI artifacts retain the notarization reports and
+native editor images, while `SHA256SUMS.txt` identifies the published ZIPs.
+
+The user's Logic installation and listening check remains a separate result;
+the AU Cocoa host test does not reproduce Logic's sandbox or Gatekeeper UI.
+
 ## macOS downloaded-install investigation — 2026-12-05
 
 Jesse reported Gatekeeper verification alerts, Logic's separate Audio Unit
@@ -27,7 +53,7 @@ The new AU Cocoa test compiled, but this first run correctly stopped before
 installation and editor testing. No view-test pass is claimed by that run.
 
 New checks cover source/install/archive signature integrity and actual installed
-AU Cocoa view loading and rendering. Future public Mac releases require real
+AU Cocoa view loading and rendering. Public Mac releases from alpha.5 require real
 Developer ID signatures and accepted/stapled notarization. These new checks need
 their own matching CI evidence; they are not retroactive alpha.4 passes. Actual
 Logic behavior after installing the corrected signed package remains to be

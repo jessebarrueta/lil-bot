@@ -514,7 +514,7 @@ void portablePresetFiles() {
 
     target.prepareToPlay(48000.0, 64);
     const auto report = target.getDiagnosticReport();
-    check(report.contains("Version: 0.1.0-alpha.4") && report.contains("Sample rate: 48000 Hz")
+    check(report.contains("Version: 0.1.0-alpha.5") && report.contains("Sample rate: 48000 Hz")
         && report.contains("Maximum block: 64 samples") && report.contains("Host: ") && report.contains(target.getName()),
           "Diagnostic report omitted useful version, host or audio data");
     check(!report.contains("Portable slot") && !report.contains("Travel bank") && !report.contains("http://")

@@ -1,8 +1,48 @@
-# Amp Playground 0.1.0-alpha.4
+# Amp Playground 0.1.0-alpha.5
 
 **ALPHA / PRE-RELEASE**
 
-This alpha makes the **five preset slots editable tabs**, each with a
+The public macOS package is gated on Developer ID signing, accepted Apple
+notarization, stapled tickets, and verification of the extracted archive.
+Publication requires the matching source revision to pass every platform's
+build and validation checks; the release links that revision and workflow run.
+
+## macOS installation and editor checks
+
+This update addresses the bundle-integrity gaps found after the alpha.4
+download was installed on a Mac. Both Audio Units and VST3 bundles are now
+sealed after their resources and manifests are complete. Installation rejects
+an incomplete or damaged bundle before replacing any installed copy.
+
+- Public macOS publication requires a **Developer ID Application signature**,
+  an **Accepted** Apple notarization result, and a valid stapled ticket for
+  every Live/Studio AU and VST3 bundle. The final ZIP is extracted and its
+  signatures, tickets, and executable hashes are checked again.
+- The installer distinguishes signature integrity, developer trust, and download
+  quarantine. `bash install-macos.sh --diagnose` provides a read-only report.
+  Existing plug-ins are still backed up. The installer does not remove
+  quarantine, alter Gatekeeper/SIP, reset other plug-ins, or repair signatures
+  on a user's installed copy.
+- A new macOS host test installs the extracted package and loads the actual
+  Live and Studio **Audio Unit Cocoa editors**, in mono and stereo. It checks
+  view creation, drawing, and the initialization lifecycle, and saves native
+  screenshots in the validation artifact. This closes a gap left by the
+  previous Linux editor checks and `auval` alone.
+- Logic's separate **Lower Security Settings** prompt can still appear because
+  the AU is not declared sandbox-safe. Its optional camera companion uses a
+  local listener. Developer ID signing and notarization do not change that
+  host permission. See **docs/MACOS_DISTRIBUTION.md**.
+- The camera companion now shows the current alpha version in its header and
+  footer. Its previously stale label did not identify the native build reliably.
+
+These changes do not establish the cause of every blank Logic window or prove
+compatibility with the user's particular Logic/macOS version. The corrected
+download still needs a hands-on Logic installation check; the native host test
+does not reproduce Logic's sandbox or Gatekeeper prompts.
+
+## Presets and controls retained from alpha.4
+
+The **five preset slots remain editable tabs**, each with a
 **Single / Blend** choice and its sound controls. The browser playground and
 native Live/Studio plug-ins share the same mode and portable-file contract.
 
@@ -15,7 +55,7 @@ native Live/Studio plug-ins share the same mode and portable-file contract.
   changes the current sound without overwriting the saved slot. **Store**
   remains available to capture the complete current sound or copy it to a
   chosen slot.
-- Portable `.amp-preset.json` sounds and `.amp-bank.json` banks now export
+- Portable `.amp-preset.json` sounds and `.amp-bank.json` banks export
   **format version 2**, including Single/Blend mode. Both importers still read
   alpha.3 version 1 files as Blend, preserving their previous A/B behavior.
   Alpha.3 cannot read version 2 files; update both ends before exchanging new
@@ -49,9 +89,10 @@ selects Clean. The optional camera companion works offline with its embedded
 runtime and model; frames remain in the browser. Keep the companion visible
 while tracking. Native audio and number keys do not require a camera.
 
-The two native products retain their existing DSP modes. All **64 released
-parameter IDs and indices** remain stable; the new `tone.mode` parameter is
-appended, for 65 host parameters and 63 portable parameters:
+The two native products retain their existing DSP modes. All **65 host
+parameter IDs and indices** remain unchanged from alpha.4, including its
+appended `tone.mode` parameter. There are still 63 portable parameters;
+alpha.4 format version 2 files and DAW sessions remain compatible:
 
 - **Live:** no added fixed processing buffer; original-audio spectral pitch is
   omitted. Synth oscillator octaves remain available.
@@ -69,13 +110,17 @@ contains **x64 VST3** bundles for Windows 10/11 and needs Microsoft's Visual C++
 v14 x64 runtime. Linux contains **x86-64 VST3** bundles built on Ubuntu 24.04
 (GLIBC 2.38 / GLIBCXX 3.4.32 or newer).
 Read the included **README.md** for installation and the current feature limits.
-The macOS package includes a user-scope installer with backups. These are
-development binaries without Developer ID signing or notarization.
+The macOS package includes a user-scope installer with backups. Local and CI
+development builds can retain ad-hoc signatures, but cannot pass the public
+macOS release gate. Windows and Linux packages remain development builds;
+the macOS signing and notarization requirements do not imply Windows signing.
 
 Each ZIP includes `BuildManifest.json` with the exact source revision and binary
 hashes. `SHA256SUMS.txt` checks the three download archives. Before publication,
 the matching CI run must pass all three native build/test jobs, browser and
 companion tests, actual JavaScript/C++ preset round trips, both Linux editor
-suites, both macOS AU validations and architecture checks, and Linux VST3
-pluginval. Automated tests do not establish physical-camera recognition
+suites, both macOS AU validations and architecture checks, the extracted-package
+AU Cocoa editor test, and Linux VST3 pluginval. The macOS package must also pass
+the Developer ID, notarization, stapling, and archive verification gates above.
+Automated tests do not establish physical-camera recognition
 quality, real monitoring response, or compatibility with every DAW.

@@ -8,7 +8,7 @@ build now seals both development formats after resource generation, and all Mac 
 signature checks before and after ZIP extraction. These integrity checks do
 not make an ad-hoc development signature trusted by Gatekeeper.
 
-Future public releases require Developer ID signing, an accepted Apple
+Public releases from alpha.5 onward require Developer ID signing, an accepted Apple
 notarization submission, stapled tickets, and successful archive verification.
 Ordinary CI can still produce clearly identified development artifacts without
 signing credentials. Those artifacts cannot pass the public-release gate.

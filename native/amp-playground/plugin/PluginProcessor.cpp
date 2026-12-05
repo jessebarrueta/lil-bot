@@ -426,7 +426,7 @@ juce::String AmpAudioProcessor::getDiagnosticReport() const {
     const auto camera = companion->getState();
     juce::String report;
     report << "Amp Playground diagnostic report\n"
-           << "Version: 0.1.0-alpha.4\n"
+           << "Version: 0.1.0-alpha.5\n"
            << "Product: " << getName() << "\n"
            << "OS: " << juce::SystemStats::getOperatingSystemName() << "\n"
            << "Host: " << juce::PluginHostType().getHostDescription() << "\n"

@@ -14,7 +14,7 @@ import zipfile
 
 
 VERSION = "0.1.0"
-ALPHA = "0.1.0-alpha.4"
+ALPHA = "0.1.0-alpha.5"
 TAG = f"amp-playground-v{ALPHA}"
 TITLE = f"Amp Playground {ALPHA} — pre-release"
 PLATFORMS = ("macOS", "Windows", "Linux")
