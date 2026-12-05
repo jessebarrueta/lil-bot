@@ -133,9 +133,10 @@ void testEditor(AudioUnit unit, NSString* expectedExecutable, NSString* outputPr
         check(AudioUnitInitialize(unit), "Initialize AU with visible editor");
         pumpEvents();
         check(AudioUnitUninitialize(unit), "Uninitialize AU with visible editor");
-        [window setContentSize:NSMakeSize(880, 680)];
-        [view setFrameSize:NSMakeSize(880, 680)];
-        capture(view, [outputPrefix stringByAppendingString:@"-minimum.png"]);
+        // The AU owns its editor size. Resizing this outer NSView alone crops
+        // JUCE's child; it does not exercise the editor's resize controls. Keep
+        // the native size here and test actual minimum layout in EditorTests.
+        capture(view, [outputPrefix stringByAppendingString:@"-uninitialized.png"]);
         window.contentView = nil;
         [window close];
     }
@@ -176,7 +177,7 @@ void testProduct(NSString* components, NSString* output, const char* variant, OS
                             [NSString stringWithFormat:@"au-%s-%s", variant, channels == 1 ? "mono" : "stereo"]];
         testEditor(unit.value, bundle.executablePath, prefix);
     }
-    std::printf("PASS installed %s %s AU: Cocoa factory, rendered editor, minimum size and lifecycle\n",
+    std::printf("PASS installed %s %s AU: Cocoa factory, rendered editor and initialize/uninitialize/reopen lifecycle\n",
                 variant, channels == 1 ? "mono" : "stereo");
 }
 }
