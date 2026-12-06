@@ -76,6 +76,30 @@ VocalEditor::VocalEditor(VocalProcessor& p) : AudioProcessorEditor(p), processor
         button.onClick = [this, i] { processor.toggleNote(i); timerCallback(); };
         addAndMakeVisible(button);
     }
+    addAndMakeVisible(source); source.setTitle("Layer");
+    source.addItemList({"Synth", "Vocoder / Follow voice", "Vocoder / Piano roll"},1);
+    addCombo(anchor,vocal::Anchor,{"Follow pitch","Anchor early note","Anchor + allow runs"});
+    addSlider(window,vocal::Window," ms"); window.setSliderStyle(juce::Slider::LinearHorizontal);
+    addSlider(clarity,vocal::Clarity," %");
+    addChildComponent(piano); addAndMakeVisible(page);
+    source.onChange=[this] {
+        int mode=source.getSelectedId()-1;
+        auto set=[this](const char* id,float value) {
+            auto* param=processor.parameters.getParameter(id);
+            param->beginChangeGesture();
+            param->setValueNotifyingHost(param->convertTo0to1(value));
+            param->endChangeGesture();
+        };
+        set("robot.source",float(mode));
+        if(mode && processor.values()[vocal::SynthMix]<.01f) set("synth.mix",100);
+        piano.setVisible(mode==2); timerCallback();
+    };
+    page.onClick=[this]{
+        if(!piano.isVisible() && source.getSelectedId()!=3)
+            source.setSelectedId(3,juce::sendNotificationSync);
+        else piano.setVisible(!piano.isVisible());
+        timerCallback();
+    };
     setSize(800, 720);
     setResizable(false, false);
     timerCallback(); startTimerHz(24);
@@ -100,6 +124,10 @@ void VocalEditor::addCombo(juce::ComboBox& combo, vocal::Parameter index, const 
     comboAttachments.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.parameters, vocal::specs()[index].id, combo));
 }
 void VocalEditor::resized() {
+    source.setBounds(380,69,235,34); page.setBounds(625,69,140,34);
+    piano.setBounds(27,111,746,555);
+    anchor.setBounds(42,560,197,30);window.setBounds(42,599,320,39);
+    clarity.setBounds(434,427,135,105);
     preset.setBounds(28, 112, 246, 34); compare.setBounds(625, 33, 150, 28);
     amount.setBounds(45, 202, 190, 140); speed.setBounds(296, 202, 190, 140); mix.setBounds(547, 202, 190, 140);
     tune.setBounds(40, 344, 185, 26);
@@ -121,24 +149,32 @@ void VocalEditor::paint(juce::Graphics& g) {
     g.setColour(panel); g.fillRoundedRectangle(26.f, 179.f, 748.f, 208.f, 14.f);
     text(g, "ENORMOUS BRAIN / VOICE IN, CHARACTER OUT", {28, 17, 520, 20}, 12, muted);
     text(g, "Vocal Playground", {26, 39, 580, 49}, 36);
-    text(g, "STUDIO  /  ALPHA 0.1", {29, 85, 450, 18}, 12, orange);
+    text(g, "STUDIO  /  ALPHA 0.2", {29, 85, 290, 18}, 12, orange);
+    const int mode=source.getSelectedId()-1;
+    if(piano.isVisible()) {
+        text(g,"Vocoder blend  " + juce::String(mix.getValue(),0) + "%   /   Adjust in Voice controls",{29,675,430,20},13,muted);
+        text(g,"OUTPUT",{476,669,67,24},11,muted);return;
+    }
     text(g, description, {294, 112, 468, 34}, 14, muted);
     text(g, "TUNE INTENSITY", {78, 185, 180, 25}, 13);
     text(g, "RETUNE SPEED", {327, 185, 180, 25}, 13);
-    text(g, "VOICE / SYNTH", {578, 185, 180, 25}, 13);
+    text(g, mode?"VOICE / VOCODER":"VOICE / SYNTH", {578, 185, 180, 25}, 13);
     const auto values = processor.values();
     const auto h = vocal::tuningHardness(values);
     const auto response = values[vocal::Retune] * (1 - h) * (1 - h) + .5f * h;
     text(g, h >= 1 ? "Hard lock / 0.5 ms response" : "Response " + juce::String(response, 1) + " ms", {279, 345, 260, 24}, 12, muted);
     text(g, "KEY", {42, 402, 45, 30}, 12, muted);
-    text(g, "BRIGHTNESS", {455, 401, 150, 25}, 12, muted);
-    text(g, "SYNTH OCTAVE", {626, 401, 146, 25}, 12, muted);
+    text(g, mode?"CONSONANTS":"BRIGHTNESS", {455, 401, 150, 25}, 12, muted);
+    if(mode!=2) text(g, "SYNTH OCTAVE", {626, 401, 146, 25}, 12, muted);
     text(g, pitchText, {42, 526, 350, 23}, 12, blue);
-    text(g, "0-25% natural / 25-100% hard tuning", {42, 563, 350, 24}, 12, muted);
-    text(g, "Hold bridges gaps. Release fades the synth.", {42, 591, 350, 24}, 12, muted);
-    text(g, "Tuned voice feeds both sides of the blend.", {42, 619, 350, 24}, 12, muted);
-    text(g, "NOTE HOLD", {455, 531, 150, 25}, 12, muted);
-    text(g, "RELEASE", {626, 531, 146, 25}, 12, muted);
+    text(g, "Opening window", {251,563,132,24},12,muted);
+    if(mode) {
+        text(g, "100% gives you the vocoder alone.", {442,554,310,24},14,blue);
+        text(g, mode==2?"Play Logic where you drew notes.":"The carrier follows your tuned vocal.", {442,583,320,24},13,muted);
+        text(g, "Raise Consonants for clearer S and T sounds.", {442,610,320,24},13,muted);
+    }
+    if(!mode) text(g, "NOTE HOLD", {455, 531, 150, 25}, 12, muted);
+    if(!mode) text(g, "RELEASE", {626, 531, 146, 25}, 12, muted);
     text(g, "Recorded vocals / one singer at a time", {29, 675, 350, 20}, 12, muted);
     text(g, "OUTPUT", {476, 669, 67, 24}, 11, muted);
     g.setColour(peak >= 1.f ? orange : blue);
@@ -147,11 +183,24 @@ void VocalEditor::paint(juce::Graphics& g) {
 void VocalEditor::timerCallback() {
     const auto v = processor.values();
     speed.setEnabled(v[vocal::TuneEnabled] > .5f && v[vocal::Amount] < 100);
-    const auto current = vocal::matchingPreset(v);
+    int mode=int(v[vocal::Source]);
+    source.setSelectedId(mode+1,juce::dontSendNotification);
+    if(mode!=2) piano.setVisible(false);
+    bool main=!piano.isVisible();
+    for(juce::Component* c : std::initializer_list<juce::Component*>{&preset,&key,&scale,&amount,&speed,&mix,&tune,&anchor,&window})
+        c->setVisible(main);
+    for(auto& n:notes) n.setVisible(main);
+    character.setVisible(main&&!mode); brightness.setVisible(main&&!mode);
+    hold.setVisible(main&&!mode); release.setVisible(main&&!mode);
+    clarity.setVisible(main&&mode); octave.setVisible(main&&mode!=2);
+    window.setEnabled(v[vocal::Anchor]>.5f);
+    page.setButtonText(main?"Piano roll":"Voice controls");
+    const auto current = mode ? -1 : vocal::matchingPreset(v);
     preset.setSelectedId(current + 1, juce::dontSendNotification);
     description = current >= 0 ? vocal::presets()[static_cast<std::size_t>(current)].description : "Your sound. Key and scale stay with the song.";
     const auto now = processor.readingSerial();
     staleFrames = now == serial ? staleFrames + 1 : 0; serial = now;
+    piano.tick(staleFrames<=5);
     auto reading = staleFrames > 5 ? amp::PitchReading {} : processor.reading();
     if (v[vocal::Compare] > .5f) reading = {};
     const auto mask = vocal::noteMask(v);

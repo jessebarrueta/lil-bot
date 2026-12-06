@@ -5,7 +5,7 @@
 namespace vocal {
 enum Parameter : std::size_t {
     TuneEnabled, Amount, Retune, SynthMix, Character, Brightness, Octave,
-    OutputDb, Root, Scale, Compare, NoteC, SynthHold = NoteC + 12, SynthRelease, Count
+    OutputDb, Root, Scale, Compare, NoteC, SynthHold = NoteC + 12, SynthRelease, Source, Clarity, Anchor, Window, Count
 };
 using Values = std::array<float, Count>;
 struct Spec {

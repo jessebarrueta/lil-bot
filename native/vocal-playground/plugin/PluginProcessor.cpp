@@ -8,6 +8,8 @@
 namespace {
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free, "Audio telemetry must be lock-free");
 juce::StringArray choices(std::size_t index) {
+    if (index == vocal::Source) return {"Synth", "Vocoder / Follow voice", "Vocoder / Piano roll"};
+    if (index == vocal::Anchor) return {"Follow pitch", "Anchor early note", "Anchor + allow runs"};
     if (index == vocal::Character) return {"Soft", "Reed", "Glass", "Deep"};
     if (index == vocal::Root) return {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     if (index == vocal::Scale) return {"Chromatic", "Major", "Minor", "Major pentatonic", "Minor pentatonic", "Custom"};
@@ -27,7 +29,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout VocalProcessor::layout() {
     const auto& specs = vocal::specs();
     for (std::size_t i = 0; i < vocal::Count; ++i) {
         const auto& s = specs[i];
-        const juce::ParameterID id {s.id, 1};
+        const juce::ParameterID id {s.id, i>=vocal::Source ? 2 : 1};
         switch (s.kind) {
             case amp::ParameterKind::Boolean:
                 result.add(std::make_unique<juce::AudioParameterBool>(id, s.name, s.initial > .5f)); break;
@@ -62,7 +64,8 @@ vocal::Values VocalProcessor::values() const noexcept {
     return v;
 }
 void VocalProcessor::prepareToPlay(double rate, int) {
-    engine.prepare(rate);
+    sampleRateHz = std::isfinite(rate) ? std::clamp(rate,8000.,192000.) : 48000.;
+    engine.prepare(rate); roll.reset();
     applied = values();
     engine.setParameters(vocal::engineValues(applied), applied[vocal::SynthMix] * .01f, applied[vocal::OutputDb], vocal::tuningHardness(applied), applied[vocal::SynthHold] * .001f);
     engine.reset();
@@ -70,7 +73,7 @@ void VocalProcessor::prepareToPlay(double rate, int) {
     prepared = true; telemetry.store(0); peak.store(0);
 }
 void VocalProcessor::releaseResources() { prepared = false; reset(); }
-void VocalProcessor::reset() { engine.reset(); telemetry.store(0); telemetrySerial.fetch_add(1); peak.store(0); }
+void VocalProcessor::reset() { engine.reset(); roll.reset(); playing.store(false); telemetry.store(0); telemetrySerial.fetch_add(1); peak.store(0); }
 void VocalProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer&) { process(audio, false); }
 void VocalProcessor::processBlockBypassed(juce::AudioBuffer<float>& audio, juce::MidiBuffer&) { process(audio, true); }
 void VocalProcessor::process(juce::AudioBuffer<float>& audio, bool bypass) {
@@ -89,7 +92,29 @@ void VocalProcessor::process(juce::AudioBuffer<float>& audio, bool bypass) {
     }
     engine.setParameters(vocal::engineValues(applied), applied[vocal::SynthMix] * .01f, applied[vocal::OutputDb], vocal::tuningHardness(applied), applied[vocal::SynthHold] * .001f);
     const bool compare = bypass || applied[vocal::Compare] > .5f;
-    engine.process(audio.getArrayOfWritePointers(), channels, audio.getNumSamples(), compare);
+    int mode=static_cast<int>(applied[vocal::Source]);
+    engine.setStudio(mode,applied[vocal::Clarity]*.01,static_cast<int>(applied[vocal::Anchor]),applied[vocal::Window]*.001);
+    bool moving=false;
+    double ppq=beat.load(), bpm=tempo.load();
+    if(auto* head=getPlayHead()) if(auto pos=head->getPosition()) {
+        if(auto b=pos->getBpm(); b && *b>=1 && *b<=1000) bpm=*b;
+        if(auto q=pos->getPpqPosition(); q && std::abs(*q)<1e7) {
+            ppq=*q; moving=pos->getIsPlaying();
+        }
+    }
+    if(moving && (!playing.load() || std::abs(ppq-beat.load())>.01)) roll.reset();
+    const auto rate=sampleRateHz;
+    const double step=moving ? bpm/(60*rate) : 0;
+    if(moving && mode==2) {
+        double carrier[512], gate[512];
+        for(int i=0;i<audio.getNumSamples();i+=512) {
+            const int size=std::min(512,audio.getNumSamples()-i);
+            roll.render(ppq+i*step,bpm,rate,carrier,gate,size);
+            float* pointers[]={audio.getWritePointer(0,i),channels>1?audio.getWritePointer(1,i):nullptr};
+            engine.process(pointers,channels,size,compare,carrier,gate);
+        }
+    } else engine.process(audio.getArrayOfWritePointers(), channels, audio.getNumSamples(), compare);
+    beat.store(ppq+step*audio.getNumSamples()); tempo.store(bpm); playing.store(moving);
     float maximum = 0;
     for (int ch = 0; ch < channels; ++ch) maximum = std::max(maximum, audio.getMagnitude(ch, 0, audio.getNumSamples()));
     peak.store(maximum, std::memory_order_relaxed);
@@ -108,7 +133,7 @@ amp::PitchReading VocalProcessor::reading() const noexcept {
 }
 void VocalProcessor::publish(const vocal::Values& v, std::size_t begin, std::size_t end, bool gestures, bool toneOnly) {
     std::lock_guard<std::mutex> lock(writers);
-    const auto included = [toneOnly](std::size_t i) { return !toneOnly || std::find(vocal::soundParameters.begin(), vocal::soundParameters.end(), i) != vocal::soundParameters.end(); };
+    const auto included = [toneOnly](std::size_t i) { return !toneOnly || i==vocal::Source || std::find(vocal::soundParameters.begin(), vocal::soundParameters.end(), i) != vocal::soundParameters.end(); };
     {
         std::lock_guard<std::mutex> stateLock(stateReaders);
         recallValues = values();
@@ -128,6 +153,7 @@ void VocalProcessor::loadFactory(int index) {
     if (index < 0 || index >= static_cast<int>(vocal::presets().size())) return;
     auto v = values();
     for (std::size_t i = 0; i < vocal::soundParameters.size(); ++i) v[vocal::soundParameters[i]] = vocal::presets()[static_cast<std::size_t>(index)].sound[i];
+    v[vocal::Source]=0;
     publish(v, 0, vocal::Count, true, true);
 }
 void VocalProcessor::toggleNote(int note) {
@@ -146,13 +172,21 @@ void VocalProcessor::getStateInformation(juce::MemoryBlock& destination) {
         snapshot = (revision.load(std::memory_order_acquire) & 1u) != 0 ? recallValues : values();
     }
     juce::ValueTree state("VocalPlaygroundState");
-    state.setProperty("schema", 2, nullptr);
+    state.setProperty("schema", 3, nullptr);
     for (std::size_t i = 0; i < vocal::Count; ++i) {
         juce::ValueTree parameter("PARAM");
         parameter.setProperty("id", vocal::specs()[i].id, nullptr);
         parameter.setProperty("value", snapshot[i], nullptr);
         state.addChild(parameter, -1, nullptr);
     }
+    juce::ValueTree notes("ROLL");
+    for(const auto n:roll.snapshot()) {
+        juce::ValueTree child("N");
+        child.setProperty("p",n.pitch,nullptr);
+        child.setProperty("a",n.start,nullptr); child.setProperty("b",n.end,nullptr);
+        notes.addChild(child,-1,nullptr);
+    }
+    state.addChild(notes,-1,nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, destination);
 }
 void VocalProcessor::setStateInformation(const void* data, int bytes) {
@@ -161,12 +195,30 @@ void VocalProcessor::setStateInformation(const void* data, int bytes) {
     if (!xml || !xml->hasTagName("VocalPlaygroundState")) return;
     const auto state = juce::ValueTree::fromXml(*xml);
     const auto schema = static_cast<int>(state.getProperty("schema", 0));
-    if (schema != 1 && schema != 2) return;
-    const auto count = schema == 1 ? static_cast<std::size_t>(vocal::NoteC + 12) : static_cast<std::size_t>(vocal::Count);
-    if (state.getNumChildren() != static_cast<int>(count)) return;
+    if (schema<1 || schema>3) return;
+    vocal::Score score;
+    if(schema==3) {
+        auto notes=state.getChildWithName("ROLL");
+        if(!notes.isValid() || notes.getNumChildren()>2048) return;
+        for(auto n:notes) {
+            if(!n.hasType("N")) return;
+            auto read=[&](const char* id) {
+                auto value=n[id].toString();
+                auto s=value.toRawUTF8(); char* end=nullptr;
+                double x=std::strtod(s,&end);
+                return (end==s || *end || !std::isfinite(x)) ? -1. : x;
+            };
+            double p=read("p");
+            if(p<36 || p>84 || std::floor(p)!=p) return;
+            score.push_back({read("a"),read("b"),static_cast<int>(p)});
+        }
+    }
+    const auto count = schema == 1 ? static_cast<std::size_t>(vocal::NoteC + 12) : static_cast<std::size_t>(schema==2?vocal::Source:vocal::Count);
+    if (state.getNumChildren() != static_cast<int>(count)+(schema==3?1:0)) return;
     auto next = vocal::defaults();
     std::array<bool, vocal::Count> seen {};
     for (const auto& child : state) {
+        if(schema==3 && child==state.getChildWithName("ROLL")) continue;
         if (!child.hasType("PARAM") || !child.hasProperty("id") || !child.hasProperty("value")) return;
         const auto id = child.getProperty("id").toString();
         std::size_t index = 0;
@@ -182,6 +234,7 @@ void VocalProcessor::setStateInformation(const void* data, int bytes) {
         next[index] = vocal::sanitize(index, value); seen[index] = true;
     }
     if (schema == 1) { next[vocal::Amount] /= 4.f; next[vocal::SynthHold] = 0; next[vocal::SynthRelease] = 45; }
+    if(!roll.replace(std::move(score))) return;
     publish(next, 0, vocal::Count, false);
     telemetry.store(0); telemetrySerial.fetch_add(1);
 }

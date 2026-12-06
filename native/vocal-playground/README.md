@@ -1,17 +1,40 @@
 # Vocal Playground Studio
 
-**0.1.0-alpha.1 · development build**
+**0.2.0-alpha.1 · Studio audio effect**
 
-A small native vocal effect from Enormous Brain: pitch correction and a
-two-oscillator synth driven by one singer's pitch and amplitude. Start with
-a sound, choose the song's key/scale, then adjust Tune intensity, Retune speed,
-and Voice / synth. This is the studio-first sibling of Amp Playground.
+## Install in Logic
 
-![Vocal Playground Studio](docs/Vocal_Playground_Studio.png)
+Quit Logic. In Finder press Command-Shift-G and open
+`~/Library/Audio/Plug-Ins/Components/`. Create the folder if needed.
+Copy **Vocal Playground Studio.component** from the AU folder there.
+Reopen Logic and insert **Audio FX → Audio Units → Enormous Brain → Vocal Playground Studio**
+on a single recorded vocal. No MIDI track, sidechain or web connection is needed.
 
-The AU appears under **Audio Units → Enormous Brain → Vocal Playground Studio**
-in Logic. Insert it on an audio track containing a dry vocal recording.
-This is an audio effect, not a MIDI instrument or voice-cloning model.
+## Make the vocal sing a chord
+
+1. Select **Vocoder / Follow voice** to hear the robot track your tuned melody.
+   At 100% blend you hear the vocoder alone. Reduce the blend to bring back
+   the pitch-corrected lead. Raise Consonants for clearer S and T sounds.
+2. Click **Piano roll**. During playback click **Playhead** to jump to the
+   current page, or enter the first beat directly. Beats are quarter notes
+   from project start. In 4/4, bar 9 starts at beat 33.
+3. **Add chord** puts C major across the visible page. Alternatively drag
+   to draw, move or resize notes. Right-click a note to delete it.
+   The grid supports eight simultaneous notes and 2,048 notes per instance.
+   Rests silence the vocoder. The lead keeps its own pitch.
+4. **Trace take** listens during playback with the editor open. Stop Logic or
+   click **Finish trace** to replace the roll with approximate melody notes.
+   **Import JSON** replaces it with browser-saved notes, beginning at the
+   displayed first beat. Seconds convert to beats using the last reported
+   tempo. Play Logic briefly first and check the BPM. Use Undo to revert.
+5. Click **Voice controls** to change blend without leaving roll mode.
+   Logic saves the roll and controls with the session. Notes stay at absolute
+   project beats even when you move an audio region.
+
+Pitch target can follow continuously, anchor to the early voiced pitch, or
+anchor while allowing stable runs. Opening window sets the capture duration.
+This detects voiced phrases. It does not parse lyrics. Strict anchoring can
+flatten intentional changes on a connected phrase.
 
 ## Five starting sounds
 
@@ -23,11 +46,11 @@ This is an audio effect, not a MIDI instrument or voice-cloning model.
 | Neon lead | Bright synth, tight tuning, mostly synthetic output |
 | Low orbit | Rounded synth one octave below the voice |
 
-Factory selection changes the nine tone controls only. **Song key, scale,
+Factory selection returns to Synth and changes the nine tone controls. **Song key, scale,
 custom notes, original comparison, and output gain remain unchanged.** Edits
 show “Custom sound”; selecting a factory sound again resets its tone controls.
 Use the DAW's preset facilities to save your own sounds. Complete settings
-are also saved in the DAW session. Schema 2 appends the two envelope parameters
+are also saved in the DAW session. Schema 3 adds the roll, layer and anchoring. Schema 2 appends the two envelope parameters
 without changing existing parameter IDs/order. Schema 1 sessions migrate their
 old amount to one quarter and retain the original 0 ms hold / 45 ms release.
 
@@ -67,8 +90,8 @@ reverberant mix. The current detector covers approximately 65–1400 Hz and
 requires a periodic segment before committing to a note. Natural pitch slides,
 vibrato, fry, breathiness, and noisy recordings need listening evaluation.
 
-The fixed delay reported to the DAW is **2,048 samples** at 44.1/48 kHz
-(46.44/42.67 ms), and **4,096 samples** at 96 kHz (42.67 ms). Dry, tuned voice,
+The fixed delay reported to the DAW is **4,096 samples** at 44.1/48 kHz
+(92.88/85.33 ms), and **8,192 samples** at 96 kHz (85.33 ms). Dry, tuned voice,
 synth, and bypass share this alignment. Pitch observation, retune behavior,
 and the synth envelope take additional response time; that response is not
 a second fixed delay and is not claimed as compensated away.
@@ -77,7 +100,7 @@ The alpha reuses the spectral pitch shifter from Amp Playground. It does
 **not yet preserve formants**, so shifting pitch can alter vowel colour;
 transients can smear and rapid correction may sound synthetic. The presets
 are creative starting points, not reproductions of named singers. Doubling,
-harmonies, compression, de-essing, ambience, and a Live edition are later work.
+compression, de-essing, ambience, and a Live edition are later work.
 Automated harmonic/noise fixtures do not establish quality on real voices.
 
 ## Build
@@ -104,12 +127,9 @@ DSP tests, or `-DAMP_JUCE_SOURCE_DIR=/path/to/pinned/JUCE` to reuse a checkout.
 python3 native/vocal-playground/scripts/package.py build/vocal --output packages
 ```
 
-CI creates development packages for macOS AU/VST3, Windows VST3, and Linux
-VST3. macOS development bundles are ad-hoc sealed for integrity. **These are
-not Developer ID signed/notarized public downloads.** The existing Amp
-Playground public release/signing pipeline is not changed. Complete the vocal
-signing/notarization and Logic listening checks before sending a Mac installer
-to testers; do not work around Gatekeeper by disabling security settings.
+Only Mac packages labeled signed have passed Developer ID, notarization and
+stapling checks. Other CI packages are development builds. Keep macOS security
+settings enabled. Use this version for playback and mixing with delay compensation.
 
 ## Verification
 

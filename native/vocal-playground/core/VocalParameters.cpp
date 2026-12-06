@@ -30,7 +30,11 @@ const std::array<Spec, Count>& specs() noexcept {
         {"note.as", "Allow A sharp", "", 0, 1, 1, K::Boolean},
         {"note.b", "Allow B", "", 0, 1, 1, K::Boolean},
         {"synth.hold", "Note hold", "ms", 0, 1000, 80, K::Continuous},
-        {"synth.release", "Synth release", "ms", 20, 1200, 160, K::Continuous}
+        {"synth.release", "Synth release", "ms", 20, 1200, 160, K::Continuous},
+        {"robot.source", "Layer", "", 0, 2, 0, K::Choice},
+        {"robot.clarity", "Consonants", "%", 0, 100, 55, K::Continuous},
+        {"anchor.mode", "Pitch target", "", 0, 2, 0, K::Choice},
+        {"anchor.window", "Opening window", "ms", 40, 300, 100, K::Continuous}
     }};
     return list;
 }

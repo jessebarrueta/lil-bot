@@ -63,6 +63,95 @@ jobs:
           cmake -S native/amp-playground -B build/amp-core -DCMAKE_BUILD_TYPE=Release -DAMP_BUILD_PLUGINS=OFF -DAMP_BUILD_RENDERER=OFF
           cmake --build build/amp-core --config Release --parallel 3
           ctest --test-dir build/amp-core -C Release --output-on-failure
+      - name: Prepare Developer ID and notarization credentials
+        id: mac_signing
+        if: >-
+          ${{ runner.os == 'macOS' && vars.AMP_MACOS_SIGNING_ENABLED == 'true' &&
+              github.repository == 'jessebarrueta/lil-bot' &&
+              github.ref == 'refs/heads/feat/vocal-playground-studio' &&
+              (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        env:
+          AMP_MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.AMP_MACOS_CERTIFICATE_P12_BASE64 }}
+          AMP_MACOS_CERTIFICATE_PASSWORD: ${{ secrets.AMP_MACOS_CERTIFICATE_PASSWORD }}
+          AMP_APPLE_ID: ${{ secrets.AMP_APPLE_ID }}
+          AMP_APPLE_TEAM_ID: ${{ secrets.AMP_APPLE_TEAM_ID }}
+          AMP_APPLE_APP_PASSWORD: ${{ secrets.AMP_APPLE_APP_PASSWORD }}
+        run: |
+          for variable in AMP_MACOS_CERTIFICATE_P12_BASE64 AMP_MACOS_CERTIFICATE_PASSWORD AMP_APPLE_ID AMP_APPLE_TEAM_ID AMP_APPLE_APP_PASSWORD; do
+            if [[ -z "${!variable}" ]]; then
+              echo "::error::Signing is enabled, but $variable is missing."
+              exit 1
+            fi
+          done
+          umask 077
+          export AMP_MACOS_SIGNING_DIR
+          AMP_MACOS_SIGNING_DIR="$(mktemp -d "$RUNNER_TEMP/amp-signing.XXXXXX")"
+          keychain="$AMP_MACOS_SIGNING_DIR/signing.keychain-db"
+          printf 'AMP_MACOS_SIGNING_DIR=%s\nAMP_MACOS_KEYCHAIN=%s\n' "$AMP_MACOS_SIGNING_DIR" "$keychain" >> "$GITHUB_ENV"
+          keychain_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$keychain_password"
+          python3 - <<'PY'
+          import base64, json, os, shlex, subprocess
+          from pathlib import Path
+          encoded = ''.join(os.environ['AMP_MACOS_CERTIFICATE_P12_BASE64'].split())
+          signing_dir = Path(os.environ['AMP_MACOS_SIGNING_DIR'])
+          (signing_dir / 'identity.p12').write_bytes(base64.b64decode(encoded, validate=True))
+          search_list = shlex.split(subprocess.check_output(['security', 'list-keychains', '-d', 'user'], text=True))
+          (signing_dir / 'keychain-search-list.json').write_text(json.dumps(search_list))
+          PY
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          # codesign also uses the user's search list to resolve the identity's
+          # certificate chain, even when --keychain names the identity keychain.
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          signing_dir = Path(os.environ['AMP_MACOS_SIGNING_DIR'])
+          keychain = str(signing_dir / 'signing.keychain-db')
+          previous = json.loads((signing_dir / 'keychain-search-list.json').read_text())
+          subprocess.run(['security', 'list-keychains', '-d', 'user', '-s', keychain,
+                          *[item for item in previous if item != keychain]], check=True)
+          PY
+          security import "$AMP_MACOS_SIGNING_DIR/identity.p12" -P "$AMP_MACOS_CERTIFICATE_PASSWORD" -k "$keychain" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application:/ { print $2 }')"
+          if [[ ! "$identity" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+            echo '::error::The P12 must contain exactly one valid Developer ID Application identity and its private key.'
+            exit 1
+          fi
+          xcrun notarytool store-credentials amp-playground-ci --keychain "$keychain" \
+            --apple-id "$AMP_APPLE_ID" --team-id "$AMP_APPLE_TEAM_ID" --password "$AMP_APPLE_APP_PASSWORD" >/dev/null
+          printf 'AMP_MACOS_SIGN_IDENTITY=%s\nAMP_MACOS_NOTARY_PROFILE=amp-playground-ci\n' "$identity" >> "$GITHUB_ENV"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
+      - name: Sign and notarize macOS distribution
+        if: steps.mac_signing.outputs.ready == 'true'
+        timeout-minutes: 20
+        run: bash native/vocal-playground/scripts/sign-notarize-macos.sh build/vocal
+
+      - name: Remove temporary signing credentials
+        if: always() && runner.os == 'macOS'
+        run: |
+          restore_status=0
+          python3 - <<'PY' || restore_status=$?
+          import json, os, subprocess
+          from pathlib import Path
+          signing_dir = os.environ.get('AMP_MACOS_SIGNING_DIR')
+          if signing_dir:
+              saved = Path(signing_dir) / 'keychain-search-list.json'
+              if saved.is_file():
+                  subprocess.run(['security', 'list-keychains', '-d', 'user', '-s',
+                                  *json.loads(saved.read_text())], check=True)
+          PY
+          if [[ -n "${AMP_MACOS_KEYCHAIN:-}" && -f "$AMP_MACOS_KEYCHAIN" ]]; then
+            security delete-keychain "$AMP_MACOS_KEYCHAIN"
+          fi
+          if [[ -n "${AMP_MACOS_SIGNING_DIR:-}" && "$AMP_MACOS_SIGNING_DIR" == "$RUNNER_TEMP"/amp-signing.* ]]; then
+            rm -rf -- "$AMP_MACOS_SIGNING_DIR"
+          fi
+          exit "$restore_status"
+
       - name: Validate macOS Audio Unit
         if: runner.os == 'macOS'
         run: |
@@ -91,12 +180,14 @@ jobs:
           unzip -q "$RUNNER_TEMP/pluginval.zip" -d "$RUNNER_TEMP/pluginval"
           chmod +x "$RUNNER_TEMP/pluginval/pluginval"
           xvfb-run -a "$RUNNER_TEMP/pluginval/pluginval" --strictness-level 5 --validate "$GITHUB_WORKSPACE/build/vocal/VocalPlaygroundStudio_artefacts/Release/VST3/Vocal Playground Studio.vst3"
-      - name: Package development build
+      - name: Package verified bundles
+        env:
+          VOCAL_SIGNED: ${{ steps.mac_signing.outputs.ready }}
         run: python3 native/vocal-playground/scripts/package.py build/vocal --output packages
-      - name: Upload development package
+      - name: Upload alpha package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Vocal-Playground-${{ runner.os }}-development
+          name: Vocal-Playground-${{ runner.os }}-${{ steps.mac_signing.outputs.ready == 'true' && 'signed' || 'development' }}
           path: packages/*.zip
           if-no-files-found: error
       - name: Upload validation and editor render
@@ -108,3 +199,4 @@ jobs:
             build/vocal/Testing/Temporary/LastTest.log
             build/vocal/validation/
             build/vocal/Vocal_Playground_Studio.png
+            build/vocal/Vocal_Roll.png

@@ -51,7 +51,9 @@ public:
     void prepare(double sampleRate);
     void reset() noexcept;
     void setParameters(const Values&, float synthMix, float outputDb, float hardness = 0, float holdSeconds = 0) noexcept;
-    void process(float* const* channels, int numChannels, int numSamples, bool bypass = false) noexcept;
+    void setStudio(int mode, double clarity, int anchor, double window) noexcept;
+    void process(float* const* channels, int numChannels, int numSamples, bool bypass = false,
+                 const double* carrier = nullptr, const double* gate = nullptr) noexcept;
     int latencySamples() const noexcept;
     PitchReading pitchReading() const noexcept;
 private:

@@ -1,4 +1,4 @@
-#include "PluginProcessor.h"
+#include "PianoRoll.h"
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <iostream>
 #include <cmath>
@@ -54,6 +54,18 @@ int main(int argc, char** argv) {
         juce::FileOutputStream stream(destination);
         check(stream.openedOk() && stream.setPosition(0) && stream.truncate().wasOk()
             && juce::PNGImageFormat().writeImageToStream(screenshot, stream), "Could not render editor PNG");
+        auto* layer=find<juce::ComboBox>(*editor,"Layer");
+        check(layer!=nullptr,"Layer picker missing");
+        layer->setSelectedId(3,juce::sendNotificationSync);
+        check(p.values()[vocal::Source]==2,"Roll mode failed");
+        auto* grid=find<PianoRoll>(*editor,"");
+        check(grid && grid->isVisible(),"Roll missing");
+        for(auto* c:grid->getChildren()) if(auto* b=dynamic_cast<juce::TextButton*>(c))
+            if(b->getButtonText()=="Add chord") b->onClick();
+        check(p.roll.snapshot().size()==3,"Chord button failed");
+        juce::FileOutputStream rollImage(destination.getSiblingFile("Vocal_Roll.png"));
+        rollImage.setPosition(0);rollImage.truncate();
+        juce::PNGImageFormat().writeImageToStream(editor->createComponentSnapshot(editor->getLocalBounds()),rollImage);
         editor->setVisible(false); editor->removeFromDesktop(); editor.reset();
         std::cout << "PASS real editor controls, presets, keyboard, comparison and render\n";
         return 0;

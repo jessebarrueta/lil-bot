@@ -30,6 +30,7 @@ void stateAndPresets() {
     check(xml != nullptr, "State XML missing");
     auto legacy = juce::ValueTree::fromXml(*xml);
     legacy.setProperty("schema", 1, nullptr);
+    while(legacy.getNumChildren()>vocal::Source) legacy.removeChild(legacy.getNumChildren()-1,nullptr);
     legacy.removeChild(vocal::SynthRelease, nullptr); legacy.removeChild(vocal::SynthHold, nullptr);
     legacy.getChild(vocal::Amount).setProperty("value", 80, nullptr);
     juce::MemoryBlock oldState; juce::AudioProcessor::copyXmlToBinary(*legacy.createXml(), oldState);
@@ -46,6 +47,51 @@ void stateAndPresets() {
     check(restored.values() == saved, "Guitar state accepted by vocal plugin");
     std::cout << "PASS session roundtrip, preset key preservation, custom keyboard, malformed state\n";
 }
+struct Host : juce::AudioPlayHead {
+    double pos=0;
+    juce::Optional<PositionInfo> getPosition() const override {
+        PositionInfo info;
+        info.setBpm(120.); info.setPpqPosition(pos); info.setIsPlaying(true); return info;
+    }
+};
+void vocoder() {
+    Host host;
+    VocalProcessor p; p.setPlayHead(&host);
+    check(p.roll.replace({{1,2,60},{1,2,64},{1,2,67}}),"Chord rejected");
+    check(!p.roll.replace({{1,3,60},{2,3,60}}),"Overlap accepted");
+    set(p,"robot.source",2); set(p,"synth.mix",100); set(p,"anchor.mode",1);
+    juce::MemoryBlock data; p.getStateInformation(data);
+    p.roll.replace({}); p.setStateInformation(data.getData(),int(data.getSize()));
+    check(p.roll.snapshot().size()==3 && p.values()[vocal::Source]==2,"Chord recall failed");
+    p.prepareToPlay(48000,512);
+    juce::MidiBuffer midi;
+    for(int pass=0;pass<2;pass++) {
+        double re[3]{}, im[3]{},hz[]={261.6256,329.6276,391.9954};
+        for(int i=0;i<72000;i+=512) {
+            host.pos=i/24000.;
+            juce::AudioBuffer<float> buf(2,512);
+            for(int j=0;j<512;j++) {
+                const auto t=6.28318530718*185*(i+j)/48000.;
+                float v=float(.16*(std::sin(t)+.6*std::sin(2*t)));
+                buf.setSample(0,j,v);buf.setSample(1,j,-v);
+            }
+            p.processBlock(buf,midi);
+            for(int j=0;j<512;j++) {
+                const auto t=i+j-p.getLatencySamples();
+                const double v=buf.getSample(0,j);
+                check(std::isfinite(v)&&std::abs(v)<1,"Unsafe vocoder output");
+                if(t>=0 && (t<24000 || t>=48000)) check(std::abs(v)<1e-5,"Roll leaked through rest");
+                if(t>25000 && t<47000) for(int k=0;k<3;k++) {
+                    double a=t*6.28318530718*hz[k]/48000.;
+                    re[k]+=v*std::cos(a);im[k]+=v*std::sin(a);
+                }
+            }
+        }
+        for(int k=0;k<3;k++) check(std::hypot(re[k],im[k])>60,"Missing chord pitch");
+    }
+    p.setPlayHead(nullptr);
+    std::cout << "PASS host PPQ, loop, chord pitches, stereo, rests, score validation and recall\n";
+}
 void audioContract() {
     for (double rate : {44100., 48000., 96000.}) for (int inputs : {1, 2}) for (int outputs : {1, 2}) {
         VocalProcessor p;
@@ -56,7 +102,7 @@ void audioContract() {
         check(p.setBusesLayout(bus), "Required vocal layout rejected");
         p.prepareToPlay(rate, 128);
         const auto latency = p.getLatencySamples();
-        check(latency == (rate == 96000 ? 4096 : 2048), "Wrong latency");
+        check(latency == (rate == 96000 ? 8192 : 4096), "Wrong latency");
         set(p, "tune.enabled", 0); set(p, "output.db", -6); set(p, "synth.mix", 90);
         juce::MidiBuffer midi;
         int frame = 0;
@@ -83,6 +129,6 @@ void audioContract() {
 }
 int main() {
     juce::ScopedJuceInitialiser_GUI initialize;
-    try { stateAndPresets(); audioContract(); return 0; }
+    try { stateAndPresets(); audioContract(); vocoder(); return 0; }
     catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << '\n'; return 1; }
 }

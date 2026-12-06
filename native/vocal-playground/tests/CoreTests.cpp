@@ -93,7 +93,7 @@ int main() {
             const auto source = vowel(rate, 211, .3); const auto audio = render(source, v, rate, 13);
             amp::VocalEngine engine; engine.prepare(rate);
             const auto latency = static_cast<std::size_t>(engine.latencySamples());
-            check(latency == (rate == 96000 ? 4096u : 2048u), "Unexpected fixed latency");
+            check(latency == (rate == 96000 ? 8192u : 4096u), "Unexpected fixed latency");
             for (int ch = 0; ch < 2; ++ch) for (std::size_t i = 0; i < audio[ch].size(); ++i)
                 check(std::abs(audio[ch][i] - (i < latency ? 0.f : source[ch][i - latency])) < 1e-7, "Dry path coloured or misaligned");
             v[vocal::SynthMix] = 100; v[vocal::OutputDb] = -12;
@@ -118,7 +118,7 @@ int main() {
         auto v = vocal::defaults(); v[vocal::Scale] = 5;
         for (int n = 0; n < 12; ++n) v[vocal::NoteC + n] = 0;
         const auto source = vowel(48000, 226.5); const auto dry = render(source, v);
-        for (std::size_t i = 2048; i < dry[0].size(); ++i) check(std::abs(dry[0][i] - source[0][i - 2048]) < 1e-7, "No-note correction was not bypassed");
+        for (std::size_t i = 4096; i < dry[0].size(); ++i) check(std::abs(dry[0][i] - source[0][i - 4096]) < 1e-7, "No-note correction was not bypassed");
         v[vocal::SynthMix] = 100;
         const auto synth = render(source, v);
         check(energy(synth[0], 24000, synth[0].size()) > .00001, "Empty mask disabled synth");
@@ -136,7 +136,7 @@ int main() {
         check(energy(synth[0], 50000, synth[0].size()) < 1e-8, "Synth sustained through unvoiced noise");
         v[vocal::SynthMix] = 0;
         const auto voice = render(source, v);
-        for (std::size_t i = 50000; i < voice[0].size(); ++i) check(std::abs(voice[0][i] - source[0][i - 2048]) < 1e-5, "Unvoiced consonant altered after detector release");
+        for (std::size_t i = 50000; i < voice[0].size(); ++i) check(std::abs(voice[0][i] - source[0][i - 4096]) < 1e-5, "Unvoiced consonant altered after detector release");
     });
     test("Hold bridges missing pitch and release creates an independently adjustable tail", [] {
         auto source = vowel(48000, 220, 3);

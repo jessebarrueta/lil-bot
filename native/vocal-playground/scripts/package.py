@@ -20,7 +20,9 @@ def main():
     args = parser.parse_args()
     source = Path(__file__).resolve().parents[1]
     system = {'Darwin': 'macOS'}.get(platform.system(), platform.system())
-    root_name = f'Vocal_Playground_0.1.0-alpha.1_{system}_development'
+    signed = system == 'macOS' and os.environ.get('VOCAL_SIGNED') == 'true'
+    label = 'signed' if signed else 'development'
+    root_name = f'Vocal_Playground_0.2.0-alpha.1_{system}_{label}'
     artifacts = args.build.resolve() / 'VocalPlaygroundStudio_artefacts' / 'Release'
     formats = ['VST3', 'AU'] if system == 'macOS' else ['VST3']
     bundles = []
@@ -42,7 +44,10 @@ def main():
         root = Path(temporary) / root_name
         root.mkdir()
         for fmt, bundle in bundles:
-            shutil.copytree(bundle, root / fmt / bundle.name, symlinks=True)
+            if signed:
+                subprocess.run(['ditto', str(bundle), str(root / fmt / bundle.name)], check=True)
+            else:
+                shutil.copytree(bundle, root / fmt / bundle.name, symlinks=True)
         for name in ['README.md', 'LICENSE_ALPHA.md', 'THIRD_PARTY_NOTICES.md']:
             shutil.copy2(source / name, root / name)
         licenses = root / 'Licenses'
@@ -53,15 +58,25 @@ def main():
                 if license_file.is_file():
                     shutil.copy2(license_file, licenses / ('VST3-' + license_file.name))
         manifest = {
-            'product': 'Vocal Playground Studio', 'version': '0.1.0-alpha.1',
+            'product': 'Vocal Playground Studio', 'version': '0.2.0-alpha.1',
             'platform': system, 'sourceCommit': commit, 'sourceDirty': dirty,
-            'distribution': 'development; not a notarized public installer',
+            'distribution': 'Developer ID signed and notarized' if signed else 'development',
             'juceCommit': '654bdbc7a9db0dae90849b44abe91f339e9f0768',
             'files': {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
                       for path in root.rglob('*') if path.is_file() and not path.is_symlink()},
         }
         (root / 'BuildManifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
         destination = args.output / f'{root_name}.zip'
+        if signed:
+            subprocess.run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', str(root), str(destination)], check=True)
+            verify = Path(temporary) / 'verify'
+            subprocess.run(['ditto', '-x', '-k', str(destination), str(verify)], check=True)
+            for fmt, bundle in bundles:
+                path = str(verify / root_name / fmt / bundle.name)
+                subprocess.run(['codesign', '--verify', '--strict', '--all-architectures', path], check=True)
+                subprocess.run(['xcrun', 'stapler', 'validate', path], check=True)
+            print(destination, hashlib.sha256(destination.read_bytes()).hexdigest())
+            return
         with zipfile.ZipFile(destination, 'w', zipfile.ZIP_DEFLATED) as archive:
             for path in sorted(root.rglob('*')):
                 relative = str(path.relative_to(root.parent))

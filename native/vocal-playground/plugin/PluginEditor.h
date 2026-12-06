@@ -1,5 +1,5 @@
 #pragma once
-#include "PluginProcessor.h"
+#include "PianoRoll.h"
 #include <juce_gui_extra/juce_gui_extra.h>
 
 class VocalNoteButton final : public juce::TextButton {
@@ -20,6 +20,10 @@ private:
     void addCombo(juce::ComboBox&, vocal::Parameter, const juce::StringArray&);
     VocalProcessor& processor;
     juce::LookAndFeel_V4 look;
+    PianoRoll piano{processor};
+    juce::TextButton page{"Piano roll"};
+    juce::ComboBox source, anchor;
+    juce::Slider clarity, window;
     juce::ComboBox preset, key, scale, character;
     juce::Slider amount, speed, mix, brightness, octave, hold, release, output;
     juce::ToggleButton tune {"Pitch correction"}, compare {"Hear original"};

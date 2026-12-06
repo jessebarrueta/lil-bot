@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "VocalParameters.h"
+#include "Score.h"
 #include <atomic>
 #include <mutex>
 
@@ -31,6 +32,9 @@ public:
     void setStateInformation(const void*, int) override;
 
     juce::AudioProcessorValueTreeState parameters;
+    vocal::Roll roll;
+    std::atomic<double> beat{0}, tempo{120};
+    std::atomic<bool> playing{false};
     vocal::Values values() const noexcept;
     void loadFactory(int);
     void toggleNote(int);
@@ -49,6 +53,7 @@ private:
     vocal::Values recallValues = vocal::defaults();
     vocal::Values applied = vocal::defaults();
     amp::VocalEngine engine;
+    double sampleRateHz = 48000;
     bool prepared = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(VocalProcessor)
 };
