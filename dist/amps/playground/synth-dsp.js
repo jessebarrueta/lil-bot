@@ -77,6 +77,7 @@ export class GuitarSynth {
     this.waveCoefficient = Math.exp(-1 / (0.006 * this.sampleRate));
     this.transposeCoefficient = Math.exp(-1 / (0.012 * this.sampleRate));
     this.pitchTimeout = Math.round((this.vocal ? 0.018 : 0.055) * this.sampleRate);
+    this.holdTime = 0;
     this._inactive = true;
     this._resetSignal();
   }
@@ -109,13 +110,15 @@ export class GuitarSynth {
     this.frequency = 0;
     this.confidence = 0;
     this.voicedRemaining = 0;
+    this.freshRemaining = 0;
+    this.heldEnvelope = 0;
     this.candidateFrequency = 0;
     this.candidateCount = 0;
     this.hasPitchHistory = false;
   }
 
   _detect() {
-    if (this.vocal) this.voicedRemaining = 0;
+    if (this.vocal && this.holdTime === 0) this.voicedRemaining = 0;
     this.analysisCount++;
     let energy = 0;
     const start = (this.writeIndex - this.analysisLength) & this.ringMask;
@@ -195,6 +198,8 @@ export class GuitarSynth {
     this.hasPitchHistory = true;
     if (!this.oscillatorFrequency) this.oscillatorFrequency = frequency;
     this.voicedRemaining = this.pitchTimeout;
+    this.freshRemaining = Math.round(.018 * this.sampleRate);
+    this.heldEnvelope = Math.max(this.envelope, Math.min(.85, this.level * 1.15));
   }
 
   _fractionalError(lag) {
@@ -250,6 +255,11 @@ export class GuitarSynth {
       return;
     }
     this._inactive = false;
+    if (this.vocal) {
+      this.holdTime = parameter(parameters, 'hold', 0, 0, 1);
+      this.pitchTimeout = Math.round((.018 + this.holdTime) * this.sampleRate);
+      this.voicedRemaining = Math.min(this.voicedRemaining, this.pitchTimeout);
+    }
     const reference = parameter(parameters, 'trackingReference', 0, 0, 1) >= 0.5 && Boolean(referenceInput?.[0]?.length);
     const trackingSemitones = reference ? parameter(parameters, 'trackingSemitones', 0, -25, 13) : 0;
     const trackingRatio = 2 ** (trackingSemitones / 12);
@@ -323,8 +333,10 @@ export class GuitarSynth {
       }
       if (this.voicedRemaining > 0) this.voicedRemaining--;
       else this.frequency = 0;
+      if (this.freshRemaining > 0) this.freshRemaining--;
+      const held = this.vocal && this.holdTime > 0 && this.voicedRemaining > 0 && this.freshRemaining === 0;
       const voiced = this.voicedRemaining > 0 && this.level > TRACKING_FLOOR;
-      const targetEnvelope = voiced ? Math.min(0.85, this.level * 1.15) : 0;
+      const targetEnvelope = held ? this.heldEnvelope : voiced ? Math.min(0.85, this.level * 1.15) : 0;
       const envelopeCoefficient = targetEnvelope > this.envelope ? attack : release;
       this.envelope = targetEnvelope + envelopeCoefficient * (this.envelope - targetEnvelope);
       if (this.envelope < 1e-7) this.envelope = 0;

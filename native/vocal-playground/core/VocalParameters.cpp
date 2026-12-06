@@ -7,7 +7,7 @@ const std::array<Spec, Count>& specs() noexcept {
     using K = amp::ParameterKind;
     static const std::array<Spec, Count> list {{
         {"tune.enabled", "Pitch correction", "", 0, 1, 1, K::Boolean},
-        {"tune.amount", "Tune amount", "%", 0, 100, 65, K::Continuous},
+        {"tune.amount", "Tune intensity", "%", 0, 100, 16.25f, K::Continuous},
         {"tune.retune", "Retune speed", "ms", 5, 300, 90, K::Continuous, true},
         {"synth.mix", "Voice / synth", "%", 0, 100, 0, K::Continuous},
         {"synth.character", "Synth character", "", 0, 3, 0, K::Choice},
@@ -28,17 +28,19 @@ const std::array<Spec, Count>& specs() noexcept {
         {"note.gs", "Allow G sharp", "", 0, 1, 1, K::Boolean},
         {"note.a", "Allow A", "", 0, 1, 1, K::Boolean},
         {"note.as", "Allow A sharp", "", 0, 1, 1, K::Boolean},
-        {"note.b", "Allow B", "", 0, 1, 1, K::Boolean}
+        {"note.b", "Allow B", "", 0, 1, 1, K::Boolean},
+        {"synth.hold", "Note hold", "ms", 0, 1000, 80, K::Continuous},
+        {"synth.release", "Synth release", "ms", 20, 1200, 160, K::Continuous}
     }};
     return list;
 }
 const std::array<Preset, 5>& presets() noexcept {
     static const std::array<Preset, 5> list {{
-        {"Soft focus", "Gentle correction. Your voice stays in front.", {1, 65, 90, 0, 0, 45, 0}},
-        {"Hard line", "Fast, full correction for deliberate stepped notes.", {1, 100, 5, 0, 1, 65, 0}},
-        {"Velvet circuit", "A soft synth tucked under your tuned voice.", {1, 80, 65, 28, 0, 35, 0}},
-        {"Neon lead", "Tight tuning and a bright, voice-driven synth.", {1, 100, 5, 72, 1, 75, 0}},
-        {"Low orbit", "A rounded synth one octave below your voice.", {1, 85, 40, 48, 3, 38, -1}}
+        {"Soft focus", "Gentle correction. Your voice stays in front.", {1, 16.25f, 90, 0, 0, 45, 0, 80, 160}},
+        {"Hard line", "Hard note lock for deliberate, stepped tuning.", {1, 100, 5, 0, 1, 65, 0, 80, 160}},
+        {"Velvet circuit", "A soft synth tucked under your tuned voice.", {1, 50, 65, 28, 0, 35, 0, 120, 240}},
+        {"Neon lead", "Hard tuning and a sustained, voice-driven synth.", {1, 100, 5, 72, 1, 75, 0, 100, 180}},
+        {"Low orbit", "A rounded synth one octave below your voice.", {1, 65, 40, 48, 3, 38, -1, 180, 320}}
     }};
     return list;
 }
@@ -72,7 +74,7 @@ amp::Values engineValues(const Values& source) noexcept {
     for (std::size_t i = 0; i < Count; ++i) v[i] = sanitize(i, source[i]);
     auto result = amp::defaultValues();
     result[amp::correctionIndex(0, amp::CorrectionEnabled)] = v[TuneEnabled];
-    result[amp::correctionIndex(0, amp::CorrectionAmount)] = v[Amount] * .01f;
+    result[amp::correctionIndex(0, amp::CorrectionAmount)] = std::min(1.f, v[Amount] / 25.f);
     result[amp::correctionIndex(0, amp::CorrectionSpeed)] = v[Retune] * .001f;
     const auto mask = noteMask(v);
     for (int n = 0; n < 12; ++n) result[amp::correctionNoteIndex(0, n)] = (mask & (1u << n)) != 0 ? 1.f : 0.f;
@@ -88,14 +90,15 @@ amp::Values engineValues(const Values& source) noexcept {
     result[amp::sideIndex(0, amp::SynthCutoff)] = 300.f * std::pow(8000.f / 300.f, v[Brightness] * .01f);
     result[amp::sideIndex(0, amp::SynthResonance)] = .7f;
     result[amp::sideIndex(0, amp::SynthAttack)] = .008f;
-    result[amp::sideIndex(0, amp::SynthRelease)] = .045f;
+    result[amp::sideIndex(0, amp::SynthRelease)] = v[SynthRelease] * .001f;
     result[amp::sideIndex(0, amp::SynthGlide)] = .005f;
     return result;
 }
+float tuningHardness(const Values& v) noexcept { return std::max(0.f, (sanitize(Amount, v[Amount]) - 25.f) / 75.f); }
 int matchingPreset(const Values& v) noexcept {
     for (std::size_t p = 0; p < presets().size(); ++p) {
         bool match = true;
-        for (std::size_t i = 0; i < 7; ++i) if (std::abs(v[i] - presets()[p].sound[i]) > .001f) match = false;
+        for (std::size_t i = 0; i < soundParameters.size(); ++i) if (std::abs(v[soundParameters[i]] - presets()[p].sound[i]) > .001f) match = false;
         if (match) return static_cast<int>(p);
     }
     return -1;

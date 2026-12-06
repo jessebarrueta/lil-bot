@@ -21,7 +21,7 @@ private:
     VocalProcessor& processor;
     juce::LookAndFeel_V4 look;
     juce::ComboBox preset, key, scale, character;
-    juce::Slider amount, speed, mix, brightness, octave, output;
+    juce::Slider amount, speed, mix, brightness, octave, hold, release, output;
     juce::ToggleButton tune {"Pitch correction"}, compare {"Hear original"};
     std::array<VocalNoteButton, 12> notes;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAttachments;

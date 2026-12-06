@@ -34,6 +34,7 @@ export class PitchShifter {
     this.processedMix = 0;
     this.ratioStep = 1 - Math.exp(-1 / (0.012 * this.sampleRate));
     this.blendStep = 1 - Math.exp(-1 / (0.008 * this.sampleRate));
+    this.hardness = 0;
     this.initialized = false;
     this.active = false;
     this.warmRemaining = 0;
@@ -173,8 +174,14 @@ export class PitchShifter {
     const manualRatio = neutral ? 1 : 2 ** (interval / 12);
     let allowed = 0;
     for (let note = 0; note < 12; note++) if (parameter(parameters, correctionNoteParameters[note], 0, 1, 0, 1) >= 0.5) allowed |= 1 << note;
+    const hardness = parameter(parameters, 'correctionHardness', 0, 0, 0, 1);
+    if (hardness !== this.hardness) {
+      this.hardness = hardness;
+      this.ratioStep = 1 - Math.exp(-1 / ((.012 * (1 - hardness) ** 2 + .0005 * hardness) * this.sampleRate));
+      this.blendStep = 1 - Math.exp(-1 / ((.008 * (1 - hardness) + .002 * hardness) * this.sampleRate));
+    }
     this.correction.setParameters(parameter(parameters, 'correctionEnabled', 0, 0, 0, 1) >= 0.5,
-      parameter(parameters, 'correctionAmount', 0, 1, 0, 1), parameter(parameters, 'correctionSpeed', 0, 0.05, 0.005, 0.3), allowed);
+      parameter(parameters, 'correctionAmount', 0, 1, 0, 1), parameter(parameters, 'correctionSpeed', 0, 0.05, 0.005, 0.3), allowed, hardness);
     if (!this.initialized) {
       const enabled = parameter(parameters, 'enabled', 0, 0, 0, 1) >= 0.5;
       this.ratio = enabled ? manualRatio : 1;
@@ -193,7 +200,7 @@ export class PitchShifter {
       const manualInterval = enabled ? interval : 0;
       const correction = this.correction.process(left, right, manualInterval);
       const targetRatio = correction === 0 ? (enabled ? manualRatio : 1) : 2 ** ((manualInterval + correction) / 12);
-      const targetBlend = (enabled && !neutral) || this.correction.hasPitch ? 1 : 0;
+      const targetBlend = (enabled && !neutral) || this.correction.hasCorrection ? 1 : 0;
       this.ratio += this.ratioStep * (targetRatio - this.ratio);
       if (Math.abs(this.ratio - targetRatio) < 1e-12) this.ratio = targetRatio;
       if (outputRatios && frame < outputRatios.length) outputRatios[frame] = this.ratio;

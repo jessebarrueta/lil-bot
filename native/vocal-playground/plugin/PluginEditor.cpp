@@ -60,6 +60,9 @@ VocalEditor::VocalEditor(VocalProcessor& p) : AudioProcessorEditor(p), processor
     addSlider(amount, vocal::Amount, " %"); addSlider(speed, vocal::Retune, " ms");
     addSlider(mix, vocal::SynthMix, " %"); addSlider(brightness, vocal::Brightness, " %");
     addSlider(octave, vocal::Octave, " oct"); addSlider(output, vocal::OutputDb, " dB");
+    addSlider(hold, vocal::SynthHold, " ms"); addSlider(release, vocal::SynthRelease, " ms");
+    hold.setTooltip("Keep the last detected synth note through tracking gaps, then begin Release.");
+    release.setTooltip("Fade the synth after Note hold expires. Longer values create lingering robot tones.");
     output.setSliderStyle(juce::Slider::LinearHorizontal);
     addAndMakeVisible(tune); addAndMakeVisible(compare);
     tune.setTitle("Enable pitch correction"); compare.setTitle("Hear original voice");
@@ -73,7 +76,7 @@ VocalEditor::VocalEditor(VocalProcessor& p) : AudioProcessorEditor(p), processor
         button.onClick = [this, i] { processor.toggleNote(i); timerCallback(); };
         addAndMakeVisible(button);
     }
-    setSize(800, 610);
+    setSize(800, 720);
     setResizable(false, false);
     timerCallback(); startTimerHz(24);
 }
@@ -82,11 +85,11 @@ void VocalEditor::addSlider(juce::Slider& slider, vocal::Parameter index, const 
     slider.setTitle(vocal::specs()[index].name);
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 100, 24);
-    slider.setTextValueSuffix(suffix); slider.setNumDecimalPlacesToDisplay(index == vocal::OutputDb ? 1 : 0);
+    slider.setTextValueSuffix(suffix); slider.setNumDecimalPlacesToDisplay(index == vocal::Amount ? 2 : index == vocal::OutputDb ? 1 : 0);
     slider.setDoubleClickReturnValue(true, vocal::specs()[index].initial);
     addAndMakeVisible(slider);
     sliderAttachments.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.parameters, vocal::specs()[index].id, slider));
-    slider.textFromValueFunction = [index](double value) { return juce::String(value, index == vocal::OutputDb ? 1 : 0); };
+    slider.textFromValueFunction = [index](double value) { return juce::String(value, index == vocal::Amount ? 2 : index == vocal::OutputDb ? 1 : 0); };
     slider.setColour(juce::Slider::textBoxTextColourId, ink);
     slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     slider.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
@@ -110,7 +113,8 @@ void VocalEditor::resized() {
         note.setBounds(42 + positions[i] * 47 - 15, 447, 29, 47); note.toFront(false);
     }
     brightness.setBounds(434, 427, 135, 105); octave.setBounds(608, 427, 135, 105);
-    output.setBounds(541, 557, 205, 28);
+    hold.setBounds(434, 553, 135, 105); release.setBounds(608, 553, 135, 105);
+    output.setBounds(541, 667, 205, 28);
 }
 void VocalEditor::paint(juce::Graphics& g) {
     g.fillAll(paper);
@@ -119,21 +123,30 @@ void VocalEditor::paint(juce::Graphics& g) {
     text(g, "Vocal Playground", {26, 39, 580, 49}, 36);
     text(g, "STUDIO  /  ALPHA 0.1", {29, 85, 450, 18}, 12, orange);
     text(g, description, {294, 112, 468, 34}, 14, muted);
-    text(g, "TUNE AMOUNT", {78, 185, 180, 25}, 13);
+    text(g, "TUNE INTENSITY", {78, 185, 180, 25}, 13);
     text(g, "RETUNE SPEED", {327, 185, 180, 25}, 13);
     text(g, "VOICE / SYNTH", {578, 185, 180, 25}, 13);
-    text(g, "Fast = stepped  /  slow = gradual", {279, 345, 260, 24}, 12, muted);
+    const auto values = processor.values();
+    const auto h = vocal::tuningHardness(values);
+    const auto response = values[vocal::Retune] * (1 - h) * (1 - h) + .5f * h;
+    text(g, h >= 1 ? "Hard lock / 0.5 ms response" : "Response " + juce::String(response, 1) + " ms", {279, 345, 260, 24}, 12, muted);
     text(g, "KEY", {42, 402, 45, 30}, 12, muted);
     text(g, "BRIGHTNESS", {455, 401, 150, 25}, 12, muted);
     text(g, "SYNTH OCTAVE", {626, 401, 146, 25}, 12, muted);
-    text(g, pitchText, {42, 526, 700, 23}, 13, blue);
-    text(g, "Recorded vocals / one singer at a time", {29, 565, 350, 20}, 12, muted);
-    text(g, "OUTPUT", {476, 559, 67, 24}, 11, muted);
+    text(g, pitchText, {42, 526, 350, 23}, 12, blue);
+    text(g, "0-25% natural / 25-100% hard tuning", {42, 563, 350, 24}, 12, muted);
+    text(g, "Hold bridges gaps. Release fades the synth.", {42, 591, 350, 24}, 12, muted);
+    text(g, "Tuned voice feeds both sides of the blend.", {42, 619, 350, 24}, 12, muted);
+    text(g, "NOTE HOLD", {455, 531, 150, 25}, 12, muted);
+    text(g, "RELEASE", {626, 531, 146, 25}, 12, muted);
+    text(g, "Recorded vocals / one singer at a time", {29, 675, 350, 20}, 12, muted);
+    text(g, "OUTPUT", {476, 669, 67, 24}, 11, muted);
     g.setColour(peak >= 1.f ? orange : blue);
-    g.fillRoundedRectangle(755.f, 558.f, 7.f, 28.f * std::clamp(peak, 0.f, 1.f), 3.f);
+    g.fillRoundedRectangle(755.f, 668.f, 7.f, 28.f * std::clamp(peak, 0.f, 1.f), 3.f);
 }
 void VocalEditor::timerCallback() {
     const auto v = processor.values();
+    speed.setEnabled(v[vocal::TuneEnabled] > .5f && v[vocal::Amount] < 100);
     const auto current = vocal::matchingPreset(v);
     preset.setSelectedId(current + 1, juce::dontSendNotification);
     description = current >= 0 ? vocal::presets()[static_cast<std::size_t>(current)].description : "Your sound. Key and scale stay with the song.";

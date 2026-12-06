@@ -21,7 +21,7 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 1.0; }
+    double getTailLengthSeconds() const override { const auto v = values(); return .1 + v[vocal::SynthHold] * .001 + v[vocal::SynthRelease] * .016; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -39,7 +39,7 @@ public:
     float outputPeak() const noexcept { return peak.load(std::memory_order_relaxed); }
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
-    void publish(const vocal::Values&, std::size_t begin, std::size_t end, bool gestures = true);
+    void publish(const vocal::Values&, std::size_t begin, std::size_t end, bool gestures = true, bool toneOnly = false);
     void process(juce::AudioBuffer<float>&, bool);
     std::array<std::atomic<float>*, vocal::Count> raw {};
     std::atomic<std::uint64_t> revision {0}, telemetry {0}, telemetrySerial {0};

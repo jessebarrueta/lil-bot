@@ -12,10 +12,14 @@ localStorage. No microphone, account, API, or paid service is needed.
 ## Scope
 
 - Five starting presets matching the native Vocal Playground Studio controls.
-- Pitch correction amount and retune speed, key/scale and a custom note mask.
+- Tune intensity: 0–25% spans the old 0–100% correction depth; 25–100% adds
+  faster retuning and a firmer note lock. At 100%, the control response is
+  0.5 ms (not the total analysis/render latency). Key/scale and custom notes remain available.
 - Two oscillators with Soft/Reed/Glass/Deep characters, synth/voice blend,
-  brightness, octave and output level.
+  brightness, octave, Note hold (0–1,000 ms), Release (20–1,200 ms) and output level.
 - Input/target note display, waveform, seek, loop and original comparison.
+- Space toggles play/pause, including after moving sliders or choosing presets.
+  Text fields, selects, checkboxes, note keys, links and modified shortcuts retain their normal keyboard behavior.
 - Local 16-bit PCM WAV export, with clipping detection before download.
 - Up to 180 seconds and 64 MiB per import. Codec support follows the browser's
   `decodeAudioData`; WAV is the most portable choice. Decoding resamples to the
@@ -31,18 +35,29 @@ crossfades between renders/original at the current timeline position.
 
 ## Audio path
 
-The existing browser pitch and synth engines are reused. Their new constructor
-options are opt-in: `new PitchShifter(sampleRate, { alignDry: true })` aligns bypass audio with
-the spectral output; `new GuitarSynth(sampleRate, { vocal: true })` requires a more periodic
-signal and releases invalid note tracking sooner. A per-sample correction
-ratio steers the synth's clean input reference. Existing guitar defaults stay
-unchanged.
+One corrected audio buffer feeds both the audible voice and the synth detector:
+`input → pitch correction → { tuned voice, synth(tuned voice) } → blend → output`.
+At 0% Synth blend you hear the corrected voice; at 100% you hear only synth.
+There is no parallel original-voice layer. “Hear original” is a separate bypass.
+Unvoiced consonants pass through the correction stage, and disabling Tune or
+all allowed notes bypasses correction before both branches.
 
-The renderer delays the synth by the same FFT latency as the pitch stage,
-flushes the buffered samples and trims that fixed delay. There is no added
-leading silence or change to the sample count. Analysis still needs time to
-acquire a note at an onset. Synth release outside the source duration is
-trimmed; leave silence at the end of a source if you want that tail retained.
+The shared pitch/synth engines use opt-in vocal settings; guitar defaults stay
+unchanged. `alignDry` retains one fixed pitch-stage buffer even during bypass.
+The renderer flushes and trims that buffer, preserving the original sample
+count. The synth follows the corrected audio directly, with its own note
+acquisition response rather than an additional fixed delay.
+
+Note hold sustains the last confident note through gaps before Release begins.
+Release is an exponential decay time constant, so its audible tail can extend
+beyond the displayed value. Neither control invents notes before detection.
+Tuning at high intensity also holds correction briefly through detector gaps.
+Synth release outside the source duration is trimmed; leave silence at the end
+of the source if you want the full tail retained.
+
+Saved v1 settings migrate to v2 with amount divided by four and the original
+0 ms hold / 45 ms release. Existing settings therefore retain their previous
+intensity; selecting a new factory preset loads the expanded controls.
 
 The browser JS and native C++ engines are separate implementations with matched
 controls, not bit-identical audio. Formants are not preserved. Large tuning
@@ -53,7 +68,9 @@ monitoring or commercial Auto-Tune software.
 
 ## Verification
 
-`npm run test:vocals` covers pitch convergence, synth octave/retuning, noise
+`npm run test:vocals` covers actual serial-buffer routing, blend endpoints,
+harder rendered vibrato correction, settings migration, envelope behavior,
+pitch convergence, synth octave/retuning, noise
 release, dry stereo alignment at 44.1/48/96 kHz, key-preserving presets, custom
 notes, sample-accurate duration, PCM layout, clipping indication, cancellation
 and replacement of an in-flight worker source. `npm run test:amp` covers the

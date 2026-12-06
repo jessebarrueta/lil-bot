@@ -18,6 +18,7 @@ void stateAndPresets() {
     check(p.values()[vocal::Root] == 9 && p.values()[vocal::Scale] == 2 && p.values()[vocal::OutputDb] == -9, "Preset overwrote song key or gain");
     p.toggleNote(1);
     check(p.values()[vocal::Scale] == 5 && vocal::noteMask(p.values()) == (0xAB5 ^ 2), "Keyboard did not preserve active scale when entering Custom");
+    set(p, "synth.hold", 430); set(p, "synth.release", 710);
     juce::MemoryBlock state; p.getStateInformation(state);
     VocalProcessor restored; restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
     check(restored.values() == p.values(), "Session did not round trip");
@@ -27,6 +28,14 @@ void stateAndPresets() {
     check(restored.values() == saved, "Malformed state mutated sound");
     auto xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), static_cast<int>(state.getSize()));
     check(xml != nullptr, "State XML missing");
+    auto legacy = juce::ValueTree::fromXml(*xml);
+    legacy.setProperty("schema", 1, nullptr);
+    legacy.removeChild(vocal::SynthRelease, nullptr); legacy.removeChild(vocal::SynthHold, nullptr);
+    legacy.getChild(vocal::Amount).setProperty("value", 80, nullptr);
+    juce::MemoryBlock oldState; juce::AudioProcessor::copyXmlToBinary(*legacy.createXml(), oldState);
+    VocalProcessor migrated; migrated.setStateInformation(oldState.getData(), static_cast<int>(oldState.getSize()));
+    check(migrated.values()[vocal::Amount] == 20 && migrated.values()[vocal::SynthHold] == 0 && migrated.values()[vocal::SynthRelease] == 45, "Old session envelope/intensity was not migrated");
+    check(migrated.values()[vocal::Root] == 9 && migrated.values()[vocal::OutputDb] == -9, "Migration changed key or gain");
     xml->getFirstChildElement()->setAttribute("value", "1junk");
     juce::MemoryBlock invalid; juce::AudioProcessor::copyXmlToBinary(*xml, invalid);
     restored.setStateInformation(invalid.getData(), static_cast<int>(invalid.getSize()));

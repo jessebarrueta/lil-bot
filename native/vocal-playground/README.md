@@ -4,7 +4,7 @@
 
 A small native vocal effect from Enormous Brain: pitch correction and a
 two-oscillator synth driven by one singer's pitch and amplitude. Start with
-a sound, choose the song's key/scale, then adjust Tune amount, Retune speed,
+a sound, choose the song's key/scale, then adjust Tune intensity, Retune speed,
 and Voice / synth. This is the studio-first sibling of Amp Playground.
 
 ![Vocal Playground Studio](docs/Vocal_Playground_Studio.png)
@@ -23,25 +23,34 @@ This is an audio effect, not a MIDI instrument or voice-cloning model.
 | Neon lead | Bright synth, tight tuning, mostly synthetic output |
 | Low orbit | Rounded synth one octave below the voice |
 
-Factory selection changes the seven tone controls only. **Song key, scale,
+Factory selection changes the nine tone controls only. **Song key, scale,
 custom notes, original comparison, and output gain remain unchanged.** Edits
 show “Custom sound”; selecting a factory sound again resets its tone controls.
 Use the DAW's preset facilities to save your own sounds. Complete settings
-are also saved in the DAW session.
+are also saved in the DAW session. Schema 2 appends the two envelope parameters
+without changing existing parameter IDs/order. Schema 1 sessions migrate their
+old amount to one quarter and retain the original 0 ms hold / 45 ms release.
 
 ## Controls and voice behavior
 
-- **Tune amount:** how far the voice moves toward the allowed target.
-- **Retune speed:** 5–300 ms. A control time constant, not total tracking latency.
+- **Tune intensity:** 0–25% covers the previous 0–100% depth range. Above 25%,
+  retuning becomes faster and note locking firmer. At 100%, response is fixed
+  at 0.5 ms; this is a control time constant, not total tracking latency.
+- **Retune speed:** 5–300 ms base response, shortened by intensity above 25%.
+  Disabled at 100% intensity because hard lock fixes the effective response.
 - **Key / scale:** Chromatic, Major, Minor, Major/Minor pentatonic, or Custom.
   Toggling a keyboard key copies the active scale into Custom before editing
   it. All notes may be excluded; this turns correction off but keeps synthesis
   available. A blue input circle and orange target diamond show what the detector hears.
 - **Voice / synth:** linear blend from corrected voice to generated synth.
-  At 100%, words are replaced by oscillator tones; it is not a vocoder.
+  The same corrected audio feeds the voice and the synth detector, with no
+  parallel original layer. At 100%, words are replaced by oscillator tones;
+  it is not a vocoder.
 - **Character, Brightness, Synth octave:** compact control of the two oscillators.
-  Octave affects only synthesis. Breaths and consonants do not sustain the
-  last detected synth note; the original-voice portion preserves them.
+  Octave affects only synthesis. The voice branch preserves unvoiced consonants.
+- **Note hold / Release:** sustain the last confident note for 0–1,000 ms through
+  tracking gaps, then fade with a 20–1,200 ms exponential time constant. A long
+  release can remain audible beyond that time. The host tail includes this decay.
 - **Hear original:** unity-gain, latency-aligned original audio. Host bypass
   has the same behavior. Both remain aligned while changing settings.
 
@@ -105,7 +114,7 @@ to testers; do not work around Gatekeeper by disabling security settings.
 ## Verification
 
 Tests cover scale mapping, harmonic pitch convergence at 44.1/48/96 kHz,
-unvoiced rejection, original consonant preservation, block-size independence,
+unvoiced rejection, hold/release envelopes, original consonant preservation, block-size independence,
 reset, nonfinite input, audio-thread allocations, mono/stereo layouts, host
 bypass, session restore, malformed-state rejection, and actual editor controls.
 The existing Amp core suite is also run whenever this shared DSP changes.

@@ -21,10 +21,15 @@ int main(int argc, char** argv) {
         check(preset != nullptr, "Preset picker missing");
         preset->setSelectedId(4, juce::sendNotificationSync);
         check(vocal::matchingPreset(p.values()) == 3, "Preset picker did not load sound");
-        auto* amount = find<juce::Slider>(*editor, "Tune amount");
+        auto* amount = find<juce::Slider>(*editor, "Tune intensity");
         check(amount != nullptr, "Tune control missing");
         amount->setValue(47, juce::sendNotificationSync);
         check(p.values()[vocal::Amount] == 47, "Knob did not update host parameter");
+        auto* hold = find<juce::Slider>(*editor, "Note hold");
+        auto* release = find<juce::Slider>(*editor, "Synth release");
+        check(hold && release, "Synth envelope controls missing");
+        hold->setValue(400, juce::sendNotificationSync); release->setValue(600, juce::sendNotificationSync);
+        check(p.values()[vocal::SynthHold] == 400 && p.values()[vocal::SynthRelease] == 600, "Envelope controls did not update host");
         auto* note = find<juce::TextButton>(*editor, "Allow C#");
         check(note != nullptr, "Keyboard missing"); note->onClick();
         check(p.values()[vocal::Scale] == 5 && (vocal::noteMask(p.values()) & 2) == 0, "Keyboard action failed");

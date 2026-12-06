@@ -45,7 +45,7 @@ void process(amp::VocalEngine& engine, Audio& audio, int block, bool bypass = fa
 Audio render(const Audio& source, vocal::Values values, double sr = 48000, int block = 127, bool bypass = false) {
     auto audio = source;
     amp::VocalEngine engine; engine.prepare(sr);
-    engine.setParameters(vocal::engineValues(values), values[vocal::SynthMix] / 100, values[vocal::OutputDb]); engine.reset();
+    engine.setParameters(vocal::engineValues(values), values[vocal::SynthMix] / 100, values[vocal::OutputDb], vocal::tuningHardness(values), values[vocal::SynthHold] * .001f); engine.reset();
     process(engine, audio, block, bypass); return audio;
 }
 double energy(const std::vector<float>& samples, std::size_t start, std::size_t end) {
@@ -79,6 +79,13 @@ int main() {
         v[vocal::Scale] = 4; check(vocal::noteMask(v) == 0x4A9, "Minor pentatonic");
         v[vocal::Scale] = 5; for (int n = 0; n < 12; ++n) v[vocal::NoteC + n] = 0;
         check(vocal::noteMask(v) == 0, "Empty keyboard");
+    });
+    test("Expanded tuning range and envelope parameter mapping", [] {
+        auto v = vocal::defaults(); v[vocal::Amount] = 25;
+        check(vocal::engineValues(v)[amp::correctionIndex(0, amp::CorrectionAmount)] == 1 && vocal::tuningHardness(v) == 0, "Old maximum did not map to 25 percent");
+        v[vocal::Amount] = 100; check(vocal::tuningHardness(v) == 1, "Maximum did not enable hard lock");
+        v[vocal::SynthRelease] = 1200;
+        check(std::abs(vocal::engineValues(v)[amp::sideIndex(0, amp::SynthRelease)] - 1.2f) < 1e-6, "Release mapping wrong");
     });
     test("Unity dry path and fixed alignment at supported sample rates", [] {
         for (double rate : {44100., 48000., 96000.}) {
@@ -124,12 +131,24 @@ int main() {
             const float noise = (static_cast<float>(seed >> 8) / 16777216.f - .5f) * .22f;
             source[0][i] = source[1][i] = noise;
         }
-        auto v = vocal::defaults(); v[vocal::SynthMix] = 100;
+        auto v = vocal::defaults(); v[vocal::SynthMix] = 100; v[vocal::SynthHold] = 0; v[vocal::SynthRelease] = 45;
         const auto synth = render(source, v);
         check(energy(synth[0], 50000, synth[0].size()) < 1e-8, "Synth sustained through unvoiced noise");
         v[vocal::SynthMix] = 0;
         const auto voice = render(source, v);
         for (std::size_t i = 50000; i < voice[0].size(); ++i) check(std::abs(voice[0][i] - source[0][i - 2048]) < 1e-5, "Unvoiced consonant altered after detector release");
+    });
+    test("Hold bridges missing pitch and release creates an independently adjustable tail", [] {
+        auto source = vowel(48000, 220, 3);
+        for (auto& channel : source) std::fill(channel.begin() + 24000, channel.end(), 0.f);
+        auto v = vocal::defaults(); v[vocal::TuneEnabled] = 0; v[vocal::SynthMix] = 100;
+        v[vocal::SynthHold] = 0; v[vocal::SynthRelease] = 20; const auto tight = render(source, v);
+        v[vocal::SynthHold] = 300; const auto held = render(source, v);
+        v[vocal::SynthHold] = 0; v[vocal::SynthRelease] = 240; const auto released = render(source, v);
+        check(energy(held[0], 34000, 37000) > .0001, "Hold failed to bridge gap");
+        check(energy(tight[0], 34000, 37000) < .000001, "Tight envelope did not close");
+        check(energy(released[0], 34000, 37000) > 100 * energy(tight[0], 34000, 37000), "Release did not extend fade");
+        check(energy(released[0], 132000, released[0].size()) < 1e-10 && energy(held[0], 132000, held[0].size()) < 1e-10, "Envelope stuck on");
     });
     test("Variable host blocks, reset, nonfinite input and no audio-thread allocation", [] {
         auto v = vocal::defaults(); v[vocal::SynthMix] = 50;
@@ -140,7 +159,7 @@ int main() {
         const auto safe = render(hostile, v);
         for (const auto& ch : safe) for (auto sample : ch) check(std::isfinite(sample), "Nonfinite output");
         amp::VocalEngine engine; engine.prepare(48000);
-        engine.setParameters(vocal::engineValues(v), .5f, 0); engine.reset();
+        engine.setParameters(vocal::engineValues(v), .5f, 0, vocal::tuningHardness(v), v[vocal::SynthHold] * .001f); engine.reset();
         auto once = source; process(engine, once, 127); engine.reset(); auto twice = source; process(engine, twice, 127);
         check(once == twice, "Transport reset left stale history");
         check(allocations.load() == 0, "Allocated in render callback");

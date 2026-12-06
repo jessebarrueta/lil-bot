@@ -1,17 +1,22 @@
 import { NOTES, SCALES, CHARACTERS, PRESETS, DEFAULTS, MAX_BYTES, MAX_SECONDS,
-  normalizeSettings, applyPreset, matchingPreset, noteMask, toggleNote, noteName } from './settings.js';
+  normalizeSettings, migrateLegacySettings, tuningResponse, applyPreset, matchingPreset, noteMask, toggleNote, noteName } from './settings.js';
 import { encodeWav, testPhrase } from './render.js';
+import { isPlaybackShortcut } from './keyboard.js';
 
 const $ = id => document.getElementById(id);
-const storageKey = 'enormousbrain.vocal-studio.v1';
+const storageKey = 'enormousbrain.vocal-studio.v2';
 let settings = { ...DEFAULTS };
-try { settings = normalizeSettings(JSON.parse(localStorage.getItem(storageKey) || 'null')); } catch { /* Storage is optional. */ }
+try {
+  const current = localStorage.getItem(storageKey);
+  settings = current ? normalizeSettings(JSON.parse(current))
+    : migrateLegacySettings(JSON.parse(localStorage.getItem('enormousbrain.vocal-studio.v1') || 'null'));
+} catch { /* Storage is optional. */ }
 let context, worker, source, processed, sourceId = 0, requestId = 0, importId = 0, renderTimer;
 let loading = false, busy = false, stale = true, readings = [], peak = 0, wave = [], filename = 'vocal';
 let playing = false, node, nodeGain, position = 0, startedAt = 0, playId = 0, looping = true;
 let lastInput = -1, lastTarget = -1;
 const noteButtons = [], presetButtons = [], characterButtons = [];
-const rangeIds = ['amount', 'retune', 'mix', 'brightness', 'output'];
+const rangeIds = ['amount', 'retune', 'mix', 'hold', 'release', 'brightness', 'output'];
 
 const clock = seconds => `${Math.floor(Math.max(0, seconds) / 60)}:${String(Math.floor(Math.max(0, seconds) % 60)).padStart(2, '0')}`;
 const sliderFill = element => element.style.setProperty('--fill', `${100 * (Number(element.value) - Number(element.min)) / (Number(element.max) - Number(element.min))}%`);
@@ -87,7 +92,7 @@ function changed() {
 function updateSettings() {
   for (const id of rangeIds) {
     $(id).value = settings[id]; sliderFill($(id));
-    $(`${id}-value`).textContent = `${settings[id]}${id === 'retune' ? ' ms' : id === 'output' ? ' dB' : '%'}`;
+    $(`${id}-value`).textContent = `${settings[id]}${['retune', 'hold', 'release'].includes(id) ? ' ms' : id === 'output' ? ' dB' : '%'}`;
   }
   $('tune').checked = settings.tune;
   for (const id of ['root', 'scale', 'octave']) $(id).value = settings[id];
@@ -99,7 +104,14 @@ function updateSettings() {
   characterButtons.forEach((button, n) => button.setAttribute('aria-pressed', String(n === settings.character)));
   $('preset-label').textContent = preset < 0 ? 'YOUR SOUND' : PRESETS[preset].name.toUpperCase();
   $('preset-description').textContent = preset < 0 ? 'A little of this, a little of you. Your custom sound.' : PRESETS[preset].description;
-  $('amount').disabled = $('retune').disabled = !settings.tune;
+  const response = tuningResponse(settings), milliseconds = response.speed * 1000;
+  $('retune-value').textContent = `${Number(milliseconds.toFixed(1))} ms`;
+  $('retune').setAttribute('aria-valuetext', `${Number(milliseconds.toFixed(1))} milliseconds effective retune`);
+  $('tune-response').textContent = !settings.tune ? 'Tuning is off.' : settings.amount >= 100
+    ? 'Hard lock · fastest retune, with short gaps held.'
+    : settings.amount > 25 ? 'Full correction · faster response and a firmer note lock.' : 'Natural range · 25% reaches full gentle correction.';
+  $('amount').disabled = !settings.tune;
+  $('retune').disabled = !settings.tune || settings.amount >= 100;
 }
 function updateAvailability() {
   $('play').disabled = !source || loading || (!processed && !$('original').checked);
@@ -278,6 +290,11 @@ $('demo').addEventListener('click', () => {
 });
 $('render').addEventListener('click', () => { requestId++; beginRender(); });
 $('play').addEventListener('click', () => playing ? pause() : playAt().catch(playFailed));
+document.addEventListener('keydown', event => {
+  if (!isPlaybackShortcut(event) || $('play').disabled) return;
+  event.preventDefault();
+  if (!event.repeat) playing ? pause() : playAt().catch(playFailed);
+});
 $('original').addEventListener('change', () => { if (playing) playAt(currentPosition()).catch(playFailed); updateAvailability(); clearNotes(); });
 $('loop').addEventListener('change', () => { const at = currentPosition(); looping = $('loop').checked; if (playing) playAt(at).catch(playFailed); });
 $('seek').addEventListener('input', () => { const at = Number($('seek').value); if (playing) playAt(at).catch(playFailed); else { position = at; draw(); } });

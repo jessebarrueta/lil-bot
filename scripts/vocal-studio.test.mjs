@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { renderVocal, encodeWav, testPhrase } from '../dist/amps/vocals/render.js';
-import { DEFAULTS, PRESETS, normalizeSettings, applyPreset, noteMask, toggleNote } from '../dist/amps/vocals/settings.js';
+import { DEFAULTS, PRESETS, normalizeSettings, applyPreset, noteMask, toggleNote, tuningResponse, migrateLegacySettings } from '../dist/amps/vocals/settings.js';
+import { isPlaybackShortcut } from '../dist/amps/vocals/keyboard.js';
 
 const fast = { yieldControl: async () => {} };
 const tone = (rate, hz, seconds = 1) => Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => .2 * Math.sin(2 * Math.PI * hz * i / rate));
@@ -44,6 +45,23 @@ test('saved settings reject nonnumeric, nonfinite and out-of-range values', () =
   assert.equal(settings.mix, 100); assert.equal(settings.output, 0); assert.equal(settings.character, 2);
   assert.equal(settings.root, 0); assert.equal(settings.notes, 4095); assert.equal(settings.amount, DEFAULTS.amount);
 });
+test('the old intensity range occupies 0–25%, and hard lock removes retune smoothing', () => {
+  assert.deepEqual(tuningResponse({ ...DEFAULTS, amount: 25, retune: 90 }), { depth: 1, hardness: 0, speed: .09 });
+  assert.deepEqual(tuningResponse({ ...DEFAULTS, amount: 100, retune: 300 }), { depth: 1, hardness: 1, speed: .0005 });
+  assert.equal(tuningResponse({ ...DEFAULTS, amount: 0 }).depth, 0);
+  const saved = migrateLegacySettings({ ...DEFAULTS, amount: 80, root: 9, output: -6 });
+  assert.equal(saved.amount, 20); assert.equal(saved.root, 9); assert.equal(saved.output, -6);
+  assert.equal(saved.hold, 0); assert.equal(saved.release, 45);
+  assert.equal(normalizeSettings({ hold: 2000, release: 0 }).hold, 1000);
+  assert.equal(normalizeSettings({ release: 0 }).release, 20);
+});
+test('Space controls playback while preserving typing, note edits and modified shortcuts', () => {
+  const event = { code: 'Space', key: ' ', target: { closest: () => null } };
+  assert.equal(isPlaybackShortcut(event), true);
+  for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) assert.equal(isPlaybackShortcut({ ...event, [modifier]: true }), false);
+  assert.equal(isPlaybackShortcut({ ...event, code: 'Enter', key: 'Enter' }), false);
+  assert.equal(isPlaybackShortcut({ ...event, target: { closest: () => ({}) } }), false);
+});
 
 for (const rate of [44100, 48000, 96000]) test(`dry stereo renders preserve every sample, polarity and clip boundary at ${rate} Hz`, async () => {
   const left = tone(rate, 227, .31), right = Float32Array.from(left, value => -value * .7);
@@ -70,6 +88,26 @@ test('hard tuning converges on an allowed note and reports input and target sepa
   assert.ok(Math.abs(reading.frequency - 227) < .7); assert.equal(reading.target, 57);
   assert.equal(result.channels[0].length, input.length);
 });
+test('maximum intensity flattens rendered vibrato more than the previous fastest full correction', async () => {
+  const rate = 48000; let phase = 0;
+  const input = Float32Array.from({ length: rate * 3 }, (_, i) => {
+    const frequency = 220 * 2 ** ((30 + 18 * Math.sin(i / rate * 2 * Math.PI * 5)) / 1200);
+    phase += 2 * Math.PI * frequency / rate; return .2 * Math.sin(phase);
+  });
+  const errors = [];
+  for (const amount of [25, 100]) {
+    const result = await renderVocal([input], rate, { ...DEFAULTS, amount, retune: 5, scale: 5, notes: 1 << 9 }, fast);
+    const x = result.channels[0], cents = []; let previous = null;
+    for (let i = rate; i < rate * 2.5; i++) if (x[i - 1] <= 0 && x[i] > 0) {
+      const crossing = i - 1 - x[i - 1] / (x[i] - x[i - 1]);
+      if (previous !== null) cents.push(1200 * Math.log2(rate / (crossing - previous) / 220));
+      previous = crossing;
+    }
+    assert.ok(cents.length > 300); errors.push(rms(cents));
+  }
+  assert.ok(errors[1] < errors[0] * .6, `Hard lock did not flatten vibrato: ${errors} cents RMS`);
+  assert.ok(errors[1] < 5, `Hard lock left excessive pitch modulation: ${errors[1]} cents RMS`);
+});
 test('the synth follows the corrected note, then applies its octave', async () => {
   const result = await renderVocal([tone(48000, 227, 1.2)], 48000,
     { ...DEFAULTS, amount: 100, retune: 5, scale: 5, notes: 1 << 9, mix: 100, character: 3, octave: -1 }, fast);
@@ -77,13 +115,37 @@ test('the synth follows the corrected note, then applies its octave', async () =
   assert.ok(Math.abs(detected - 110) < .7, `Expected A2, got ${detected} Hz`);
   assert.ok(rms(result.channels[0].subarray(24000, 48000)) > .01);
 });
+test('synthesis consumes the actual corrected buffer, and the blend contains only those two outputs', async () => {
+  const input = tone(48000, 232, 1);
+  const settings = { ...DEFAULTS, amount: 100, scale: 5, notes: 1 << 9, character: 3 };
+  const voice = await renderVocal([input], 48000, { ...settings, mix: 0 }, fast);
+  const synth = await renderVocal([input], 48000, { ...settings, mix: 100 }, fast);
+  const cascaded = await renderVocal(voice.channels, 48000, { ...settings, tune: false, mix: 100 }, fast);
+  const blend = await renderVocal([input], 48000, { ...settings, mix: 37 }, fast);
+  for (let i = 0; i < input.length; i++) {
+    assert.ok(Math.abs(synth.channels[0][i] - cascaded.channels[0][i]) < 1e-6, `Synth was not driven by corrected audio at ${i}`);
+    assert.ok(Math.abs(blend.channels[0][i] - (voice.channels[0][i] * .63 + synth.channels[0][i] * .37)) < 1e-6, `Unexpected dry layer at ${i}`);
+  }
+});
 test('unvoiced noise does not sustain a synth note after the vocal releases', async () => {
   const input = tone(48000, 220, 1.5); let seed = 19;
   for (let i = 24000; i < input.length; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; input[i] = (seed / 4294967296 - .5) * .3; }
-  const result = await renderVocal([input], 48000, { ...DEFAULTS, mix: 100 }, fast);
+  const result = await renderVocal([input], 48000, { ...DEFAULTS, mix: 100, hold: 0, release: 45 }, fast);
   assert.ok(rms(result.channels[0].subarray(10000, 20000)) > .01);
   assert.ok(rms(result.channels[0].subarray(60000)) < .00001);
   assert.equal(result.readings.at(-1).frequency, 0);
+});
+test('Note hold bridges a gap, Release controls the tail, and both eventually fall silent', async () => {
+  const input = tone(48000, 220, 3); input.fill(0, 24000);
+  const render = (hold, release) => renderVocal([input], 48000, { ...DEFAULTS, tune: false, mix: 100, hold, release }, fast);
+  const tight = await render(0, 20), held = await render(300, 20), released = await render(0, 240);
+  const gap = audio => rms(audio.channels[0].subarray(32000, 35000));
+  assert.ok(gap(held) > .02, `Held note dropped out: ${gap(held)}`);
+  assert.ok(gap(tight) < .001, `Tight envelope failed to close: ${gap(tight)}`);
+  assert.ok(gap(released) > gap(tight) * 10, 'Release did not extend the fade');
+  for (const result of [tight, held, released]) assert.ok(rms(result.channels[0].subarray(130000)) < .00001, 'Envelope stuck on');
+  const silent = await renderVocal([new Float32Array(48000)], 48000, { ...DEFAULTS, mix: 100, hold: 1000, release: 1200 }, fast);
+  assert.equal(rms(silent.channels[0]), 0, 'Hold invented a note without a voiced input');
 });
 test('output gain reports clipping without silently changing the performance', async () => {
   const input = tone(48000, 220, .3); input[101] = .9;

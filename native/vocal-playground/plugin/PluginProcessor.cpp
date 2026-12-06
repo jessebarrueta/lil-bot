@@ -64,7 +64,7 @@ vocal::Values VocalProcessor::values() const noexcept {
 void VocalProcessor::prepareToPlay(double rate, int) {
     engine.prepare(rate);
     applied = values();
-    engine.setParameters(vocal::engineValues(applied), applied[vocal::SynthMix] * .01f, applied[vocal::OutputDb]);
+    engine.setParameters(vocal::engineValues(applied), applied[vocal::SynthMix] * .01f, applied[vocal::OutputDb], vocal::tuningHardness(applied), applied[vocal::SynthHold] * .001f);
     engine.reset();
     setLatencySamples(engine.latencySamples());
     prepared = true; telemetry.store(0); peak.store(0);
@@ -87,7 +87,7 @@ void VocalProcessor::process(juce::AudioBuffer<float>& audio, bool bypass) {
         std::atomic_thread_fence(std::memory_order_acquire);
         if (revision.load(std::memory_order_acquire) == before) applied = next;
     }
-    engine.setParameters(vocal::engineValues(applied), applied[vocal::SynthMix] * .01f, applied[vocal::OutputDb]);
+    engine.setParameters(vocal::engineValues(applied), applied[vocal::SynthMix] * .01f, applied[vocal::OutputDb], vocal::tuningHardness(applied), applied[vocal::SynthHold] * .001f);
     const bool compare = bypass || applied[vocal::Compare] > .5f;
     engine.process(audio.getArrayOfWritePointers(), channels, audio.getNumSamples(), compare);
     float maximum = 0;
@@ -106,15 +106,17 @@ amp::PitchReading VocalProcessor::reading() const noexcept {
     r.confidence = static_cast<float>((packed >> 40) & 0xffu) / 255.f;
     return r;
 }
-void VocalProcessor::publish(const vocal::Values& v, std::size_t begin, std::size_t end, bool gestures) {
+void VocalProcessor::publish(const vocal::Values& v, std::size_t begin, std::size_t end, bool gestures, bool toneOnly) {
     std::lock_guard<std::mutex> lock(writers);
+    const auto included = [toneOnly](std::size_t i) { return !toneOnly || std::find(vocal::soundParameters.begin(), vocal::soundParameters.end(), i) != vocal::soundParameters.end(); };
     {
         std::lock_guard<std::mutex> stateLock(stateReaders);
         recallValues = values();
-        for (std::size_t i = begin; i < end; ++i) recallValues[i] = vocal::sanitize(i, v[i]);
+        for (std::size_t i = begin; i < end; ++i) if (included(i)) recallValues[i] = vocal::sanitize(i, v[i]);
         revision.fetch_add(1, std::memory_order_acq_rel);
     }
     for (std::size_t i = begin; i < end; ++i) {
+        if (!included(i)) continue;
         auto* parameter = parameters.getParameter(vocal::specs()[i].id);
         if (gestures) parameter->beginChangeGesture();
         parameter->setValueNotifyingHost(parameter->convertTo0to1(vocal::sanitize(i, v[i])));
@@ -125,8 +127,8 @@ void VocalProcessor::publish(const vocal::Values& v, std::size_t begin, std::siz
 void VocalProcessor::loadFactory(int index) {
     if (index < 0 || index >= static_cast<int>(vocal::presets().size())) return;
     auto v = values();
-    for (std::size_t i = 0; i < 7; ++i) v[i] = vocal::presets()[static_cast<std::size_t>(index)].sound[i];
-    publish(v, 0, 7);
+    for (std::size_t i = 0; i < vocal::soundParameters.size(); ++i) v[vocal::soundParameters[i]] = vocal::presets()[static_cast<std::size_t>(index)].sound[i];
+    publish(v, 0, vocal::Count, true, true);
 }
 void VocalProcessor::toggleNote(int note) {
     if (note < 0 || note >= 12) return;
@@ -135,7 +137,7 @@ void VocalProcessor::toggleNote(int note) {
     for (int n = 0; n < 12; ++n) v[vocal::NoteC + static_cast<std::size_t>(n)] = (mask & (1u << n)) != 0 ? 1.f : 0.f;
     v[vocal::Scale] = 5;
     // All note updates and the transition to Custom are one audio publication.
-    publish(v, vocal::Scale, vocal::Count);
+    publish(v, vocal::Scale, vocal::NoteC + 12);
 }
 void VocalProcessor::getStateInformation(juce::MemoryBlock& destination) {
     vocal::Values snapshot;
@@ -144,7 +146,7 @@ void VocalProcessor::getStateInformation(juce::MemoryBlock& destination) {
         snapshot = (revision.load(std::memory_order_acquire) & 1u) != 0 ? recallValues : values();
     }
     juce::ValueTree state("VocalPlaygroundState");
-    state.setProperty("schema", 1, nullptr);
+    state.setProperty("schema", 2, nullptr);
     for (std::size_t i = 0; i < vocal::Count; ++i) {
         juce::ValueTree parameter("PARAM");
         parameter.setProperty("id", vocal::specs()[i].id, nullptr);
@@ -158,15 +160,18 @@ void VocalProcessor::setStateInformation(const void* data, int bytes) {
     auto xml = getXmlFromBinary(data, bytes);
     if (!xml || !xml->hasTagName("VocalPlaygroundState")) return;
     const auto state = juce::ValueTree::fromXml(*xml);
-    if (static_cast<int>(state.getProperty("schema", 0)) != 1 || state.getNumChildren() != static_cast<int>(vocal::Count)) return;
+    const auto schema = static_cast<int>(state.getProperty("schema", 0));
+    if (schema != 1 && schema != 2) return;
+    const auto count = schema == 1 ? static_cast<std::size_t>(vocal::NoteC + 12) : static_cast<std::size_t>(vocal::Count);
+    if (state.getNumChildren() != static_cast<int>(count)) return;
     auto next = vocal::defaults();
     std::array<bool, vocal::Count> seen {};
     for (const auto& child : state) {
         if (!child.hasType("PARAM") || !child.hasProperty("id") || !child.hasProperty("value")) return;
         const auto id = child.getProperty("id").toString();
         std::size_t index = 0;
-        while (index < vocal::Count && id != vocal::specs()[index].id) ++index;
-        if (index == vocal::Count || seen[index]) return;
+        while (index < count && id != vocal::specs()[index].id) ++index;
+        if (index == count || seen[index]) return;
         const auto rawValue = child.getProperty("value").toString();
         // XML represents numbers as strings; reject malformed values instead of
         // silently treating arbitrary text as zero.
@@ -176,6 +181,7 @@ void VocalProcessor::setStateInformation(const void* data, int bytes) {
         if (end == utf8.getAddress() || *end != '\0' || !std::isfinite(value)) return;
         next[index] = vocal::sanitize(index, value); seen[index] = true;
     }
+    if (schema == 1) { next[vocal::Amount] /= 4.f; next[vocal::SynthHold] = 0; next[vocal::SynthRelease] = 45; }
     publish(next, 0, vocal::Count, false);
     telemetry.store(0); telemetrySerial.fetch_add(1);
 }

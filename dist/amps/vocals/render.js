@@ -18,26 +18,25 @@ export async function renderVocal(channels, sampleRate, settings, { cancelled = 
   const input = channels.map(() => new Float32Array(quantum));
   const tuned = channels.map(() => new Float32Array(quantum));
   const generated = channels.map(() => new Float32Array(quantum));
-  const delay = channels.map(() => new Float32Array(latency));
   const result = channels.map(() => new Float32Array(length));
-  const ratios = new Float32Array(quantum), readings = [];
-  let write = 0, peak = 0, nextReading = 0;
+  const readings = [];
+  let peak = 0, nextReading = 0;
   for (let offset = 0; offset < length + latency; offset += quantum) {
     if (cancelled()) return null;
     input.forEach((ch, n) => { ch.fill(0); if (offset < length) ch.set(channels[n].subarray(offset, Math.min(length, offset + quantum))); });
-    pitch.process(input, tuned, params.pitch, ratios);
-    synth.process(input, generated, params.synth, input, ratios);
+    pitch.process(input, tuned, params.pitch);
+    // Both audible branches begin at this one corrected buffer. The synth
+    // follows its actual pitch and envelope, including any correction artifacts.
+    synth.process(tuned, generated, params.synth);
     for (let i = 0; i < quantum; i++) {
       const destination = offset + i - latency;
       for (let ch = 0; ch < result.length; ch++) {
-        const previous = delay[ch][write]; delay[ch][write] = generated[ch][i];
         if (destination >= 0 && destination < length) {
-          const value = (tuned[ch][i] * (1 - params.blend) + previous * params.blend) * params.gain;
+          const value = (tuned[ch][i] * (1 - params.blend) + generated[ch][i] * params.blend) * params.gain;
           result[ch][destination] = Number.isFinite(value) ? value : 0;
           peak = Math.max(peak, Math.abs(result[ch][destination]));
         }
       }
-      write = (write + 1) % latency;
     }
     if (offset >= nextReading && offset < length) {
       const r = pitch.pitchReading();
