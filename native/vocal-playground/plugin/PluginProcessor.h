@@ -34,7 +34,7 @@ public:
     juce::AudioProcessorValueTreeState parameters;
     vocal::Roll roll;
     std::atomic<double> beat{0}, tempo{120};
-    std::atomic<bool> playing{false};
+    std::atomic<bool> playing{false}, tracing{false};
     vocal::Values values() const noexcept;
     void loadFactory(int);
     void toggleNote(int);

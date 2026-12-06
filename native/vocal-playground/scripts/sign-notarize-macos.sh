@@ -128,4 +128,4 @@ for bundle in "${bundles[@]}"; do
     codesign --verify --deep --strict --all-architectures "$bundle"
 done
 echo "Both bundles are Developer ID signed, notarized, and stapled."
-echo "Next: package.py with --require-notarized, then validate the extracted package."
+echo "Package with VOCAL_SIGNED=true to verify the extracted bundles."

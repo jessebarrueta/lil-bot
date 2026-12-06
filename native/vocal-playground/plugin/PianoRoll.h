@@ -7,6 +7,8 @@ class PianoRoll final : public juce::Component {
                      open{"Import JSON"}, chord{"Add chord"}, undo{"Undo"}, erase{"Delete"}, trace{"Trace take"};
     juce::ComboBox span, snap;
     juce::Label first;
+    juce::ToggleButton follow{"Follow"};
+    double previousBeat=-1;
     std::unique_ptr<juce::FileChooser> chooser;
     vocal::Score notes, capture;
     std::vector<vocal::Score> history;
@@ -66,13 +68,14 @@ class PianoRoll final : public juce::Component {
         range(score.front().pitch+9); commit(std::move(score));
     }
     void finish() {
-        armed=tracking=false; trace.setButtonText("Trace take");
+        proc.tracing.store(false); armed=tracking=false; trace.setButtonText("Trace take");
         capture.erase(std::remove_if(capture.begin(),capture.end(),[](auto n){return n.end-n.start<.055;}),capture.end());
         if(capture.empty()) { hint="No notes captured. Play a solo vocal with Hear original off."; return; }
         range(capture.front().pitch+9); page(std::floor(capture.front().start/beats())*beats());
         commit(std::move(capture));
     }
 public:
+    ~PianoRoll() override { proc.tracing.store(false); }
     explicit PianoRoll(VocalProcessor& p):proc(p) {
         for(auto* b:{&prev,&next,&here,&up,&down,&open,&chord,&undo,&erase,&trace}) addAndMakeVisible(*b);
         for(int s:{4,8,16,32}) span.addItem(juce::String(s)+" beats",s);
@@ -80,6 +83,7 @@ public:
         snap.addItem("Free",99); snap.addItem("1/4",1); snap.addItem("1/8",2); snap.addItem("1/16",4);
         snap.setSelectedId(4,juce::dontSendNotification);
         addAndMakeVisible(span); addAndMakeVisible(snap); addAndMakeVisible(first);
+        addAndMakeVisible(follow); follow.setTitle("Page with playback");
         first.setEditable(true,true); first.setColour(juce::Label::textColourId,dark);
         first.setColour(juce::Label::backgroundColourId,juce::Colours::white);
         first.setTitle("First project beat");
@@ -93,12 +97,15 @@ public:
         erase.onClick=[this]{remove();};
         trace.onClick=[this]{
             if(armed) { finish(); return; }
-            capture.clear(); armed=true; lastBeat=-1; trace.setButtonText("Finish trace");
+            capture.clear(); proc.tracing.store(true); armed=true; lastBeat=-1; trace.setButtonText("Finish trace");
         };
         open.onClick=[this]{
             chooser=std::make_unique<juce::FileChooser>("Import browser notes at the first visible beat",juce::File{},"*.json");
+            juce::Component::SafePointer<PianoRoll> safe(this);
+            const double a=origin,b=proc.tempo.load();
+            const auto rev=revision;
             chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,
-                [safe=juce::Component::SafePointer<PianoRoll>(this),a=origin,b=proc.tempo.load(),rev=revision](const auto& f){
+                [safe,a,b,rev](const juce::FileChooser& f){
                     if(safe && safe->proc.roll.revision.load()==rev) safe->importFile(f.getResult(),a,b);
                 });
         };
@@ -108,11 +115,16 @@ public:
         auto rev=proc.roll.revision.load();
         if(rev!=revision) {
             notes=proc.roll.snapshot(); revision=rev;
-            selected=-1; drag=0; history.clear(); armed=tracking=false;
+            selected=-1; drag=0; history.clear(); armed=tracking=false; proc.tracing.store(false);
             trace.setButtonText("Trace take"); hint.clear();
             if(!notes.empty()) {page(std::floor(notes.front().start/beats())*beats());range(notes.front().pitch+9);}
         }
         const double bpm=proc.tempo.load(), beat=proc.beat.load();
+        if(armed && !isVisible()) finish();
+        if(follow.getToggleState() && fresh && proc.playing.load() && beat!=previousBeat && !drag &&
+           !first.isBeingEdited() && (beat<origin || beat>=origin+beats()))
+            page(std::floor(beat/beats())*beats());
+        previousBeat=beat;
         if(armed && tracking && (!fresh || !proc.playing.load() || beat<lastBeat-.005 || beat>lastBeat+1 || capture.size()>=2048)) finish();
         if(armed && fresh && proc.playing.load() && beat>lastBeat && beat>=0) {
             tracking=true;
@@ -134,6 +146,7 @@ public:
         prev.setBounds(0,2,33,30);first.setBounds(76,2,72,30);next.setBounds(154,2,33,30);
         here.setBounds(195,2,92,30);span.setBounds(294,2,116,30);snap.setBounds(462,2,88,30);
         down.setBounds(562,2,86,30);up.setBounds(655,2,90,30);
+        follow.setBounds(652,41,92,32);
         trace.setBounds(0,42,114,30);open.setBounds(122,42,115,30);
         chord.setBounds(245,42,112,30);erase.setBounds(365,42,85,30);undo.setBounds(458,42,85,30);
     }
@@ -141,7 +154,7 @@ public:
         auto label=[&](juce::String s,int x,int y,int w,int h=20){g.drawFittedText(s,x,y,w,h,juce::Justification::centredLeft,1);};
         g.setFont(juce::FontOptions(14)); g.setColour(dark);
         label("Beat",40,6,36);label("Snap",420,6,38);
-        label(juce::String(int(notes.size()))+" notes   /   "+juce::String(proc.tempo.load(),1)+" BPM",560,48,183);
+        label(juce::String(proc.tempo.load(),1)+" BPM",556,48,92);
         label("Import replaces notes at the displayed beat and BPM. Trace replaces notes after playback. Undo restores them.",0,76,getWidth());
         for(int i=0;i<rows;i++) {
             int y=y0+i*row,p=high-i;
@@ -153,7 +166,7 @@ public:
         g.setColour(dark);g.fillRect(0,98,getWidth(),22);
         g.setColour(juce::Colours::white);label("Beat",5,99,45);
         juce::String message=hint;
-        if(armed) message=tracking?"Tracing vocal targets. Stop playback or click Finish trace.":"Play the vocal in Logic. Keep this window open through the phrase.";
+        if(armed) message=tracking?"Monitoring Follow voice. Stop playback or click Finish trace to keep the notes.":"Play the vocal in Logic. Keep this window open through the phrase.";
         if(message.isEmpty()) message=notes.empty()?"Empty roll. Add a chord, trace a take or draw notes to hear the vocoder.":"Drag to draw or move. Drag the right edge to resize. Right-click to delete.";
         g.setColour(orange);label(message,0,506,getWidth());
         g.setColour(dark);label("Quarter-note beats from song start. C4 = MIDI 60. Rests mute the vocoder. The tuned lead keeps its melody.",0,531,getWidth());

@@ -93,6 +93,7 @@ void VocalProcessor::process(juce::AudioBuffer<float>& audio, bool bypass) {
     engine.setParameters(vocal::engineValues(applied), applied[vocal::SynthMix] * .01f, applied[vocal::OutputDb], vocal::tuningHardness(applied), applied[vocal::SynthHold] * .001f);
     const bool compare = bypass || applied[vocal::Compare] > .5f;
     int mode=static_cast<int>(applied[vocal::Source]);
+    if(mode==2 && tracing.load() && !isNonRealtime()) mode=1;
     engine.setStudio(mode,applied[vocal::Clarity]*.01,static_cast<int>(applied[vocal::Anchor]),applied[vocal::Window]*.001);
     bool moving=false;
     double ppq=beat.load(), bpm=tempo.load();

@@ -80,6 +80,9 @@ VocalEditor::VocalEditor(VocalProcessor& p) : AudioProcessorEditor(p), processor
     source.addItemList({"Synth", "Vocoder / Follow voice", "Vocoder / Piano roll"},1);
     addCombo(anchor,vocal::Anchor,{"Follow pitch","Anchor early note","Anchor + allow runs"});
     addSlider(window,vocal::Window," ms"); window.setSliderStyle(juce::Slider::LinearHorizontal);
+    addSlider(rollMix,vocal::SynthMix," %");
+    rollMix.setTitle("Vocoder blend"); rollMix.setSliderStyle(juce::Slider::LinearHorizontal);
+    rollMix.setTextBoxStyle(juce::Slider::TextBoxRight,false,66,26);
     addSlider(clarity,vocal::Clarity," %");
     addChildComponent(piano); addAndMakeVisible(page);
     source.onChange=[this] {
@@ -124,6 +127,7 @@ void VocalEditor::addCombo(juce::ComboBox& combo, vocal::Parameter index, const 
     comboAttachments.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor.parameters, vocal::specs()[index].id, combo));
 }
 void VocalEditor::resized() {
+    rollMix.setBounds(168,665,280,33);
     source.setBounds(380,69,235,34); page.setBounds(625,69,140,34);
     piano.setBounds(27,111,746,555);
     anchor.setBounds(42,560,197,30);window.setBounds(42,599,320,39);
@@ -146,13 +150,13 @@ void VocalEditor::resized() {
 }
 void VocalEditor::paint(juce::Graphics& g) {
     g.fillAll(paper);
-    g.setColour(panel); g.fillRoundedRectangle(26.f, 179.f, 748.f, 208.f, 14.f);
+    if(!piano.isVisible()) { g.setColour(panel); g.fillRoundedRectangle(26.f, 179.f, 748.f, 208.f, 14.f); }
     text(g, "ENORMOUS BRAIN / VOICE IN, CHARACTER OUT", {28, 17, 520, 20}, 12, muted);
     text(g, "Vocal Playground", {26, 39, 580, 49}, 36);
     text(g, "STUDIO  /  ALPHA 0.2", {29, 85, 290, 18}, 12, orange);
     const int mode=source.getSelectedId()-1;
     if(piano.isVisible()) {
-        text(g,"Vocoder blend  " + juce::String(mix.getValue(),0) + "%   /   Adjust in Voice controls",{29,675,430,20},13,muted);
+        text(g,"VOICE / VOCODER",{29,669,135,24},13,muted);
         text(g,"OUTPUT",{476,669,67,24},11,muted);return;
     }
     text(g, description, {294, 112, 468, 34}, 14, muted);
@@ -186,7 +190,7 @@ void VocalEditor::timerCallback() {
     int mode=int(v[vocal::Source]);
     source.setSelectedId(mode+1,juce::dontSendNotification);
     if(mode!=2) piano.setVisible(false);
-    bool main=!piano.isVisible();
+    bool main=!piano.isVisible(); rollMix.setVisible(!main);
     for(juce::Component* c : std::initializer_list<juce::Component*>{&preset,&key,&scale,&amount,&speed,&mix,&tune,&anchor,&window})
         c->setVisible(main);
     for(auto& n:notes) n.setVisible(main);

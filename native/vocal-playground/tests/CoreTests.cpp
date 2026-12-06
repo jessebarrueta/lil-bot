@@ -114,6 +114,21 @@ int main() {
             check(std::abs(fundamental(synth[0], rate, 220) - 220) < 2, "Synth ignored correction target");
         }
     });
+    test("Early note, intentional runs and the voice-following vocoder", [] {
+        auto v=vocal::defaults(); v[vocal::Amount]=100;
+        for(int mode:{1,2}) {
+            amp::VocalEngine engine;
+            engine.prepare(48000);
+            engine.setParameters(vocal::engineValues(v),1,0,1,.08f);
+            engine.setStudio(1,.55,mode,.1); engine.reset();
+            auto a=vowel(48000,220), b=vowel(48000,246.94);
+            process(engine,a,256); process(engine,b,127);
+            double expected=mode==1 ? 220 : 246.94;
+            check(engine.pitchReading().targetNote==(mode==1 ? 57 : 59),"Pitch anchor lost the phrase");
+            check(energy(b[0],36000,48000)>.0001,"Follow mode silent");
+            check(std::abs(fundamental(b[0],48000,expected)-expected)<3,"Carrier missed corrected pitch");
+        }
+    });
     test("Empty note mask bypasses tuning without disabling synth", [] {
         auto v = vocal::defaults(); v[vocal::Scale] = 5;
         for (int n = 0; n < 12; ++n) v[vocal::NoteC + n] = 0;

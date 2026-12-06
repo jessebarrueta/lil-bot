@@ -23,7 +23,7 @@ private:
     PianoRoll piano{processor};
     juce::TextButton page{"Piano roll"};
     juce::ComboBox source, anchor;
-    juce::Slider clarity, window;
+    juce::Slider clarity, window, rollMix;
     juce::ComboBox preset, key, scale, character;
     juce::Slider amount, speed, mix, brightness, octave, hold, release, output;
     juce::ToggleButton tune {"Pitch correction"}, compare {"Hear original"};

@@ -22,12 +22,12 @@ on a single recorded vocal. No MIDI track, sidechain or web connection is needed
    to draw, move or resize notes. Right-click a note to delete it.
    The grid supports eight simultaneous notes and 2,048 notes per instance.
    Rests silence the vocoder. The lead keeps its own pitch.
-4. **Trace take** listens during playback with the editor open. Stop Logic or
+4. **Trace take** monitors the robot in Follow voice mode during playback with the editor open. Stop Logic or
    click **Finish trace** to replace the roll with approximate melody notes.
    **Import JSON** replaces it with browser-saved notes, beginning at the
    displayed first beat. Seconds convert to beats using the last reported
    tempo. Play Logic briefly first and check the BPM. Use Undo to revert.
-5. Click **Voice controls** to change blend without leaving roll mode.
+5. Blend in the lead beneath the grid. **Follow** pages with playback.
    Logic saves the roll and controls with the session. Notes stay at absolute
    project beats even when you move an audio region.
 
