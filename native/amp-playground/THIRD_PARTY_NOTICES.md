@@ -10,7 +10,7 @@ The native wrapper and editor use JUCE, copyright Raw Material Software Limited.
 - Archive SHA-256: `152ac7a137bf738454ee49309ae969d0ae3abdeef7ebf1fb0c479c1f9ccc39b9`
 
 JUCE framework modules are dual licensed under AGPLv3 and the JUCE EULA. For
-the public **Amp Playground 0.1.0-alpha.5** binaries, the project owner selected
+the public **Amp Playground 0.1.0-alpha.6** binaries, the project owner selected
 the **JUCE 9 Starter** licence. This is the distribution basis for this alpha;
 the original Amp Playground source has not been relicensed under AGPLv3.
 

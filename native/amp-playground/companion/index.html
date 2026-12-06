@@ -12,16 +12,18 @@
 <body>
   <header class="wrap masthead">
     <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Amp playground<small>CAMERA COMPANION</small></span></div>
-    <span class="alpha">0.1.0-alpha.5</span>
+    <span class="alpha">0.1.0-alpha.6</span>
   </header>
   <main class="wrap">
     <section class="intro" aria-labelledby="page-title">
       <div><p class="eyebrow">YOUR HANDS. YOUR NEXT SOUND.</p><h1 id="page-title">Keep playing<span>.</span></h1></div>
       <p>Use number keys, buttons, or your camera to control the plug-in that opened this window. Your audio stays in the DAW.</p>
     </section>
+    <p id="startup-help" class="startup-help" role="status">If the controls stay dimmed, reopen the companion from Camera / keys in the plug-in. This page needs JavaScript to connect; your plug-in's own number-key shortcuts still work.</p>
+    <noscript><p class="startup-help">JavaScript is disabled in this browser. Enable it for this local page, then reopen the companion from the plug-in.</p></noscript>
     <div class="connection-bar">
-      <div><span id="connection-badge" class="connection-badge" data-state="connecting">Connecting</span><p id="connection-status" role="status">Connecting to your Amp Playground instance…</p></div>
-      <button id="disconnect" class="quiet-button" disabled>Disconnect</button>
+      <div class="connection-summary"><span id="connection-badge" class="connection-badge" data-state="connecting">Connecting</span><p id="connection-status" role="status">Connecting to your Amp Playground instance…</p></div>
+      <div class="connection-actions"><button id="retry-connection" class="quiet-button" hidden>Retry connection</button><button id="disconnect" class="quiet-button" disabled>Disconnect</button></div>
     </div>
     <div class="companion-grid">
       <section class="card performance" aria-labelledby="performance-title">
@@ -50,12 +52,12 @@
           <div class="gesture-progress" aria-hidden="true"><i id="gesture-progress"></i></div>
         </div>
         <button id="camera-toggle" class="primary-button" disabled>Enable camera</button>
-        <p id="camera-status" class="camera-status" role="status">Your camera starts only when you enable it and allow access in your browser.</p>
+        <p id="camera-status" class="camera-status" role="status">Waiting for the plug-in connection before the camera can be enabled.</p>
         <p class="hint camera-hint">Face your whole palm toward the camera in good light. Hold a pose until the orange bar fills. Keep this tab and window visible while tracking; hiding the tab stops the camera.</p>
       </section>
     </div>
     <aside class="privacy" aria-labelledby="privacy-title"><h2 id="privacy-title">Local control. Native audio.</h2><p>Hand tracking runs on this computer. Video is not recorded or uploaded; only gestures and connection status reach the plug-in. No microphone permission is requested. Disabling the camera stops its capture; number keys and buttons still work.</p></aside>
   </main>
-  <footer class="wrap"><span>ENORMOUS BRAIN / QUAD</span><span>ALPHA / PRE-RELEASE · 0.1.0-alpha.5</span></footer>
+  <footer class="wrap"><span>ENORMOUS BRAIN / QUAD</span><span>ALPHA / PRE-RELEASE · 0.1.0-alpha.6</span></footer>
 </body>
 </html>

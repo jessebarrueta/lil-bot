@@ -70,11 +70,12 @@ by default. The optional “On the next bar” switch in Tone and Camera starts 
 each visit and syncs changes to beat one when playback has a known BPM.
 
 The [native alpha downloads](https://enormousbrain.com/lil-bot/amps/plugin-alpha/#downloads)
-include Live and Studio VST3 plug-ins and macOS Audio Units. Alpha.5 adds
-corrected macOS packaging and actual Audio Unit editor checks; its public
-release requires successful signing and notarization validation. It retains
-alpha.4's version 2 sound and five-slot bank files and continues to read alpha.3
-version 1 files. [Native plug-in guide](native/amp-playground/README.md).
+include Live and Studio VST3 plug-ins and macOS Audio Units. Alpha.6 adds
+drag-to-reorder signal stages and clearer camera companion connection/retry
+controls. It retains alpha.5's signed macOS distribution gates and alpha.4's
+version 2 sound and five-slot bank files, and continues to read alpha.3
+version 1 files. Every public release requires its own matching validation.
+[Native plug-in guide](native/amp-playground/README.md).
 
 The app falls back to an interactive illustration when WebGL2 is unavailable.
 

@@ -6,6 +6,8 @@
 #include <memory>
 #include <cmath>
 #include <stdexcept>
+#include <algorithm>
+#include <atomic>
 
 template<class T>
 static T* find(juce::Component& root, const juce::String& title) {
@@ -207,7 +209,7 @@ static void verifyPresets(AmpAudioProcessor& processor, juce::AudioProcessorEdit
               "Rename current changed an audio parameter");
     diagnostic->onClick();
     const auto report = juce::SystemClipboard::getTextFromClipboard();
-    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.5")
+    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.6")
         && report.contains("Maximum block: 64 samples"), "Diagnostic action did not copy the native report");
     check(!report.contains("Stage 123") && !report.contains("http://") && !report.contains("token"),
           "Diagnostic clipboard report exposed sound or session details");
@@ -225,7 +227,9 @@ static void saveEditorImage(AmpAudioProcessor& processor, juce::AudioProcessorEd
     const auto directory = juce::File::getCurrentWorkingDirectory().getChildFile("validation");
     check(directory.createDirectory().wasOk(), "Could not create editor snapshot directory");
     const auto name = juce::String("amp-playground-") + (processor.isStudio() ? "studio-" : "live-") + mode + ".png";
-    auto stream = directory.getChildFile(name).createOutputStream();
+    const auto file = directory.getChildFile(name);
+    file.deleteFile(); // Re-running the fixture must replace, not append, a PNG.
+    auto stream = file.createOutputStream();
     check(stream && stream->openedOk(), "Could not open editor snapshot output");
     const auto snapshot = editor.createComponentSnapshot(editor.getLocalBounds(), true, 1.5f);
     juce::PNGImageFormat png;
@@ -325,6 +329,280 @@ static void verifyPresetTabs(AmpAudioProcessor& processor, juce::AudioProcessorE
               << checkCount - firstCheck << " assertions)\n";
 }
 
+static void verifyStageReordering(AmpAudioProcessor& processor, juce::AudioProcessorEditor& editor) {
+    const auto firstCheck = checkCount;
+    struct HostChanges final : juce::AudioProcessorListener {
+        explicit HostChanges(AmpAudioProcessor& p) : owner(p) { owner.addListener(this); }
+        ~HostChanges() override { owner.removeListener(this); }
+        void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override { ++parameters; }
+        void audioProcessorChanged(juce::AudioProcessor*, const ChangeDetails& details) override {
+            if (details.nonParameterStateChanged) ++state;
+        }
+        void reset() { parameters = 0; state = 0; }
+        AmpAudioProcessor& owner;
+        std::atomic<int> parameters { 0 }, state { 0 };
+    } changes(processor);
+
+    auto stageButtons = [&] {
+        std::vector<juce::TextButton*> result;
+        for (auto* child : editor.getChildren())
+            if (auto* button = dynamic_cast<juce::TextButton*>(child))
+                if (button->getTitle().startsWith("Signal stage ")) result.push_back(button);
+        std::sort(result.begin(), result.end(), [](auto* a, auto* b) { return a->getX() < b->getX(); });
+        check(result.size() == 8, "Signal strip did not expose eight accessible stage buttons");
+        return result;
+    };
+    auto* peer = editor.getPeer();
+    check(peer != nullptr, "Stage reordering needs a real editor peer");
+    auto mouseTime = juce::Time::currentTimeMillis();
+    auto mouse = [&](juce::Point<float> position, bool down) {
+        const auto withinPeer = peer->getComponent().getLocalPoint(&editor, position);
+        peer->handleMouseEvent(juce::MouseInputSource::mouse, withinPeer,
+                              juce::ModifierKeys(down ? juce::ModifierKeys::leftButtonModifier : 0),
+                              0.f, 0.f, ++mouseTime);
+    };
+    auto begin = [&](int index, bool handle = true) {
+        auto* button = stageButtons()[(std::size_t)index];
+        const auto point = juce::Point<float>((float)button->getX() + (handle ? 11.f : (float)button->getWidth() * 0.5f),
+                                              (float)button->getBounds().getCentreY());
+        mouse(point, false);
+        mouse(point, true);
+        return point;
+    };
+    auto edge = [&](bool end) {
+        const auto buttons = stageButtons();
+        return juce::Point<float>((float)(end ? buttons.back()->getRight() + 4 : buttons.front()->getX() - 4),
+                                 (float)buttons.front()->getBounds().getCentreY());
+    };
+    auto isOrangeAt = [&](juce::Point<int> point) {
+        const auto image = editor.createComponentSnapshot(editor.getLocalBounds());
+        const auto pixel = image.getPixelAt(point.x, point.y);
+        return pixel.getRed() > 150 && pixel.getGreen() < 150 && pixel.getBlue() < 100;
+    };
+    auto reset = [&] {
+        processor.recallFactoryPreset(0);
+        processor.storeSlot(0);
+        slotButton(editor, 1)->onClick();
+        selectPage(editor, "Effects");
+        changes.reset();
+    };
+
+    reset();
+    const auto original = processor.getStageOrder();
+    check(original == amp::defaultOrder, "Warm-room fixture did not use the default route");
+    auto* earlier = textButton(editor, "Earlier");
+    auto* later = textButton(editor, "Later");
+    check(earlier && later && earlier->onClick && later->onClick, "Earlier/Later controls were removed");
+    for (auto size : { juce::Point<int>(880, 680), juce::Point<int>(1000, 760) }) {
+        editor.setSize(size.x, size.y);
+        for (auto* button : stageButtons())
+            check(button->getWidth() >= 95 && button->getHeight() >= 35
+                && editor.getLocalBounds().contains(button->getBounds()), "A drag target is clipped or too small");
+    }
+
+    // Reorder while a parameter is automated. This must save only the route,
+    // preserving the saved tab's parameter values and emitting one host state change.
+    const float savedDrive = processor.parameters.getRawParameterValue("a.drive")->load();
+    auto* drive = processor.parameters.getParameter("a.drive");
+    drive->setValueNotifyingHost(drive->convertTo0to1(0.91f));
+    changes.reset();
+    const auto rightEdge = edge(true);
+    const auto markerPoint = juce::Point<int>((int)rightEdge.x - 1, (int)rightEdge.y);
+    check(!isOrangeAt(markerPoint), "Insertion marker was visible before dragging");
+    const auto from = begin(0);
+    mouse(from.translated(3.f, 0.f), true);
+    check(processor.getStageOrder() == original && changes.state == 0, "Small pointer movement changed the route");
+    mouse(rightEdge, true);
+    check(processor.getStageOrder() == original && changes.state == 0, "Drag preview committed before release");
+    check(isOrangeAt(markerPoint), "A valid insertion preview was not visible");
+    saveEditorImage(processor, editor, "drag-preview");
+    mouse(rightEdge, false);
+    auto gateLast = original;
+    std::rotate(gateLast.begin(), gateLast.begin() + 1, gateLast.end());
+    check(processor.getStageOrder() == gateLast, "Forward drag did not insert Gate after Reverb");
+    check(changes.state == 1 && changes.parameters == 0, "Drag did not use one non-parameter host notification");
+    check(processor.getEditingSlot() == 0 && stageButtons().back()->getToggleState(), "Drag lost the selected stage or editable tab");
+    check(earlier->isEnabled() && !later->isEnabled(), "Move buttons did not follow the stage's new position");
+    check(textButton(editor, "Effects")->getToggleState(), "A drop also clicked a different stage/page");
+    check(!isOrangeAt(markerPoint), "Insertion preview remained after the drop");
+    check(std::abs(processor.parameters.getRawParameterValue("a.drive")->load() - 0.91f) < .00001f,
+          "Reordering changed an automated parameter");
+
+    juce::MemoryBlock savedState;
+    processor.getStateInformation(savedState);
+    AmpAudioProcessor restored;
+    restored.setStateInformation(savedState.getData(), (int)savedState.getSize());
+    check(restored.getStageOrder() == gateLast, "DAW state did not preserve the dragged route");
+    restored.recallSlot(0);
+    check(restored.getStageOrder() == gateLast
+        && std::abs(restored.parameters.getRawParameterValue("a.drive")->load() - savedDrive) < .00001f,
+        "Dragged route did not persist in the tab independently of automation");
+    juce::String error, message;
+    const auto sound = processor.exportPresetFile("Dragged route", false, error);
+    check(error.isEmpty() && restored.importPresetFile(sound, false, message) && restored.getStageOrder() == gateLast,
+          "Sound export/import lost the dragged route");
+    const auto bank = processor.exportPresetFile("Drag test bank", true, error);
+    check(error.isEmpty() && restored.importPresetFile(bank, true, message), "Could not round-trip the reordered bank");
+    restored.recallSlot(0);
+    check(restored.getStageOrder() == gateLast, "Bank export/import lost the tab's dragged route");
+    slotButton(editor, 2)->onClick();
+    slotButton(editor, 1)->onClick();
+    check(processor.getStageOrder() == gateLast
+        && std::abs(processor.parameters.getRawParameterValue("a.drive")->load() - savedDrive) < .00001f,
+        "Changing tabs discarded the route or captured host automation");
+
+    // Reverse direction in the compact layout, starting anywhere on the chip.
+    editor.setSize(880, 680);
+    changes.reset();
+    begin(7, false);
+    const auto leftEdge = edge(false);
+    mouse(leftEdge, true); mouse(leftEdge, false);
+    check(processor.getStageOrder() == original && changes.state == 1, "Reverse drag failed at minimum size");
+    check(!earlier->isEnabled() && later->isEnabled(), "First-position move-button bounds are incorrect");
+    saveEditorImage(processor, editor, "drag-minimum");
+
+    // A click with tiny hand motion still selects the stage and opens its page.
+    changes.reset();
+    const auto synth = begin(2, false);
+    mouse(synth.translated(2.f, 1.f), true); mouse(synth.translated(2.f, 1.f), false);
+    check(processor.getStageOrder() == original && changes.state == 0, "A stage click reordered the chain");
+    check(textButton(editor, "Synth voice")->getToggleState() && stageButtons()[2]->getToggleState(),
+          "Simple click selection/page navigation was not retained");
+
+    // Release inside the original insertion region: a true no-op, with no dirty signal.
+    const auto own = begin(2);
+    mouse(own.translated(20.f, 0.f), true); mouse(own.translated(20.f, 0.f), false);
+    check(processor.getStageOrder() == original && changes.state == 0, "Same-position drop was not a no-op");
+    begin(2);
+    const auto outside = edge(true).translated(0.f, -65.f);
+    mouse(outside, true); mouse(outside, false);
+    check(processor.getStageOrder() == original && changes.state == 0, "Dropping outside the strip changed the route");
+
+    begin(0); mouse(edge(true), true);
+    check(peer->handleKeyPress(juce::KeyPress(juce::KeyPress::escapeKey)), "Escape was not consumed during a drag");
+    mouse(edge(true), false);
+    check(processor.getStageOrder() == original && changes.state == 0, "Escape did not cancel the reorder");
+
+    begin(0); mouse(edge(true), true);
+    editor.setSize(1000, 760);
+    mouse(edge(true), false);
+    check(processor.getStageOrder() == original && changes.state == 0, "Resizing committed an obsolete drag target");
+
+    auto* hostControl = textButton(*editor.getParentComponent(), "Host control");
+    check(hostControl != nullptr, "Host focus fixture is missing");
+    begin(0); mouse(edge(true), true);
+    hostControl->grabKeyboardFocus();
+    mouse(edge(true), false);
+    check(processor.getStageOrder() == original && changes.state == 0, "Losing editor focus did not cancel the drag");
+
+    begin(0); mouse(edge(true), true);
+    processor.storeSlot(1); // Make the other preset's route identical deliberately.
+    check(processor.applyPerformanceControl(2), "Could not simulate a same-order camera preset recall");
+    const auto afterRecall = changes.state.load();
+    mouse(edge(true), false);
+    check(processor.getStageOrder() == original && changes.state == afterRecall && processor.getEditingSlot() == 1,
+          "A pending drag modified a different preset with the same route");
+
+    reset();
+    begin(0); // Recall before the pointer crosses the threshold, with identical name/order/tab.
+    check(processor.applyPerformanceControl(1), "Could not simulate a same-preset recall before dragging");
+    const auto beforeThresholdRecall = changes.state.load();
+    mouse(edge(true), true); mouse(edge(true), false);
+    check(processor.getStageOrder() == original && changes.state == beforeThresholdRecall,
+          "A recall before the drag threshold replaced the original pointer-down context");
+
+    // Restoring an identical DAW state does not change the name, tab, route, or
+    // performance-command serial. Its publication revision must still cancel.
+    for (const bool crossThreshold : { false, true }) {
+        reset();
+        juce::MemoryBlock unchangedState;
+        processor.getStateInformation(unchangedState);
+        const auto revisionBeforeRestore = processor.getSnapshotRevision();
+        begin(0);
+        if (crossThreshold) mouse(edge(true), true);
+        processor.setStateInformation(unchangedState.getData(), (int)unchangedState.getSize());
+        const auto afterRestore = changes.state.load();
+        check(processor.getSnapshotRevision() != revisionBeforeRestore
+            && (processor.getSnapshotRevision() & 1u) == 0u, "State restore did not publish a completed snapshot revision");
+        mouse(edge(true), true); mouse(edge(true), false);
+        check(processor.getStageOrder() == original && changes.state == afterRestore,
+              "An identical host state restore did not invalidate the pending stage drag");
+    }
+
+    // The processor repeats the guard under its writer lock, covering a host
+    // restore that begins after the editor's final check but before the drop.
+    reset();
+    const auto staleRevision = processor.getSnapshotRevision();
+    processor.recallSlot(0);
+    changes.reset();
+    check(!processor.tryMoveStage(0, 7, staleRevision, original)
+        && processor.getStageOrder() == original && changes.state == 0 && changes.parameters == 0,
+        "A stale snapshot revision committed a drop or notified the host");
+    auto obsoleteOrder = original;
+    std::swap(obsoleteOrder[0], obsoleteOrder[1]);
+    check(!processor.tryMoveStage(0, 7, processor.getSnapshotRevision(), obsoleteOrder)
+        && processor.getStageOrder() == original && changes.state == 0 && changes.parameters == 0,
+        "An obsolete route committed a drop or notified the host");
+    check(!processor.tryMoveStage(2, 2, processor.getSnapshotRevision(), original)
+        && processor.getStageOrder() == original && changes.state == 0 && changes.parameters == 0,
+        "A guarded no-op drop notified the host");
+
+    reset();
+    begin(0); mouse(edge(true), true);
+    processor.moveStage(2, 3);
+    const auto externallyChanged = processor.getStageOrder();
+    const auto afterExternalMove = changes.state.load();
+    mouse(edge(true), false);
+    check(processor.getStageOrder() == externallyChanged && changes.state == afterExternalMove,
+          "A pending drag overwrote an intervening route change");
+
+    reset();
+    begin(0); mouse(edge(true), true);
+    check(processor.renameCurrentPreset("Replacement sound", message), "Could not set up named-sound replacement");
+    const auto afterRename = changes.state.load();
+    mouse(edge(true), false);
+    check(processor.getStageOrder() == original && changes.state == afterRename,
+          "A pending drag survived replacement of its named sound");
+
+    // The retained buttons remain useful from the keyboard. Enter dispatches
+    // JUCE's normal asynchronous click, so exercise its message loop once here.
+    reset();
+    stageButtons()[2]->onClick();
+    auto earlierAction = earlier->onClick;
+    auto laterAction = later->onClick;
+    bool earlierWorked = false, laterAccepted = false, laterDispatched = false;
+    earlier->onClick = [&] {
+        earlierAction();
+        auto expected = original;
+        std::swap(expected[1], expected[2]);
+        earlierWorked = processor.getStageOrder() == expected;
+        later->grabKeyboardFocus();
+        laterAccepted = later->hasKeyboardFocus(false)
+            && peer->handleKeyPress(juce::KeyPress(juce::KeyPress::returnKey));
+    };
+    later->onClick = [&] {
+        laterAction();
+        laterDispatched = true;
+        juce::MessageManager::getInstance()->stopDispatchLoop();
+    };
+    struct DispatchTimeout final : juce::Timer {
+        void timerCallback() override { stopTimer(); juce::MessageManager::getInstance()->stopDispatchLoop(); }
+    } timeout;
+    earlier->grabKeyboardFocus();
+    check(earlier->hasKeyboardFocus(false) && peer->handleKeyPress(juce::KeyPress(juce::KeyPress::returnKey)),
+          "Earlier is not keyboard accessible");
+    timeout.startTimer(3000);
+    juce::MessageManager::getInstance()->runDispatchLoop();
+    timeout.stopTimer();
+    earlier->onClick = std::move(earlierAction);
+    later->onClick = std::move(laterAction);
+    check(earlierWorked && laterAccepted && laterDispatched && processor.getStageOrder() == original && changes.state == 2,
+          "Keyboard Earlier/Later did not use the existing reorder path");
+    check(changes.parameters == 0, "Retained move buttons wrote unrelated parameters");
+    std::cout << "PASS: drag handles, both directions/sizes, insertion preview, threshold/clicks, no-op and cancelled drops, preset-change cancellation, host notifications, saved routes and retained keyboard buttons ("
+              << checkCount - firstCheck << " assertions)\n";
+}
+
 int main() {
     try {
         juce::ScopedJuceInitialiser_GUI gui;
@@ -346,6 +624,7 @@ int main() {
         verifyKeys(processor, *editor, hostControl);
         verifyPresets(processor, *editor);
         verifyPresetTabs(processor, *editor);
+        verifyStageReordering(processor, *editor);
         processor.releaseResources();
         std::cout << "PASS: editor construction/showing preserves host focus (" << checkCount << " total assertions)\n";
         return 0;

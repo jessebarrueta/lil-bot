@@ -1,6 +1,6 @@
 # Portable sound and bank files
 
-Updated for **Amp Playground 0.1.0-alpha.5**. The browser playground and
+Updated for **Amp Playground 0.1.0-alpha.6**. The browser playground and
 native Live/Studio plug-ins export format version 2 and also import the
 version 1 files introduced in alpha.3. A file
 contains settings and names; it does not contain a recording or an impulse
@@ -235,6 +235,11 @@ stable. `tone.mode` is appended as host parameter 65 with a newer AU version
 hint. Older DAW state without this parameter restores Blend; old sessions do
 not have their saved A/B audio reinterpreted as Single.
 
+Alpha.6's native stage drag/drop changes the existing saved stage order; it
+does not add parameters or change the portable format. The same order is
+retained in the active tab, DAW state, sounds and banks. Alpha.4 remains the
+minimum version for reading new format version 2 files.
+
 ## Developer verification
 
 The JavaScript codec and the native `PresetFile` codec each validate the
@@ -254,6 +259,6 @@ On Windows with a Visual Studio build, use
 checks against the just-built executable on all three platforms. See
 [VALIDATION.md](VALIDATION.md) for evidence and the limits of the checks.
 
-Every public alpha.5 ZIP includes this document. The release-preparation
+Every public alpha.6 ZIP includes this document. The release-preparation
 script compares it with the exact source revision before publishing the
 packages and their SHA-256 checksums.

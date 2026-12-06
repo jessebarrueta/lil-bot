@@ -426,7 +426,7 @@ juce::String AmpAudioProcessor::getDiagnosticReport() const {
     const auto camera = companion->getState();
     juce::String report;
     report << "Amp Playground diagnostic report\n"
-           << "Version: 0.1.0-alpha.5\n"
+           << "Version: 0.1.0-alpha.6\n"
            << "Product: " << getName() << "\n"
            << "OS: " << juce::SystemStats::getOperatingSystemName() << "\n"
            << "Host: " << juce::PluginHostType().getHostDescription() << "\n"
@@ -445,10 +445,21 @@ juce::String AmpAudioProcessor::getSlotName(int index) const {
 }
 amp::Order AmpAudioProcessor::getStageOrder() const noexcept { return amp::decodeOrder(orderBits.load(std::memory_order_acquire)); }
 void AmpAudioProcessor::moveStage(int from, int to) {
-    if (from < 0 || from >= 8 || to < 0 || to >= 8 || from == to) return;
+    moveStageImpl(from, to, 0, nullptr);
+}
+bool AmpAudioProcessor::tryMoveStage(int from, int to, std::uint64_t expectedRevision, const amp::Order& expectedOrder) {
+    return moveStageImpl(from, to, expectedRevision, &expectedOrder);
+}
+bool AmpAudioProcessor::moveStageImpl(int from, int to, std::uint64_t expectedRevision, const amp::Order* expectedOrder) {
+    if (from < 0 || from >= 8 || to < 0 || to >= 8 || from == to) return false;
     {
         std::lock_guard<std::mutex> writer(publicationMutex);
         auto order = getStageOrder();
+        // Host state may be restored from another thread between the editor's
+        // last drag check and this call. Validate and publish under the same lock.
+        if (expectedOrder != nullptr && ((expectedRevision & 1u) != 0u
+            || commandSerial.load(std::memory_order_acquire) != expectedRevision
+            || order != *expectedOrder)) return false;
         const auto stage = order[static_cast<std::size_t>(from)];
         if (from < to) for (int i = from; i < to; ++i) order[static_cast<std::size_t>(i)] = order[static_cast<std::size_t>(i + 1)];
         else for (int i = from; i > to; --i) order[static_cast<std::size_t>(i)] = order[static_cast<std::size_t>(i - 1)];
@@ -464,6 +475,7 @@ void AmpAudioProcessor::moveStage(int from, int to) {
         } else selectedSlot.store(-1);
     }
     updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
+    return true;
 }
 juce::String AmpAudioProcessor::getPresetName() const {
     std::lock_guard<std::mutex> lock(stateMutex);

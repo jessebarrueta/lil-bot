@@ -116,8 +116,12 @@ void protocolAndIsolation() {
     check(commands.size() == 6 && service.getState().candidate == -1, "No hand became clean bypass");
 
     check(request(first, "POST", "/api/event", event(9, 4)).status == 200, "Queue setup failed");
+    const auto oldPage = first;
     first.client = "abcdef0123456789abcdef0123456789";
     connect(first);
+    check(request(oldPage, "POST", "/api/event", "{\"seq\":10,\"kind\":\"disconnect\"}").status == 409,
+          "A reloaded page's late disconnect revoked the replacement client");
+    check(service.getState().connected, "Replacement client lost its connection after an old page closed");
     pump();
     check(commands.size() == 6, "Replaced client dispatched a queued stale command");
     check(request(first, "POST", "/api/event", event(1, 2)).status == 200, "New client sequence did not reset");

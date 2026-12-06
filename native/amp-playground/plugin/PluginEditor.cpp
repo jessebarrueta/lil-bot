@@ -74,9 +74,19 @@ public:
 
     void drawButtonText(juce::Graphics& g, juce::TextButton& b, bool, bool) override {
         const bool selectedTab = b.getToggleState() && b.getProperties().getWithDefault("tab", false);
+        const bool stage = b.getProperties().getWithDefault("chainStage", false);
+        if (stage) {
+            g.setColour(b.getToggleState() ? orange : muted.withAlpha(0.75f));
+            const auto cy = (float)b.getHeight() * 0.5f;
+            for (int row = -1; row <= 1; ++row)
+                for (int column = 0; column < 2; ++column)
+                    g.fillEllipse(7.5f + (float)column * 4.f, cy + (float)row * 4.f - 1.f, 2.f, 2.f);
+        }
         g.setColour((selectedTab ? paper : ink).withAlpha(b.isEnabled() ? 1.f : 0.4f));
         g.setFont(font(b.getProperties().getWithDefault("small", false) ? 11.8f : 13.f, true));
-        g.drawFittedText(b.getButtonText(), b.getLocalBounds().reduced(7, 2), juce::Justification::centred, 1);
+        auto text = b.getLocalBounds().reduced(7, 2);
+        if (stage) text.removeFromLeft(13);
+        g.drawFittedText(b.getButtonText(), text, juce::Justification::centred, 1);
     }
 
     void drawToggleButton(juce::Graphics& g, juce::ToggleButton& button, bool over, bool) override {
@@ -209,6 +219,65 @@ public:
         label.setBounds(9, 1, box.getWidth() - 30, box.getHeight() - 2);
         label.setFont(getComboBoxFont(box));
     }
+};
+
+// Keep a full button-sized drag target while retaining ordinary click selection
+// and JUCE's keyboard/accessibility button behavior below the drag threshold.
+class StageButton final : public juce::TextButton {
+public:
+    StageButton() {
+        getProperties().set("small", true);
+        getProperties().set("chainStage", true);
+        setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+    }
+
+    std::function<void(const juce::MouseEvent&)> onStagePress, onStageDragStart, onStageDragMove, onStageDragEnd;
+    std::function<void()> onStagePressEnd;
+
+    void mouseDown(const juce::MouseEvent& event) override {
+        if (!event.mods.isLeftButtonDown() || event.mods.isPopupMenu()) return;
+        grabKeyboardFocus();
+        pressed = true;
+        dragged = cancelled = false;
+        if (onStagePress) onStagePress(event);
+        juce::TextButton::mouseDown(event);
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override {
+        if (!pressed || cancelled) return;
+        if (!dragged && event.getDistanceFromDragStart() >= 6) {
+            dragged = true;
+            setState(buttonNormal);
+            if (onStageDragStart) onStageDragStart(event);
+        }
+        if (cancelled) return;
+        if (dragged) {
+            if (onStageDragMove) onStageDragMove(event);
+        } else juce::TextButton::mouseDrag(event);
+    }
+
+    void mouseUp(const juce::MouseEvent& event) override {
+        if (!pressed) return;
+        const bool wasDrag = dragged || cancelled;
+        const bool finish = dragged && !cancelled;
+        pressed = dragged = cancelled = false;
+        if (wasDrag) setState(buttonNormal); // A drop must not also click the newly labelled button.
+        const juce::Component::SafePointer<StageButton> safeThis(this);
+        juce::TextButton::mouseUp(event);
+        if (safeThis == nullptr) return;
+        if (finish && onStageDragEnd) onStageDragEnd(event);
+        else if (onStagePressEnd) onStagePressEnd();
+    }
+
+    void cancelDrag() {
+        if (!pressed) return;
+        cancelled = true;
+        dragged = false;
+        setState(buttonNormal);
+    }
+
+private:
+    bool pressed = false, dragged = false, cancelled = false;
 };
 
 juce::String parameterLabel(std::size_t index) {
@@ -528,7 +597,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     std::unique_ptr<juce::FileChooser> fileChooser;
     bool fileDialogOpen = false;
     juce::String autoSoundName, autoBankName;
-    std::array<juce::TextButton, 8> stages;
+    std::array<StageButton, 8> stages;
     juce::TextButton earlier { "Earlier" }, later { "Later" };
     std::array<std::unique_ptr<ParameterControl>, amp::parameterCount> controls;
     std::unique_ptr<EditorSliderAttachment> morphAttachment;
@@ -538,6 +607,10 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     juce::Rectangle<int> headerBounds, bankBounds, modeBounds, morphBounds, pageBounds, leftPanel, rightPanel, chainBounds, footerBounds;
     amp::Order shownOrder = amp::defaultOrder;
     amp::Stage selectedStage = amp::Stage::Synth;
+    amp::Order dragOrder = amp::defaultOrder;
+    int dragSource = -1, dragBoundary = -1, dragEditingSlot = -1;
+    std::uint64_t dragPerformanceSerial = 0, dragSnapshotRevision = 0;
+    juce::String dragPresetName;
     int page = 0;
     bool storing = false;
     bool singleMode = false;
@@ -779,7 +852,6 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         lastAction.setTitle("Current performance sound");
 
         for (int i = 0; i < 8; ++i) {
-            stages[(std::size_t)i].getProperties().set("small", true);
             stages[(std::size_t)i].onClick = [this, i] {
                 selectedStage = processor.getStageOrder()[(std::size_t)i];
                 switch (selectedStage) {
@@ -790,6 +862,26 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
                 }
                 refresh();
             };
+            stages[(std::size_t)i].onStagePress = [this, i](const juce::MouseEvent&) {
+                // A recall between pointer-down and the threshold must invalidate
+                // this press, even if it restores the same name and stage order.
+                dragSnapshotRevision = processor.getSnapshotRevision();
+                dragOrder = processor.getStageOrder();
+                dragSource = i;
+                dragBoundary = -1;
+                dragEditingSlot = processor.getEditingSlot();
+                dragPerformanceSerial = processor.getPerformanceCommandSerial();
+                dragPresetName = currentNamedSound();
+            };
+            stages[(std::size_t)i].onStageDragStart = [this, i](const juce::MouseEvent&) {
+                if (dragSource != i || !stageDragIsCurrent()) { cancelStageDrag(); return; }
+                selectedStage = dragOrder[(std::size_t)i];
+                tooltip.hideTip();
+                refresh();
+            };
+            stages[(std::size_t)i].onStageDragMove = [this](const juce::MouseEvent& event) { updateStageDrag(event); };
+            stages[(std::size_t)i].onStageDragEnd = [this](const juce::MouseEvent& event) { finishStageDrag(event); };
+            stages[(std::size_t)i].onStagePressEnd = [this] { cancelStageDrag(); };
             editor.addAndMakeVisible(stages[(std::size_t)i]);
         }
         earlier.onClick = [this] { moveSelected(-1); };
@@ -837,6 +929,11 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     }
 
     bool keyPressed(const juce::KeyPress& key, juce::Component*) override {
+        if (dragSource >= 0 && key.isKeyCode(juce::KeyPress::escapeKey)) {
+            cancelStageDrag();
+            flashStatus("Effect reorder cancelled.");
+            return true;
+        }
         if (!keyboardToggle.getToggleState() || key.getModifiers().isAnyModifierKeyDown() || !hasPerformanceKeyFocus()) return false;
         for (int command = 0; command <= 5; ++command) {
             if (!key.isKeyCode('0' + command) && !key.isKeyCode(performanceNumpadKeys()[(std::size_t)command])) continue;
@@ -886,17 +983,75 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         else statusTicks = 0;
     }
 
+    bool moveStageTo(int from, int to, bool checkDragContext = false) {
+        const auto order = checkDragContext ? dragOrder : processor.getStageOrder();
+        if (from < 0 || from >= (int)order.size() || to < 0 || to >= (int)order.size() || from == to) return false;
+        const juce::Component::SafePointer<AmpAudioProcessorEditor> safeEditor(&editor);
+        bool moved = true;
+        if (checkDragContext) moved = processor.tryMoveStage(from, to, dragSnapshotRevision, order);
+        else processor.moveStage(from, to);
+        if (safeEditor == nullptr) return true;
+        if (!moved) return false;
+        selectedStage = order[(std::size_t)from];
+        flashStatus(juce::String(amp::stageName(selectedStage)) + " moved to position " + juce::String(to + 1) + ".");
+        refresh();
+        return true;
+    }
+
     void moveSelected(int direction) {
+        cancelStageDrag();
         const auto order = processor.getStageOrder();
         const auto it = std::find(order.begin(), order.end(), selectedStage);
-        if (it == order.end()) return;
-        const auto from = (int)std::distance(order.begin(), it);
-        const auto to = from + direction;
-        if (to >= 0 && to < (int)order.size()) {
-            processor.moveStage(from, to);
-            flashStatus(juce::String(amp::stageName(selectedStage)) + " moved " + (direction < 0 ? "earlier." : "later."));
-            refresh();
+        if (it != order.end()) {
+            const auto from = (int)std::distance(order.begin(), it);
+            moveStageTo(from, from + direction);
         }
+    }
+
+    void cancelStageDrag() {
+        const bool wasDragging = dragSource >= 0;
+        dragSource = dragBoundary = -1;
+        for (auto& stage : stages) stage.cancelDrag();
+        if (wasDragging) editor.repaint(chainBounds.expanded(8, 0));
+    }
+
+    bool stageDragIsCurrent() const {
+        return dragSource >= 0 && (dragSnapshotRevision & 1u) == 0u
+            && processor.getStageOrder() == dragOrder
+            && processor.getEditingSlot() == dragEditingSlot
+            && processor.getPerformanceCommandSerial() == dragPerformanceSerial
+            && currentNamedSound() == dragPresetName
+            && processor.getSnapshotRevision() == dragSnapshotRevision;
+    }
+
+    juce::String currentNamedSound() const {
+        const auto name = processor.getPresetName();
+        return name.endsWith(" *") ? name.dropLastCharacters(2) : name;
+    }
+
+    void updateStageDrag(const juce::MouseEvent& event) {
+        if (dragSource < 0) return;
+        if (!stageDragIsCurrent()) { cancelStageDrag(); return; }
+        const auto position = event.getEventRelativeTo(&editor).position;
+        const auto strip = stages.front().getBounds().getUnion(stages.back().getBounds());
+        int boundary = -1;
+        if (strip.expanded(10, 10).toFloat().contains(position)) {
+            boundary = (int)stages.size();
+            for (int i = 0; i < (int)stages.size(); ++i)
+                if (position.x < (float)stages[(std::size_t)i].getBounds().getCentreX()) { boundary = i; break; }
+        }
+        if (dragBoundary != boundary) {
+            dragBoundary = boundary;
+            editor.repaint(chainBounds.expanded(8, 0));
+        }
+    }
+
+    void finishStageDrag(const juce::MouseEvent& event) {
+        updateStageDrag(event);
+        const auto from = dragSource;
+        const auto to = dragBoundary < 0 ? -1 : dragBoundary - (dragBoundary > from ? 1 : 0);
+        cancelStageDrag();
+        if (!moveStageTo(from, to, true)) refresh();
     }
 
     void setFileButtonsEnabled(bool enabled) {
@@ -1037,6 +1192,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     }
 
     void layout() {
+        cancelStageDrag(); // A resize or mode/page change invalidates the old pointer geometry.
         auto bounds = editor.getLocalBounds().reduced(22, 0);
         const bool compact = editor.getHeight() < 720;
         headerBounds = bounds.removeFromTop(compact ? 70 : 78);
@@ -1184,12 +1340,14 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         morphReadout.setText(juce::String(100 - blend) + "% A  /  " + juce::String(blend) + "% B", juce::dontSendNotification);
         meter.setLevels(processor.getInputPeak(), processor.getOutputPeak());
         shownOrder = processor.getStageOrder();
+        if (dragSource >= 0 && !stageDragIsCurrent()) cancelStageDrag();
         int selectedIndex = 0;
         constexpr const char* stageLabels[] { "Gate", "Compressor", "Synth", "Pitch", "Drive", "Tone", "Delay", "Reverb" };
         for (std::size_t i = 0; i < stages.size(); ++i) {
             stages[i].setButtonText(juce::String((int)i + 1) + "  " + stageLabels[(std::size_t)shownOrder[i]]);
+            stages[i].setTitle("Signal stage " + juce::String(stageLabels[(std::size_t)shownOrder[i]]));
             stages[i].setToggleState(shownOrder[i] == selectedStage, juce::dontSendNotification);
-            stages[i].setTooltip(juce::String(amp::stageName(shownOrder[i])) + ": select, then use Earlier or Later to change its position in both chains.");
+            stages[i].setTooltip(juce::String(amp::stageName(shownOrder[i])) + ": drag to reorder, or click to select and use Earlier / Later. Escape cancels a drag.");
             if (shownOrder[i] == selectedStage) selectedIndex = (int)i;
         }
         earlier.setEnabled(selectedIndex > 0);
@@ -1327,7 +1485,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         g.drawText("Amp playground", 76, 18, 230, 32, juce::Justification::centredLeft);
         g.setColour(muted);
         g.setFont(font(9.5f, true));
-        g.drawText("ENORMOUS BRAIN / QUAD / 0.1.0-alpha.5", 78, 51, 245, 17, juce::Justification::centredLeft);
+        g.drawText("ENORMOUS BRAIN / QUAD / 0.1.0-alpha.6", 78, 51, 245, 17, juce::Justification::centredLeft);
         const auto badge = juce::Rectangle<float>(317.f, 28.f, processor.isStudio() ? 66.f : 53.f, 24.f);
         g.setColour(processor.isStudio() ? sage : paleOrange);
         g.fillRoundedRectangle(badge, 12.f);
@@ -1360,8 +1518,18 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         g.drawText("Signal order", chainBounds.getX(), chainBounds.getY() + 7, 100, 20, juce::Justification::centredLeft);
         g.setFont(font(10.5f));
         g.setColour(muted);
-        g.drawText(singleMode ? "Select a stage, then move it." : "Select a stage, then move it. The same order applies to A + B.",
+        g.drawText(singleMode ? "Drag a stage, or select it and use Earlier / Later." : "Drag a stage, or use Earlier / Later. A + B share the order.",
                     chainBounds.getX() + 108, chainBounds.getY() + 7, chainBounds.getWidth() - 270, 20, juce::Justification::centredLeft);
+        const auto dragTarget = dragBoundary - (dragBoundary > dragSource ? 1 : 0);
+        if (dragSource >= 0 && dragBoundary >= 0 && dragTarget != dragSource) {
+            const auto strip = stages.front().getBounds().getUnion(stages.back().getBounds());
+            const float x = dragBoundary == 0 ? (float)strip.getX() - 3.5f
+                : dragBoundary == (int)stages.size() ? (float)strip.getRight() + 3.5f
+                : (float)(stages[(std::size_t)dragBoundary - 1].getRight() + stages[(std::size_t)dragBoundary].getX()) * 0.5f;
+            g.setColour(orange);
+            g.fillRoundedRectangle(x - 1.5f, (float)strip.getY() - 3.f, 3.f, (float)strip.getHeight() + 6.f, 1.5f);
+            g.fillEllipse(x - 3.f, (float)strip.getY() - 5.f, 6.f, 6.f);
+        }
         g.setColour(line);
         g.drawHorizontalLine(footerBounds.getY(), (float)footerBounds.getX(), (float)footerBounds.getRight());
     }
@@ -1385,8 +1553,14 @@ void AmpAudioProcessorEditor::paint(juce::Graphics& g) { impl->paint(g); }
 void AmpAudioProcessorEditor::resized() { if (impl) impl->layout(); }
 void AmpAudioProcessorEditor::timerCallback() { impl->refresh(); }
 void AmpAudioProcessorEditor::focusLost(FocusChangeType) {
-    if (impl) impl->heldPerformanceKeys.fill(false);
+    if (impl) {
+        impl->heldPerformanceKeys.fill(false);
+        if (!hasKeyboardFocus(true)) impl->cancelStageDrag();
+    }
 }
 void AmpAudioProcessorEditor::focusOfChildComponentChanged(FocusChangeType) {
-    if (impl && !impl->hasPerformanceKeyFocus()) impl->heldPerformanceKeys.fill(false);
+    if (impl) {
+        if (!impl->hasPerformanceKeyFocus()) impl->heldPerformanceKeys.fill(false);
+        if (!hasKeyboardFocus(true)) impl->cancelStageDrag();
+    }
 }

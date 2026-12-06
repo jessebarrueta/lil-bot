@@ -178,6 +178,11 @@ JUCE's existing AU resource declarations are retained. A host that prohibits
 local listeners may reject companion startup; the native controls remain
 available and the connection error is reported in the editor.
 
+The companion connects its manual controls independently of the optional
+camera module. **Retry connection** explicitly retries a failed connection;
+the page reports why camera controls are disabled. The camera module loads
+only after **Enable camera**, and a successful reconnect never starts capture.
+
 ```sh
 python3 scripts/package.py build --output-dir packages
 ```
@@ -226,7 +231,7 @@ a push to `feat/amp-native-plugin` whose head commit includes `[publish-alpha]`.
 It verifies each downloaded package's source commit, clean source flag, JUCE
 pin, module hashes, and matching alpha licence/notices and preset-format
 documentation before naming the downloads
-`Amp_Playground_0.1.0-alpha.5_{macOS,Windows,Linux}.zip`. The internal plug-in
+`Amp_Playground_0.1.0-alpha.6_{macOS,Windows,Linux}.zip`. The internal plug-in
 version remains `0.1.0`. The release includes `SHA256SUMS.txt` and links its exact
 source revision and validation run. Public Mac packages must also have
 verified Developer ID signing, accepted notarization, stapled tickets, and
@@ -238,12 +243,17 @@ Alpha.4 added the `tone.mode` host parameter after the 64 previously released
 parameters. Their IDs, indices, ranges and AU version hints remain unchanged;
 the new parameter uses its own newer AU version hint. The numeric product
 version and intermediate package roots stay `0.1.0`, while the public archive
-names and notices identify `0.1.0-alpha.5`. New portable files use format
+names and notices identify `0.1.0-alpha.6`. New portable files use format
 version 2; version 1 imports remain supported. See
 [PRESET_FILES.md](PRESET_FILES.md) for the parameter contract and migration.
 Alpha.5 retains those 65 host parameters and the same sound/session formats.
 Its changes address macOS bundle sealing, signed distribution, installer
 diagnostics, and validation of actual Audio Unit editors after ZIP extraction.
+Alpha.6 retains that contract and the same signing gates. It adds native
+stage drag/drop with the existing Earlier/Later controls, plus explicit
+companion connection retry and on-demand camera-module loading. A valid drop
+commits one route change; cancelled or stale drags commit none. See
+[VALIDATION.md](VALIDATION.md) for candidate checks and recorded release evidence.
 
 ## Official references
 

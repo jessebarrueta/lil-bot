@@ -1,6 +1,6 @@
 # Amp Playground — native plug-ins
 
-**Version 0.1.0-alpha.5 · ALPHA / PRE-RELEASE**
+**Version 0.1.0-alpha.6 · ALPHA / PRE-RELEASE**
 
 The native instrument from Enormous Brain's Amp Playground: two independent
 guitar effect chains, five editable presets with Single/Blend modes, a
@@ -81,8 +81,12 @@ key, external service or camera. It also processes an existing guitar region.
   or deliberately capture the current result of DAW automation.
 - **Effects / Synth voice / Synth shape / Pitch / Dynamics:** edit each side
   independently in Blend, or edit the single A chain in Single, with shared
-  gate and compressor settings. The eight-stage
-  strip moves stages earlier or later; a gate after reverb can chop its tail.
+  gate and compressor settings. Drag a stage in the eight-stage signal strip
+  to its new position, or select it and use **Earlier / Later**. The insertion
+  marker previews the move; the sound's order changes once on a valid drop.
+  Drop outside the strip or press **Escape** to cancel. A change to the active
+  preset or route also cancels an unfinished drag. A gate after reverb can
+  chop its tail.
 - **Clean comparison:** skips the effect chains but retains the input trim,
   final peak shaping and output control. The DAW's own bypass is separate,
   unity-gain dry audio with the product's fixed alignment delay.
@@ -138,10 +142,16 @@ See [PRESET_FILES.md](docs/PRESET_FILES.md) for the file format and workflow.
 ### Camera gestures and keyboard control
 
 Open the native **Camera / keys** page and open the camera companion. It
-opens a local page in your system browser. Enable the camera there and grant
-the browser's camera permission when requested. The camera is optional and
-starts only after you enable it; loading a session or scanning the plug-in
-does not turn it on.
+opens a local page in your system browser. Wait for **Connected**, then choose
+**Enable camera** and grant the browser's camera permission when requested.
+If connection fails, use **Retry connection**; the page explains why camera
+controls are unavailable. If the plug-in session has ended, reopen the
+companion from that plug-in instance.
+
+The camera is optional. Its controller loads only when you choose **Enable
+camera**, and reconnecting does not restart capture. Opening the companion,
+loading a session, or scanning the plug-in does not turn it on. Manual controls
+can connect even if the optional camera controller cannot load.
 
 | Control | Action |
 | --- | --- |

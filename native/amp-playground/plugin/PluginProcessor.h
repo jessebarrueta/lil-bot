@@ -47,10 +47,14 @@ public:
     // Invalid commands and calls from other threads leave the sound unchanged.
     bool applyPerformanceControl(int command);
     std::uint64_t getPerformanceCommandSerial() const noexcept { return performanceCommandSerial.load(std::memory_order_acquire); }
+    // Complete sound/state publication revision. Odd while a snapshot is being applied.
+    std::uint64_t getSnapshotRevision() const noexcept { return commandSerial.load(std::memory_order_acquire); }
     CameraCompanion& cameraCompanion() noexcept;
     juce::String getSlotName(int index) const;
     amp::Order getStageOrder() const noexcept;
     void moveStage(int from, int to);
+    // Commit a drag only while its captured sound and route are still current.
+    bool tryMoveStage(int from, int to, std::uint64_t expectedRevision, const amp::Order& expectedOrder);
     juce::String getPresetName() const;
     // Portable files exclude local output level and Clean comparison.
     // Import/rename are message-thread operations; export is read-only.
@@ -68,6 +72,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout makeParameterLayout();
     amp::Snapshot readSnapshot() const noexcept;
     void publishSnapshot(const amp::Snapshot&, const juce::String& name, int slot, bool replaceSlot = false);
+    bool moveStageImpl(int from, int to, std::uint64_t expectedRevision, const amp::Order* expectedOrder);
     void process(juce::AudioBuffer<float>&, bool hostBypassed);
     struct Slot { amp::Snapshot snapshot; juce::String name; };
     std::array<std::atomic<float>*, amp::parameterCount> rawParameters {};

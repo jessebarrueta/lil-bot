@@ -1,15 +1,34 @@
-# Amp Playground 0.1.0-alpha.5
+# Amp Playground 0.1.0-alpha.6
 
 **ALPHA / PRE-RELEASE**
+
+## New in alpha.6
+
+- **Drag to reorder your signal chain.** Move any of the eight stages using
+  its drag handle and insertion marker. **Earlier / Later** remain available.
+  The order changes once when you drop; dropping outside the strip or pressing
+  **Escape** cancels. Changing the active preset or route also cancels a
+  pending drag, so it cannot overwrite a different sound.
+- **Clearer camera connection controls.** The companion explains why
+  **Enable camera** is unavailable and offers **Retry connection** after a
+  failed connection. Reopen the companion from the plug-in if its session
+  has ended.
+- **Camera loading is optional.** Manual controls connect without waiting
+  for the camera module. The module loads only after **Enable camera**;
+  opening the companion or retrying its connection never starts capture.
+
+The five editable preset tabs, Single/Blend modes, saved sound files and host
+parameter IDs are unchanged. See **docs/VALIDATION.md** for the candidate's
+current checks; alpha.5's results do not validate this new source revision.
 
 The public macOS package is gated on Developer ID signing, accepted Apple
 notarization, stapled tickets, and verification of the extracted archive.
 Publication requires the matching source revision to pass every platform's
 build and validation checks; the release links that revision and workflow run.
 
-## macOS installation and editor checks
+## macOS installation fixes retained from alpha.5
 
-This update addresses the bundle-integrity gaps found after the alpha.4
+Alpha.5 addressed the bundle-integrity gaps found after the alpha.4
 download was installed on a Mac. Both Audio Units and VST3 bundles are now
 sealed after their resources and manifests are complete. Installation rejects
 an incomplete or damaged bundle before replacing any installed copy.
@@ -23,7 +42,7 @@ an incomplete or damaged bundle before replacing any installed copy.
   Existing plug-ins are still backed up. The installer does not remove
   quarantine, alter Gatekeeper/SIP, reset other plug-ins, or repair signatures
   on a user's installed copy.
-- A new macOS host test installs the extracted package and loads the actual
+- The macOS host test installs the extracted package and loads the actual
   Live and Studio **Audio Unit Cocoa editors**, in mono and stereo. It checks
   view creation, drawing, and the initialization lifecycle, and saves native
   screenshots in the validation artifact. This closes a gap left by the
@@ -32,13 +51,16 @@ an incomplete or damaged bundle before replacing any installed copy.
   the AU is not declared sandbox-safe. Its optional camera companion uses a
   local listener. Developer ID signing and notarization do not change that
   host permission. See **docs/MACOS_DISTRIBUTION.md**.
-- The camera companion now shows the current alpha version in its header and
+- The camera companion shows the current alpha version in its header and
   footer. Its previously stale label did not identify the native build reliably.
 
-These changes do not establish the cause of every blank Logic window or prove
-compatibility with the user's particular Logic/macOS version. The corrected
-download still needs a hands-on Logic installation check; the native host test
-does not reproduce Logic's sandbox or Gatekeeper prompts.
+The published alpha.5 passed its matching three-platform CI run, including
+signed and notarized macOS packaging and installed AU editor checks. Jesse
+subsequently reported no installation errors and showed the full Live editor
+in Logic. That confirms his alpha.5 installation/editor outcome; it does not
+establish the original blank window's cause or physical-camera recognition.
+The exact cause of the disabled camera control remains unknown. See
+**docs/VALIDATION.md** for the recorded source revision and workflow run.
 
 ## Presets and controls retained from alpha.4
 

@@ -1,8 +1,10 @@
-import { createGestureCamera } from '/amps/playground/camera.js';
-
 const $ = id => document.getElementById(id);
 const commandButtons = [...document.querySelectorAll('[data-command]')];
 const session = new URLSearchParams(location.hash.slice(1)).get('session') || '';
+const validSession = /^[a-f0-9]{64}$/i.test(session);
+// Keep the launch secret in memory. An explicit retry restores only the fragment
+// for the next page load; it never enters a request URL or persistent storage.
+if (validSession) history.replaceState(null, '', location.pathname + location.search);
 const clientId = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 let connected = false;
 let closed = false;
@@ -14,6 +16,9 @@ let eventTimer = 0;
 let sending = false;
 let activeEvent = null;
 let cameraRequested = false;
+let cameraRequestId = 0;
+let camera = null;
+let cameraLoading = null;
 let lastCommandSerial = -1;
 let lastTelemetryAt = 0;
 let pendingStatus = null;
@@ -29,6 +34,17 @@ function renderConnection(state, message) {
   commandButtons.forEach(button => { button.disabled = !connected; });
   $('camera-toggle').disabled = !connected;
   $('disconnect').disabled = !connected;
+  $('retry-connection').hidden = connected || state === 'connecting' || !validSession;
+  if (!connected) {
+    $('camera-status').dataset.error = 'false';
+    setText($('camera-status'), state === 'connecting'
+      ? 'Waiting for the plug-in connection before the camera can be enabled.'
+      : validSession
+        ? 'Camera is off while the plug-in is disconnected. Retry the connection above, or reopen the companion from the plug-in.'
+        : 'Open this companion from Camera / keys in the plug-in to enable its camera controls.');
+  } else if (!cameraRequested && !camera?.active) {
+    setText($('camera-status'), 'Camera is off. Choose Enable camera to request access in your browser. Number keys and buttons are ready.');
+  }
 }
 
 function applyState(state) {
@@ -55,12 +71,18 @@ async function request(path, body, { client = true, keepalive = false } = {}) {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       cache: 'no-store', credentials: 'omit', signal: controller.signal, keepalive,
     });
-    if (!response.ok) throw new Error(response.status === 401 || response.status === 409
-      ? 'This session ended or another companion connected. Reopen it from the plug-in.'
-      : 'The plug-in connection was lost. Reopen the companion from the plug-in.');
+    if (!response.ok) throw new Error(response.status === 401
+      ? 'This session has expired. Reopen the companion from the plug-in.'
+      : response.status === 409
+        ? 'This companion was disconnected or replaced. Retry connection to reconnect to this plug-in.'
+        : `The local plug-in connection failed (HTTP ${response.status}). Reopen the companion from the plug-in, or retry the connection.`);
     const result = await response.json();
     if (result.ok !== true) throw new Error('The plug-in did not accept the connection. Reopen the companion.');
     return result;
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('The plug-in did not respond in time. Keep your DAW open, then retry the connection.');
+    if (error.name === 'TypeError') throw new Error('Could not reach the local plug-in. Keep your DAW open, then retry the connection.');
+    throw error;
   } finally { clearTimeout(timeout); }
 }
 
@@ -73,7 +95,8 @@ function lostConnection(message) {
   commands.length = 0;
   pendingStatus = pendingCandidate = null;
   cameraRequested = false;
-  camera.stop();
+  cameraRequestId += 1;
+  camera?.stop();
   renderConnection('disconnected', message || 'Disconnected. Reopen the companion from the plug-in.');
   setText($('last-action'), 'Controls are disconnected. Your current sound stays in the plug-in.');
   commandButtons.forEach(button => { button.dataset.active = 'false'; });
@@ -152,7 +175,7 @@ function enqueueStatus(state, message) {
   scheduleEvents();
 }
 
-const camera = createGestureCamera({
+const cameraCallbacks = {
   video: $('camera-video'), canvas: $('camera-overlay'),
   onGesture: enqueueCommand,
   onStatus: ({ state, message }) => {
@@ -175,20 +198,47 @@ const camera = createGestureCamera({
     pendingCandidate = { kind: 'candidate', gesture: gesture == null ? -1 : gesture, progress: Math.max(0, Math.min(1, progress)) };
     scheduleEvents();
   },
-});
+};
+
+async function loadCamera() {
+  if (camera) return camera;
+  if (!cameraLoading) {
+    cameraLoading = (async () => {
+      const { createGestureCamera } = await import('/amps/playground/camera.js');
+      // Camera controls are optional. A module failure must not prevent the
+      // authenticated connection or the number-key/button controls from working.
+      if (closed) return null;
+      camera = createGestureCamera(cameraCallbacks);
+      return camera;
+    })();
+  }
+  try { return await cameraLoading; }
+  finally { cameraLoading = null; }
+}
 
 $('camera-toggle').addEventListener('click', async () => {
   if (!connected || closed) return;
-  if (cameraRequested || camera.active) { cameraRequested = false; camera.stop(); return; }
-  cameraRequested = true;
-  try {
-    const started = await camera.start();
-    if (!started) cameraRequested = false;
-    if (!connected || closed) camera.stop();
-  } catch {
+  const requestId = ++cameraRequestId;
+  if (cameraRequested || camera?.active) {
     cameraRequested = false;
-    camera.stop();
-    setText($('camera-status'), 'Camera could not start. Your number keys and buttons still work.');
+    if (camera) camera.stop();
+    else cameraCallbacks.onStatus({ state: 'off', message: 'Camera off.' });
+    return;
+  }
+  cameraRequested = true;
+  cameraCallbacks.onStatus({ state: 'loading', message: 'Getting camera controls ready…' });
+  try {
+    const controller = await loadCamera();
+    if (!controller || requestId !== cameraRequestId || !connected || closed) return;
+    const started = await controller.start();
+    if (requestId !== cameraRequestId) return;
+    if (!started) cameraRequested = false;
+    if (!connected || closed) controller.stop();
+  } catch {
+    if (requestId !== cameraRequestId || !connected || closed) return;
+    cameraRequested = false;
+    camera?.stop();
+    cameraCallbacks.onStatus({ state: 'error', message: 'Camera controls could not load. Choose Enable camera to try again. Your number keys and buttons still work.' });
   }
 });
 
@@ -219,8 +269,9 @@ async function disconnect() {
   commands.length = 0;
   pendingStatus = pendingCandidate = null;
   cameraRequested = false;
-  camera.stop();
-  renderConnection('disconnected', 'Disconnected. Reopen the companion from the plug-in for another session.');
+  cameraRequestId += 1;
+  camera?.stop();
+  renderConnection('disconnected', 'Disconnected. Retry connection, or reopen the companion from the plug-in.');
   setText($('last-action'), 'Controls are disconnected.');
   try {
     if (activeEvent) await activeEvent;
@@ -228,14 +279,21 @@ async function disconnect() {
   } catch { /* Already revoked by the plug-in; its heartbeat expires this client. */ }
 }
 $('disconnect').addEventListener('click', disconnect);
+$('retry-connection').addEventListener('click', () => {
+  if (connected || closed || !validSession) return;
+  // Reload creates a new client ID. Late requests from this page cannot revoke
+  // or control that new client, and camera capture never resumes automatically.
+  history.replaceState(null, '', `#session=${session}`);
+  location.reload();
+});
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && connected) { clearTimeout(polling); pollState(); }
 });
-window.addEventListener('pagehide', () => { disconnect(); closed = true; camera.dispose(); });
+window.addEventListener('pagehide', () => { disconnect(); closed = true; cameraRequestId += 1; camera?.dispose(); });
 
 async function connect() {
-  if (!/^[a-f0-9]{64}$/i.test(session)) {
+  if (!validSession) {
     renderConnection('disconnected', 'Open this companion from the Camera / keys page in your Amp Playground plug-in.');
     return;
   }
@@ -250,4 +308,6 @@ async function connect() {
     pollState();
   } catch (error) { if (run === generation) lostConnection(error.message); }
 }
+renderConnection('connecting', 'Connecting to your Amp Playground instance…');
+$('startup-help').hidden = true;
 connect();

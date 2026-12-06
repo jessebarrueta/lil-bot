@@ -4,31 +4,60 @@ This record separates measured DSP behavior from host validation and real
 monitoring performance. A passing result applies to the tested source revision;
 a workflow definition or an earlier development run is not final-release proof.
 
-## Alpha.5 release gates and provenance
+## Alpha.6 candidate: validation in progress
 
-Alpha.5 adds the corrected macOS distribution path. Its core product
-version stays `0.1.0`; host parameter IDs, DSP behavior, portable format version
-2, and compatibility with alpha.4 sessions and sound files are unchanged.
-The visible plug-in/diagnostic/companion labels and public archive/tag names
-identify `0.1.0-alpha.5`.
+Alpha.6 adds native drag/drop for the eight signal stages, retaining
+Earlier/Later, and improves the camera companion's connection retry and
+disabled-control explanations. Camera-module loading is deferred until an
+explicit Enable camera action; opening or reconnecting never starts capture.
+The numeric product version stays `0.1.0`, all 65 host parameters remain
+unchanged, and portable format version 2 still works with alpha.4 or later.
+Visible version labels and public archive/tag names identify `0.1.0-alpha.6`.
 
-Before publication, the exact alpha.5 source revision must pass all platform
-gates, strict signatures on all four macOS bundles, an accepted Apple
-notarization submission, ticket validation,
-ZIP extraction/integrity verification, and the installed AU Cocoa editor test.
+- **Passed locally:** all 164 browser/companion JavaScript tests, including
+  29 targeted camera tests covering the classifier/controller and connection
+  lifecycle. The new retry, disabled-state and on-demand camera loading cases
+  pass. All 12 release/macOS distribution-script tests also pass.
+- **Pending:** native drag/editor tests and the exact alpha.6 source revision's
+  three-platform build, host, package and release gates. Added regression
+  tests are not a recorded pass until that matching validation completes.
+- **Not established:** physical-camera recognition or the precise cause of
+  the disabled camera control Jesse saw. Better connection feedback and retry
+  do not establish that cause or prove successful capture on his Mac.
 
-Use the published release's exact source-commit and CI-run links to inspect
-the results for that revision. Every archive includes `BuildManifest.json`
-with its source commit, clean-source flag, pinned dependency revision, and
-executable hashes. The macOS manifest additionally records the Developer ID
-signature type, accepted notarization submission ID, and verified stapling and
-archive round-trip results. Release preparation rejects absent or incomplete
-evidence; an earlier development build or this list of requirements is not a
-substitute. The matching CI artifacts retain the notarization reports and
-native editor images, while `SHA256SUMS.txt` identifies the published ZIPs.
+Publication still requires every platform's gates, Developer ID signatures
+on all four macOS bundles, accepted Apple notarization, verified stapled
+tickets, ZIP extraction/integrity checks, and actual installed AU Cocoa views.
+The alpha.5 results below apply to alpha.5; they do not validate alpha.6.
 
-The user's Logic installation and listening check remains a separate result;
-the AU Cocoa host test does not reproduce Logic's sandbox or Gatekeeper UI.
+## Alpha.5: published automated evidence and Logic installation
+
+Release source
+[`84422c02233ab0d22c3c71f2683ce962d09ee520`](https://github.com/jessebarrueta/lil-bot/commit/84422c02233ab0d22c3c71f2683ce962d09ee520)
+passed [CI run 47585509272](https://github.com/jessebarrueta/lil-bot/actions/runs/47585509272)
+and was published as alpha.5. All three platform build jobs passed. The macOS
+job verified Developer ID signatures, an **Accepted** Apple notarization
+submission, stapled tickets and the extracted archive. It installed that
+package and exercised the actual Live and Studio AU Cocoa editors in mono
+and stereo. These are completed alpha.5 results, separate from the earlier
+failed distribution runs below.
+
+Jesse subsequently reported **no installation errors** with alpha.5, and his
+Logic screenshot showed the **full Amp Playground Live editor**. This records
+a successful installation/editor check on his Mac. It is not a physical-camera,
+listening-quality or audio-interface latency test, and it does not identify the
+original blank Studio window's cause. The camera control's disabled state
+remains under investigation; its exact cause is unknown.
+
+Each published archive includes `BuildManifest.json` with its source commit,
+clean-source flag, pinned dependency revision and executable hashes. The
+macOS manifest records the Developer ID signature type, accepted notarization
+submission ID, verified stapling and archive round-trip results. Matching CI
+artifacts retain notarization reports and native editor images;
+`SHA256SUMS.txt` identifies the published ZIPs. Release preparation rejects
+absent or incomplete evidence. The AU Cocoa host test does not reproduce
+Logic's sandbox or Gatekeeper UI; Jesse's installation result is recorded
+separately above.
 
 ## macOS downloaded-install investigation — 2026-12-05
 
@@ -54,10 +83,10 @@ installation and editor testing. No view-test pass is claimed by that run.
 
 New checks cover source/install/archive signature integrity and actual installed
 AU Cocoa view loading and rendering. Public Mac releases from alpha.5 require real
-Developer ID signatures and accepted/stapled notarization. These new checks need
-their own matching CI evidence; they are not retroactive alpha.4 passes. Actual
-Logic behavior after installing the corrected signed package remains to be
-confirmed on the user's Mac. See [MACOS_DISTRIBUTION.md](MACOS_DISTRIBUTION.md).
+Developer ID signatures and accepted/stapled notarization. The matching alpha.5
+CI evidence and Jesse's later successful Logic installation/editor result are
+recorded above; they are not retroactive alpha.4 passes. See
+[MACOS_DISTRIBUTION.md](MACOS_DISTRIBUTION.md).
 
 ## Alpha.4 editable presets: published automated evidence
 
@@ -102,7 +131,8 @@ The automated tests cover the following new behavior:
   remain separate hands-on checks. The subsequent Logic report is recorded above.
 
 The historical evidence below applies only to its recorded earlier versions.
-It does not validate alpha.4's mode, editing or migration changes.
+It does not validate alpha.4's mode, editing or migration changes, or later
+release updates.
 
 ## Alpha.3 preset portability: historical development evidence and gates
 
@@ -133,9 +163,10 @@ earlier passes. Publication is gated on:
   matching release notices and `docs/PRESET_FILES.md`.
 
 Use the actual matching workflow results to establish which final-snapshot
-gates passed. Logic on Jesse's Mac, physical guitar/interface round-trip
-measurements, physical-camera recognition and a full manual browser/native
-listening pass remain separate checks. No alpha.3 editor screenshot or
+gates passed. For this alpha.3 snapshot, Logic on Jesse's Mac, physical
+guitar/interface round-trip measurements, physical-camera recognition and a
+full manual browser/native listening pass were separate checks. No alpha.3
+editor screenshot or
 end-to-end host result is implied by the alpha.2 record below.
 
 ## Alpha.2 development record
@@ -208,6 +239,9 @@ under-10-ms added-processing target and variable synth response remain
 separate measurements.
 
 ## Native wrapper and platform gates
+
+This section records the alpha.2 development snapshot. The alpha.5 section
+above records the later signing, installed AU editor and Jesse's Logic results.
 
 The wrapper tests exercise all 64 automatable IDs and AU version hints,
 mono/stereo bus layouts, complete session and five-slot restore, routing,
