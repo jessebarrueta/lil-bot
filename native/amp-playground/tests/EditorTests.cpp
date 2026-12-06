@@ -356,6 +356,14 @@ static void verifyStageReordering(AmpAudioProcessor& processor, juce::AudioProce
     check(peer != nullptr, "Stage reordering needs a real editor peer");
     auto mouseTime = juce::Time::currentTimeMillis();
     auto mouse = [&](juce::Point<float> position, bool down) {
+        // JUCE's mouse hover checks read the live OS cursor, not the last
+        // peer-injected position. Keep both aligned so sub-threshold button
+        // drags exercise the same hit testing as a real desktop mouse.
+        auto source = juce::Desktop::getInstance().getMainMouseSource();
+        const auto screenPosition = editor.localPointToGlobal(position);
+        source.setScreenPosition(screenPosition);
+        check(source.getScreenPosition().getDistanceFrom(screenPosition) <= 1.5f,
+              "The mouse fixture could not position the desktop cursor");
         const auto withinPeer = peer->getComponent().getLocalPoint(&editor, position);
         peer->handleMouseEvent(juce::MouseInputSource::mouse, withinPeer,
                               juce::ModifierKeys(down ? juce::ModifierKeys::leftButtonModifier : 0),
