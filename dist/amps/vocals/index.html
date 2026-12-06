@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eee8dc">
+  <meta name="description" content="A small studio for a bigger vocal sound. Tune your voice, blend in a synth, and export a WAV — all in your browser.">
+  <title>Vocal Playground Studio · Enormous Brain</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="../"><span class="brand-mark" aria-hidden="true">eb.</span> ENORMOUS BRAIN</a>
+    <a class="back-link" href="../">← Amp family</a>
+  </header>
+  <main>
+    <div class="intro">
+      <div><p class="eyebrow">A SMALL STUDIO FOR A BIGGER SOUND</p><h1>Your voice. <em>A little otherworldly.</em></h1></div>
+      <p>Find a sound, make it yours.<br>Pitch correction + voice-driven synth.</p>
+    </div>
+    <section class="console" aria-label="Vocal Playground Studio">
+      <div class="console-header">
+        <div class="product-name"><span class="orange-dot" aria-hidden="true"></span><h2>Vocal Playground <span>Studio</span></h2></div>
+        <span class="edition">BROWSER ALPHA · 01</span>
+      </div>
+      <div class="source-section">
+        <div class="source-info">
+          <p class="eyebrow">01 / THE TAKE</p>
+          <label class="drop-zone" id="drop-zone" for="audio-file">
+            <span class="upload-icon" aria-hidden="true">↥</span>
+            <strong id="source-name">Drop in your dry vocal</strong>
+            <span id="source-detail">or choose an audio file</span>
+          </label>
+          <input class="file-input" id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac,.ogg" aria-label="Choose a vocal audio file">
+          <p class="source-help">Mono or stereo · up to 3 min / 64 MB<br>Files stay on your device.</p>
+          <button class="text-button" id="demo" type="button">Try a synthetic test phrase ↗</button>
+        </div>
+        <div class="player">
+          <div class="player-heading"><span id="clip-label">YOUR TAKE GOES HERE</span><span id="clip-info">LOCAL AUDIO</span></div>
+          <div class="waveform"><canvas id="waveform" aria-hidden="true"></canvas><div id="waveform-empty">A voice. A preset. A new possibility.</div></div>
+          <label class="sr-only" for="seek">Playback position</label>
+          <input type="range" id="seek" min="0" max="1" step="0.01" value="0" disabled>
+          <div class="transport">
+            <button id="play" class="play-button" type="button" disabled><span id="play-icon" aria-hidden="true">▶</span><span id="play-label">Play</span></button>
+            <span class="time"><span id="position">0:00</span> / <span id="duration">0:00</span></span>
+            <label class="check"><input id="loop" type="checkbox" checked> Loop</label>
+            <label class="compare check"><input id="original" type="checkbox" disabled> Hear original</label>
+          </div>
+          <div class="status-line"><span id="status" role="status" aria-live="polite">Start with a dry, solo vocal or the test phrase.</span><button id="render" class="text-button" type="button" hidden>Retry render</button></div>
+          <progress id="progress" value="0" max="1" aria-label="Processing audio" hidden></progress>
+        </div>
+      </div>
+      <div class="sound-section">
+        <div class="section-label"><p class="eyebrow">02 / FIND YOUR SOUND</p><span id="preset-label">SOFT FOCUS</span></div>
+        <div id="presets" class="presets" aria-label="Sound presets"></div>
+        <p id="preset-description" class="preset-description">Gentle correction. Your voice stays in front.</p>
+        <div class="modules">
+          <section class="module tuning">
+            <div class="module-title"><h3><span class="module-icon" aria-hidden="true">↗</span> Tune</h3><label class="check"><input id="tune" type="checkbox" checked> On</label></div>
+            <div class="control"><div class="control-label"><label for="amount">Correction</label><output for="amount" id="amount-value">65%</output></div><input type="range" id="amount" min="0" max="100" step="1" value="65"><div class="range-captions"><span>A little closer</span><span>Right on the note</span></div></div>
+            <div class="control"><div class="control-label"><label for="retune">Retune speed</label><output for="retune" id="retune-value">90 ms</output></div><input type="range" id="retune" min="5" max="300" step="1" value="90"><div class="range-captions"><span>Hard snap</span><span>Gentle drift</span></div></div>
+          </section>
+          <section class="module synthesis">
+            <div class="module-title"><h3><span class="module-icon" aria-hidden="true">∿</span> Synth</h3><span class="small-label">FOLLOWS YOUR VOICE</span></div>
+            <div class="control"><div class="control-label"><label for="mix">Synth blend</label><output for="mix" id="mix-value">0%</output></div><input type="range" id="mix" min="0" max="100" step="1" value="0"><div class="range-captions"><span>Tuned voice</span><span>Pure synth</span></div></div>
+            <fieldset class="characters"><legend>Character</legend><div id="characters"></div></fieldset>
+          </section>
+        </div>
+        <section class="notes-section" aria-labelledby="notes-heading">
+          <div class="notes-heading"><h3 id="notes-heading">Keep it in key</h3><div class="key-selectors"><label for="root">Key</label><select id="root"></select><label class="sr-only" for="scale">Scale</label><select id="scale"></select></div></div>
+          <div class="keyboard" id="keyboard" aria-label="Allowed notes"></div>
+          <div class="note-footer"><span>Tap a note to allow or exclude it.</span><span class="note-reading"><i class="input-dot"></i> Input <strong id="input-note">—</strong><i class="target-dot"></i> Target <strong id="target-note">—</strong></span></div>
+          <p id="no-notes" class="warning" hidden>No notes selected. Tuning is bypassed; the synth follows your original pitch.</p>
+        </section>
+        <details class="fine-tune"><summary>Make it yours <span>BRIGHTNESS · OCTAVE · OUTPUT</span></summary><div class="fine-controls">
+          <div class="control"><div class="control-label"><label for="brightness">Synth brightness</label><output for="brightness" id="brightness-value">45%</output></div><input type="range" id="brightness" min="0" max="100" step="1" value="45"></div>
+          <div class="octave-control"><label for="octave">Synth octave</label><select id="octave"><option value="-1">One below · −12</option><option value="0" selected>Same as voice</option><option value="1">One above · +12</option></select></div>
+          <div class="control"><div class="control-label"><label for="output">Output</label><output for="output" id="output-value">0 dB</output></div><input type="range" id="output" min="-24" max="6" step="0.5" value="0"></div>
+        </div></details>
+      </div>
+      <div class="console-footer"><div><strong id="export-label">Take your sound with you.</strong><span id="export-detail">Rendered WAV · original length · 16-bit PCM</span></div><button class="export-button" id="download" type="button" disabled>Download WAV <span aria-hidden="true">↧</span></button></div>
+    </section>
+    <footer class="page-footer"><p><strong>Made for recorded vocals.</strong> Work on a clean, single voice before adding reverb or other effects. A full mix or layered vocals will confuse pitch tracking.</p><p><strong>Small studio. Still an alpha.</strong> Larger pitch changes can alter vowel tone; formant preservation and live microphone mode are future work.</p></footer>
+    <noscript>This studio needs JavaScript to process audio on your device.</noscript>
+  </main>
+</body>
+</html>

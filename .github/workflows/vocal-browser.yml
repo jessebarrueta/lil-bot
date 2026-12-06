@@ -1,0 +1,27 @@
+name: Vocal browser checks
+on:
+  push:
+    paths:
+      - 'dist/amps/vocals/**'
+      - 'dist/amps/playground/*-dsp.js'
+      - 'scripts/vocal-studio.test.mjs'
+      - '.github/workflows/vocal-browser.yml'
+  pull_request:
+    paths:
+      - 'dist/amps/vocals/**'
+      - 'dist/amps/playground/*-dsp.js'
+      - 'scripts/vocal-studio.test.mjs'
+      - '.github/workflows/vocal-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm run test:vocals
+      - run: npm run test:amp

@@ -51,7 +51,8 @@ function oscillator(phase, increment, sawWeight, pulseWeight, triangleWeight, si
 }
 
 export class GuitarSynth {
-  constructor(sampleRate = DEFAULT_RATE) {
+  constructor(sampleRate = DEFAULT_RATE, { vocal = false } = {}) {
+    this.vocal = vocal === true;
     this.sampleRate = bound(sampleRate, DEFAULT_RATE, 8000, 384000);
     this.decimation = Math.max(1, Math.floor(this.sampleRate / 11025));
     this.analysisRate = this.sampleRate / this.decimation;
@@ -75,7 +76,7 @@ export class GuitarSynth {
     this.levelRelease = Math.exp(-1 / (0.018 * this.sampleRate));
     this.waveCoefficient = Math.exp(-1 / (0.006 * this.sampleRate));
     this.transposeCoefficient = Math.exp(-1 / (0.012 * this.sampleRate));
-    this.pitchTimeout = Math.round(0.055 * this.sampleRate);
+    this.pitchTimeout = Math.round((this.vocal ? 0.018 : 0.055) * this.sampleRate);
     this._inactive = true;
     this._resetSignal();
   }
@@ -114,6 +115,7 @@ export class GuitarSynth {
   }
 
   _detect() {
+    if (this.vocal) this.voicedRemaining = 0;
     this.analysisCount++;
     let energy = 0;
     const start = (this.writeIndex - this.analysisLength) & this.ringMask;
@@ -141,7 +143,7 @@ export class GuitarSynth {
     }
     let candidate = 0;
     for (let lag = this.minimumLag; lag <= this.maximumLag; lag++) {
-      if (this.difference[lag] < 0.13) {
+      if (this.difference[lag] < (this.vocal ? 0.08 : 0.13)) {
         while (lag < this.maximumLag && this.difference[lag + 1] < this.difference[lag]) lag++;
         candidate = lag;
         break;
@@ -178,7 +180,7 @@ export class GuitarSynth {
     const correction = Math.abs(denominator) > 1e-12 ? Math.max(-0.5, Math.min(0.5, 0.5 * (left - right) / denominator)) : 0;
     const frequency = this.analysisRate / (candidate + correction);
     this.confidence = Math.max(0, 1 - this.difference[candidate]);
-    if (!Number.isFinite(frequency) || frequency < MIN_FREQUENCY || frequency > MAX_FREQUENCY || this.confidence < 0.87) return;
+    if (!Number.isFinite(frequency) || frequency < MIN_FREQUENCY || frequency > MAX_FREQUENCY || this.confidence < (this.vocal ? 0.92 : 0.87)) return;
     // Reject a one-window octave glitch. Nearby pitches (including bends and
     // vibrato) follow immediately; a new distant note needs two agreeing frames.
     const distant = this.hasPitchHistory && this.targetFrequency > 0 && Math.abs(Math.log2(frequency / this.targetFrequency)) > 0.42;
@@ -233,7 +235,7 @@ export class GuitarSynth {
   // enables it for a fully wet known pitch shift before the synth, then supplies
   // that exact semitone/cents offset. This lets an 82 Hz guitar drive a 41 Hz
   // synth without asking the detector to estimate the shifted 41 Hz signal.
-  process(input, output, parameters = {}, referenceInput = null) {
+  process(input, output, parameters = {}, referenceInput = null, referenceRatios = null) {
     const length = output[0]?.length || 0;
     if (!length) return;
     const enabledValues = parameters.enabled;
@@ -327,7 +329,8 @@ export class GuitarSynth {
       this.envelope = targetEnvelope + envelopeCoefficient * (this.envelope - targetEnvelope);
       if (this.envelope < 1e-7) this.envelope = 0;
       this.oscillatorFrequency = this.targetFrequency + glideCoefficient * (this.oscillatorFrequency - this.targetFrequency);
-      this.trackingRatio = trackingRatio + this.transposeCoefficient * (this.trackingRatio - trackingRatio);
+      const targetRatio = reference ? bound(referenceRatios?.[frame], trackingRatio, 0.25, 4) : trackingRatio;
+      this.trackingRatio = targetRatio + this.transposeCoefficient * (this.trackingRatio - targetRatio);
       const soundingFrequency = this.oscillatorFrequency * this.trackingRatio;
       const increment = Math.max(1e-8, Math.min(0.4, soundingFrequency * ratio / this.sampleRate));
       const increment2 = Math.max(1e-8, Math.min(0.4, soundingFrequency * ratio2 / this.sampleRate));

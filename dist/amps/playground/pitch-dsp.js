@@ -16,7 +16,8 @@ function parameter(parameters, name, index, fallback, low, high) {
 function sample(value) { return Number.isFinite(value) ? clamp(value, -32, 32) : 0; }
 
 export class PitchShifter {
-  constructor(sampleRate = 48000) {
+  constructor(sampleRate = 48000, { alignDry = false } = {}) {
+    this.alignDry = alignDry === true;
     this.sampleRate = Number.isFinite(sampleRate) ? clamp(sampleRate, 8000, 192000) : 48000;
     this.size = clamp(2 ** Math.round(Math.log2(2048 * this.sampleRate / 48000)), 512, 8192);
     this.half = this.size / 2;
@@ -163,7 +164,7 @@ export class PitchShifter {
     }
   }
 
-  process(inputChannels, outputChannels, parameters = {}) {
+  process(inputChannels, outputChannels, parameters = {}, outputRatios = null) {
     const length = outputChannels[0]?.length || 0;
     const semitones = parameter(parameters, 'semitones', 0, -12, -24, 12);
     const cents = parameter(parameters, 'cents', 0, 0, -100, 100);
@@ -183,6 +184,8 @@ export class PitchShifter {
     for (let frame = 0; frame < length; frame++) {
       const left = sample(inputChannels[0]?.[frame]);
       const right = sample((inputChannels[1] || inputChannels[0])?.[frame]);
+      const delayedLeft = this.channels[0].input[this.writeIndex];
+      const delayedRight = this.channels[1].input[this.writeIndex];
       this.channels[0].input[this.writeIndex] = left; this.channels[1].input[this.writeIndex] = right;
       this.channels[0].peak = Math.max(this.channels[0].peak, Math.abs(left));
       this.channels[1].peak = Math.max(this.channels[1].peak, Math.abs(right));
@@ -193,6 +196,7 @@ export class PitchShifter {
       const targetBlend = (enabled && !neutral) || this.correction.hasPitch ? 1 : 0;
       this.ratio += this.ratioStep * (targetRatio - this.ratio);
       if (Math.abs(this.ratio - targetRatio) < 1e-12) this.ratio = targetRatio;
+      if (outputRatios && frame < outputRatios.length) outputRatios[frame] = this.ratio;
       this.shiftBlend += this.blendStep * (targetBlend - this.shiftBlend);
       if (Math.abs(this.shiftBlend - targetBlend) < 1e-6) this.shiftBlend = targetBlend;
       const processedMix = parameter(parameters, 'mix', frame, 1, 0, 1);
@@ -209,7 +213,8 @@ export class PitchShifter {
       }
       const amount = this.active ? requestedAmount * this.activationBlend : 0;
       for (let channel = 0; channel < outputChannels.length; channel++) {
-        const dry = channel === 0 ? left : channel === 1 ? right : sample(inputChannels[channel]?.[frame]);
+        const dry = channel === 0 ? (this.alignDry ? delayedLeft : left)
+          : channel === 1 ? (this.alignDry ? delayedRight : right) : sample(inputChannels[channel]?.[frame]);
         if (channel > 1) { outputChannels[channel][frame] = dry; continue; }
         const state = this.channels[channel];
         // Bound occasional phase-vocoder transient overshoots to source
