@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Try the Amp Playground native plug-in alpha. Download Live and Studio for macOS Audio Units and VST3, Windows VST3, or Linux VST3.">
+  <meta name="description" content="See incoming notes and correction targets in the Amp Playground Studio plug-in alpha. Download Live and Studio for macOS Audio Units and VST3, Windows VST3, or Linux VST3.">
   <meta name="theme-color" content="#f6f5f0">
   <title>Amp Playground plug-in alpha — Enormous Brain</title>
   <link rel="canonical" href="https://enormousbrain.com/lil-bot/amps/plugin-alpha/">
@@ -23,77 +23,78 @@
   <main id="main" class="wrap" tabindex="-1">
     <div class="release-banner" role="note" aria-label="Release status">
       <span class="alpha-label">ALPHA / PRE-RELEASE</span>
-      <p><strong>0.1.0-alpha.7</strong> · An early testing build. Try it in a copy of your session.<br><strong>New in alpha.7:</strong> Studio pitch correction with a note-selection keyboard, independent A/B tuning, and more natural camera gestures.</p>
+      <p><strong>0.1.0-alpha.8</strong> · An early testing build. Try it in a copy of your session.<br><strong>New in alpha.8:</strong> See incoming notes and correction targets light up on Studio’s keyboard while you play.</p>
     </div>
 
     <section class="hero" aria-labelledby="page-title">
       <div class="hero-copy">
         <p class="eyebrow">FROM THE PLAYGROUND TO YOUR TRACKS</p>
         <h1 id="page-title">The playground,<br> inside your DAW<span>.</span></h1>
-        <p class="lead">Five presets, each your own. Choose a single effect chain or blend two, shape the sound right inside its tab, then switch with number keys or optional camera gestures. Take the whole bank between the playground and your tracks.</p>
+        <p class="lead">See the note you play, then choose where it can land. Shape five presets as a single chain or a blend of two, switch with number keys or optional camera gestures, and take the whole bank between the playground and your tracks.</p>
         <a class="button primary" href="#downloads">Download the alpha</a>
         <p class="format-note">VST3 + Audio Units<br> macOS · Windows · Linux</p>
       </div>
       <figure class="editor-preview">
-        <a href="./amp-playground-studio-alpha7.png" aria-label="Open the full-size native plug-in screenshot">
-          <img src="./amp-playground-studio-alpha7.png" width="1000" height="760" alt="Amp Playground Studio alpha.7 native editor showing independent A and B pitch-correction controls, two note-selection keyboards, five preset tabs, and drag handles for the signal chain." fetchpriority="high" decoding="async">
+        <a href="./amp-playground-studio-alpha8.png" aria-label="Open the full-size native plug-in screenshot">
+          <img src="./amp-playground-studio-alpha8.png" width="1000" height="760" alt="Amp Playground Studio alpha.8 native editor showing a blue incoming-note highlight and orange correction-target diamond on the note-selection keyboards, independent A and B controls, five preset tabs, and signal-chain drag handles." fetchpriority="high" decoding="async">
         </a>
-        <figcaption><span>Studio alpha.7 · native plug-in editor</span><span>Tap to enlarge</span></figcaption>
+        <figcaption><span>Studio alpha.8 · native plug-in editor</span><span>Tap to enlarge</span></figcaption>
       </figure>
     </section>
 
     <section id="downloads" class="downloads section" aria-labelledby="downloads-title">
       <div class="section-heading">
-        <div><p class="eyebrow">VERSION 0.1.0-alpha.7</p><h2 id="downloads-title">Pick your platform.</h2></div>
+        <div><p class="eyebrow">VERSION 0.1.0-alpha.8</p><h2 id="downloads-title">Pick your platform.</h2></div>
         <p>Every package includes <strong>Live</strong> and <strong>Studio</strong>.<br> A desktop DAW is required.</p>
       </div>
-      <!-- Published alpha.7: source 79e2a48ebc8e59f68d0edcd961571063dba305a2; CI run 47612092053; release 470926765. All three public archives and SHA256SUMS.txt match the verified workflow packages. macOS Developer ID, Apple notarization, stapled tickets, archive round-trip, and installed AU editor checks passed. -->
+      <!-- Published alpha.8: source f7390cfbe9bb5a7de9cc4fe8a586eb07b38a2e9e; CI run 47615639841; release 470947845. All three public archives and SHA256SUMS.txt match the verified workflow packages. macOS Developer ID, Apple notarization, stapled tickets, archive round-trip, and installed AU editor checks passed. Hero is the actual Studio pitch-monitor capture from this run. -->
       <div class="download-grid">
         <article class="download-card" aria-labelledby="mac-title">
           <div class="platform-heading"><h3 id="mac-title">macOS</h3><span class="format-tag">AU + VST3</span></div>
           <p>macOS 11 or later. Universal build for Apple silicon and Intel; use the Audio Unit in Logic.</p>
-          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.7/Amp_Playground_0.1.0-alpha.7_macOS.zip">Download for macOS</a>
+          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.8/Amp_Playground_0.1.0-alpha.8_macOS.zip">Download for macOS</a>
           <p><strong>Signed with Developer ID. Notarized by Apple.</strong> Logic may still ask to change its Audio Unit sandbox settings. <a href="#mac-security">Read the Mac installation notes.</a></p>
           <a class="install-link" href="#install-macos">macOS installation</a>
         </article>
         <article class="download-card" aria-labelledby="windows-title">
           <div class="platform-heading"><h3 id="windows-title">Windows</h3><span class="format-tag">VST3</span></div>
           <p>Windows 10 version 1607 or later. 64-bit x64 build for VST3-compatible DAWs.</p>
-          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.7/Amp_Playground_0.1.0-alpha.7_Windows.zip">Download for Windows</a>
+          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.8/Amp_Playground_0.1.0-alpha.8_Windows.zip">Download for Windows</a>
           <a class="install-link" href="#install-windows">Windows installation</a>
         </article>
         <article class="download-card" aria-labelledby="linux-title">
           <div class="platform-heading"><h3 id="linux-title">Linux</h3><span class="format-tag">VST3</span></div>
           <p>64-bit x64 build with an Ubuntu 24.04 baseline. Check the runtime requirements below.</p>
-          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.7/Amp_Playground_0.1.0-alpha.7_Linux.zip">Download for Linux</a>
+          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.8/Amp_Playground_0.1.0-alpha.8_Linux.zip">Download for Linux</a>
           <a class="install-link" href="#install-linux">Linux installation</a>
         </article>
       </div>
       <div class="download-meta">
         <p>Signed and notarized for macOS. Windows builds are unsigned. All platforms remain alpha / pre-release.</p>
         <nav aria-label="Release resources">
-          <a href="https://github.com/jessebarrueta/lil-bot/releases/tag/amp-playground-v0.1.0-alpha.7">Release notes</a>
-          <a href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.7/SHA256SUMS.txt">SHA-256 checksums</a>
-          <a href="https://github.com/jessebarrueta/lil-bot/tree/amp-playground-v0.1.0-alpha.7/native/amp-playground">Source code</a>
+          <a href="https://github.com/jessebarrueta/lil-bot/releases/tag/amp-playground-v0.1.0-alpha.8">Release notes</a>
+          <a href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.8/SHA256SUMS.txt">SHA-256 checksums</a>
+          <a href="https://github.com/jessebarrueta/lil-bot/tree/amp-playground-v0.1.0-alpha.8/native/amp-playground">Source code</a>
         </nav>
       </div>
     </section>
 
     <section id="pitch-correction" class="section" aria-labelledby="correction-title">
-      <div class="section-heading"><div><p class="eyebrow">NEW IN ALPHA.7 · STUDIO</p><h2 id="correction-title">Your notes.<br> Your tuning.</h2></div><p>A small keyboard chooses where the melody can land.<br> Each side of a blend has its own note set.</p></div>
+      <div class="section-heading"><div><p class="eyebrow">NEW IN ALPHA.8 · STUDIO</p><h2 id="correction-title">See the note.<br> Choose where it lands.</h2></div><p>Blue follows the incoming note.<br> Orange shows its allowed target.</p></div>
       <div class="version-grid">
         <article class="version live" aria-labelledby="allowed-notes-title">
-          <div class="version-heading"><span class="mode-label">CHOOSE THE NOTES</span><h3 id="allowed-notes-title">Keep what belongs.</h3></div>
-          <p>In Studio, open <strong>Pitch / tune → Correction</strong> and turn correction on. All twelve notes start enabled. Click any white or black key to exclude that note in every octave, or choose <strong>All notes</strong> to reset.</p>
-          <p class="version-note">Correction follows one pitched note at a time: start with a dry vocal or single-note guitar line. If every key is off, correction is bypassed and your other effects keep playing.</p>
+          <div class="version-heading"><span class="mode-label">FOLLOW THE NOTES</span><h3 id="allowed-notes-title">See what you’re hearing.</h3></div>
+          <p>A <strong>blue circle and key highlight</strong> follow the nearest detected note entering the Pitch stage. An <strong>orange diamond</strong> shows its target when correction is active. The readout names both notes and their octaves; both markers can share a key. Input stays visible when you exclude its key or leave correction off.</p>
+          <p>In Studio, open <strong>Pitch / tune → Correction</strong> and play audio to follow the input. Turn correction on when you want to tune it. All twelve notes start enabled. Click any white or black key to exclude that note in every octave, or choose <strong>All notes</strong> to reset.</p>
+          <p class="version-note">Correction follows one pitched note at a time: start with a dry vocal or single-note guitar line. If every key is off, you can still see the input while correction is bypassed. The live markers clear during silence or when you switch to Clean.</p>
         </article>
         <article class="version studio" aria-labelledby="retune-title">
           <div class="version-heading"><span class="mode-label">SHAPE THE RESPONSE</span><h3 id="retune-title">Ease in, or snap to it.</h3></div>
           <p><strong>Amount</strong> sets how far the pitch moves toward an allowed note. <strong>Retune speed</strong> sets how quickly it approaches: shorter times for a firmer response, longer times for a gentler move.</p>
-          <p class="version-note"><strong>Pitch blend</strong> mixes the processed Pitch stage with the original sound; at 100%, you hear only the processed Pitch stage. Amount controls correction depth. Correction and Transpose can run together, with the keyboard choosing the final notes.</p>
+          <p class="version-note"><strong>Pitch blend</strong> mixes the processed Pitch stage with the original sound; at 100%, you hear only the processed Pitch stage. Amount controls correction depth, so the target marker shows the intended destination. Correction and Transpose can run together, with the keyboard choosing the final notes.</p>
         </article>
       </div>
-      <p class="shared-features">Your note choices stay with the preset tab, DAW session, exported sound, and five-slot bank. Studio uses its existing pitch-processing buffer. Live keeps its current latency; a faster correction mode for live playing is a later step.</p>
+      <p class="shared-features">Your note choices stay with the preset tab, DAW session, exported sound, and five-slot bank. The live display adds no audio delay and makes no preset-format changes. Studio keeps its existing pitch-processing buffer; Live keeps its current latency. A faster correction mode for live playing is a later step.</p>
     </section>
 
     <section id="preset-tabs" class="section" aria-labelledby="preset-tabs-title">
@@ -127,7 +128,7 @@
           <p class="version-note">Edits made in a preset tab are included in its saved sound. Use Store first to capture an unassigned current sound or the complete result of automation. Your bank and preset names also stay with the DAW session.</p>
         </article>
       </div>
-      <p class="shared-features">Older sound files still open with their original settings. New exports include the correction keyboard and need alpha.7 or later at both ends. Files contain settings, with no audio, camera, or device data. Portable settings can sound different across the browser and native engines; use Studio to hear original-guitar pitch processing in your DAW. <a href="https://github.com/jessebarrueta/lil-bot/blob/amp-playground-v0.1.0-alpha.7/native/amp-playground/docs/PRESET_FILES.md">Preset file guide</a></p>
+      <p class="shared-features">Older sound files still open with their original settings. New exports include the correction keyboard and need alpha.7 or later at both ends. Alpha.8 keeps the same preset format; live note readings are never saved. Files contain settings, with no audio, camera, or device data. Portable settings can sound different across the browser and native engines; use Studio to hear original-guitar pitch processing in your DAW. <a href="https://github.com/jessebarrueta/lil-bot/blob/amp-playground-v0.1.0-alpha.8/native/amp-playground/docs/PRESET_FILES.md">Preset file guide</a></p>
     </section>
 
     <section id="camera-and-keys" class="section" aria-labelledby="controls-title">
@@ -182,7 +183,7 @@
           </ol>
           <details><summary>Install manually</summary><p>Copy the complete <code>.component</code> bundles from <code>Audio_Units</code> to <code>~/Library/Audio/Plug-Ins/Components/</code>. Copy the <code>.vst3</code> bundles from <code>VST3</code> to <code>~/Library/Audio/Plug-Ins/VST3/</code>. Create the destination folders if needed.</p></details>
           <details id="mac-security"><summary>Mac verification alerts or a blank Logic window</summary>
-            <p><strong>Updating from alpha.4?</strong> That earlier Mac build was not Developer ID signed or notarized. Quit Logic and install the current alpha.7 package before trying again. The new Mac download is signed and notarized; clicking <strong>Done</strong> on an old verification alert only dismissed it.</p>
+            <p><strong>Updating from alpha.4?</strong> That earlier Mac build was not Developer ID signed or notarized. Quit Logic and install the current alpha.8 package before trying again. The new Mac download is signed and notarized; clicking <strong>Done</strong> on an old verification alert only dismissed it.</p>
             <p>If macOS still shows <strong>“Apple could not verify…”</strong>, check that you installed the current package. If the installer reports an integrity failure, download a fresh copy. You can run <code>bash install-macos.sh --diagnose</code> from the extracted package for a read-only check of the installed bundles, then include its output in a problem report. See <a href="https://support.apple.com/102445">Apple’s explanation of verification alerts</a>.</p>
             <p><strong>Logic’s “Lower Security Settings” prompt is separate.</strong> This Audio Unit is not declared sandbox-safe because its optional camera companion uses a local network connection. Allowing that request changes Logic’s sandbox permissions; cancelling declines the load. Signing and notarization alone will not remove this prompt. <a href="https://developer.apple.com/library/archive/technotes/tn2247/_index.html">Apple’s Audio Unit sandbox documentation</a>.</p>
             <p>After updating or resolving an authorization alert, reopen Logic and choose <strong>Settings → Plug-in Manager → Enormous Brain</strong>. Select Live and Studio, then <strong>Reset &amp; Rescan Selection</strong>. If the editor is still blank, copy the validation result and include your macOS and Logic versions in a report. A blank window by itself does not tell us whether authorization or the editor failed. <a href="https://support.apple.com/122179">Apple’s plug-in rescan guide</a>.</p>
@@ -201,7 +202,7 @@
           </article>
         </div>
       </div>
-      <p class="install-note">For scanning issues and build details, see the <a href="https://github.com/jessebarrueta/lil-bot/blob/amp-playground-v0.1.0-alpha.7/native/amp-playground/docs/BUILDING.md">installation guide</a>. These downloads are desktop plug-ins; Logic uses the Audio Unit rather than VST3.</p>
+      <p class="install-note">For scanning issues and build details, see the <a href="https://github.com/jessebarrueta/lil-bot/blob/amp-playground-v0.1.0-alpha.8/native/amp-playground/docs/BUILDING.md">installation guide</a>. These downloads are desktop plug-ins; Logic uses the Audio Unit rather than VST3.</p>
     </section>
 
     <section class="alpha-notes section" aria-labelledby="alpha-title">
@@ -215,6 +216,6 @@
     </section>
   </main>
 
-  <footer class="wrap"><span>ENORMOUS BRAIN / AMP PLAYGROUND<br> <small>0.1.0-alpha.7 · ALPHA / PRE-RELEASE</small></span><nav aria-label="Footer navigation"><a href="../playground/">Back to the playground</a><a href="../">The amp collection</a></nav></footer>
+  <footer class="wrap"><span>ENORMOUS BRAIN / AMP PLAYGROUND<br> <small>0.1.0-alpha.8 · ALPHA / PRE-RELEASE</small></span><nav aria-label="Footer navigation"><a href="../playground/">Back to the playground</a><a href="../">The amp collection</a></nav></footer>
 </body>
 </html>
