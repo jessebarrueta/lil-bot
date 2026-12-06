@@ -68,13 +68,21 @@ try {
     sameDocument(expected, parsePresetFile(await readFile(output, 'utf8')));
     roundtrips++;
   }
-  // Older exports remain readable; all writers upgrade to explicit Blend mode.
-  for (const kind of ['preset', 'bank']) {
+  // Both prior schemas remain readable without enabling a new audible effect.
+  for (const version of [1, 2]) for (const kind of ['preset', 'bank']) {
     const expected = JSON.parse(JSON.stringify(documents[kind === 'preset' ? 0 : documents.length - 1]));
-    expected.tones.forEach(item => { item.parameters['tone.mode'] = 1; });
-    const legacy = JSON.parse(JSON.stringify(expected)); legacy.version = 1;
-    legacy.tones.forEach(item => { delete item.parameters['tone.mode']; });
-    const input = join(directory, 'legacy-' + kind + '.json'), output = join(directory, 'upgraded-' + kind + '.json');
+    expected.tones.forEach(item => {
+      if (version === 1) item.parameters['tone.mode'] = 1;
+      for (const id of Object.keys(item.parameters)) {
+        if (id.includes('.correction.')) item.parameters[id] = id.endsWith('.enabled') ? 0 : id.endsWith('.speed') ? 0.05 : 1;
+      }
+    });
+    const legacy = JSON.parse(JSON.stringify(expected)); legacy.version = version;
+    legacy.tones.forEach(item => {
+      for (const id of Object.keys(item.parameters))
+        if (id.includes('.correction.') || (version === 1 && id === 'tone.mode')) delete item.parameters[id];
+    });
+    const input = join(directory, 'legacy-v' + version + '-' + kind + '.json'), output = join(directory, 'upgraded-v' + version + '-' + kind + '.json');
     await writeFile(input, JSON.stringify(legacy));
     sameDocument(expected, parsePresetFile(JSON.stringify(legacy)));
     execute(['--import', input, '--export', output]);
@@ -101,11 +109,16 @@ try {
   const malformed = [
     good.replace('"tone.mode": 0', '"tone.mode": 0.5'),
     good.replace('"tone.mode": 0', '"tone.mode": 2'),
-    good.replace('"version": 2', '"version": 1'),
+    good.replace('"version": 3', '"version": 1'),
+    good.replace('"version": 3', '"version": 2'),
+    good.replace('"a.correction.note.c": 0', '"a.correction.note.c": 0.5'),
+    good.replace('"a.correction.note.c": 0', '"a.correction.note.c": 2'),
+    good.replace('"a.correction.note.c": 0', '"a.correction.note.c": true'),
+    good.replace('"a.correction.note.cs": 0', '"a.correction.note.db": 0'),
     good + '{}',
-    good.replace('"version": 2', '"version": 3'),
-    good.replace('"version": 2', '"version": true'),
-    good.replace('"version": 2', '"version": 18446744073709551617'),
+    good.replace('"version": 3', '"version": 4'),
+    good.replace('"version": 3', '"version": true'),
+    good.replace('"version": 3', '"version": 18446744073709551617'),
     good.replace('"a.drive": 0', '"a.drive": 18446744073709551616'),
     good.replace('"a.drive": 0', '"a.drive": -18446744073709551616'),
     good.replace('"a.drive": 0', '"a.drive": 100000000000000000000e-20'),

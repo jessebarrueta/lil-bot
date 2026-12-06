@@ -64,8 +64,9 @@ void malformed() {
     auto mutated = [&](const std::function<void(juce::var&)>& change) {
         auto copy = root.clone(); change(copy); rejects(juce::JSON::toString(copy));
     };
-    mutated([](auto& v) { v.getDynamicObject()->setProperty("version", 3); });
-    mutated([](auto& v) { v.getDynamicObject()->setProperty("version", 1); }); // v1 must not contain the new mode key
+    mutated([](auto& v) { v.getDynamicObject()->setProperty("version", 4); });
+    mutated([](auto& v) { v.getDynamicObject()->setProperty("version", 1); }); // v1 must not contain new mode or correction keys
+    mutated([](auto& v) { v.getDynamicObject()->setProperty("version", 2); }); // v2 must not silently drop correction keys
     mutated([](auto& v) { v.getDynamicObject()->setProperty("version", true); });
     mutated([](auto& v) { v.getDynamicObject()->setProperty("origin", "unknown"); });
     mutated([](auto& v) { v.getDynamicObject()->setProperty("kind", "bank"); });
@@ -84,9 +85,14 @@ void malformed() {
     mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->removeProperty("tone.mode"); });
     mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("tone.mode", .5); });
     mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("tone.mode", 2); });
+    mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->removeProperty("b.correction.note.b"); });
+    mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("a.correction.note.c", .5); });
+    mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("a.correction.note.cs", 2); });
+    mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("a.correction.note.d", true); });
+    mutated([](auto& v) { v["tones"][0]["parameters"].getDynamicObject()->setProperty("a.correction.note.db", 1); });
     mutated([](auto& v) { v["tones"][0]["order"].getArray()->set(0, "delay"); v["tones"][0]["order"].getArray()->set(1, "delay"); });
     mutated([](auto& v) { v["tones"][0]["order"].getArray()->set(0, "unknown"); });
-    rejects(good.replace("\"version\": 2", "\"version\": 18446744073709551617"));
+    rejects(good.replace("\"version\": 3", "\"version\": 18446744073709551617"));
     const auto firstNumber = juce::JSON::toString(root["tones"][0]["parameters"]["a.drive"], true);
     for (const auto* large : { "18446744073709551616", "-18446744073709551616", "100000000000000000000e-20", "1e4294967296", "1e-4294967296" })
         rejects(good.replace("\"a.drive\": " + firstNumber, "\"a.drive\": " + juce::String(large)));
@@ -122,23 +128,41 @@ void selfTest() {
         const auto original = fixture(bank);
         Document parsed;
         const auto json = encode(original);
-        check(juce::JSON::parse(json)["version"] == juce::var(2), "New files must identify the Single/Blend schema");
+        check(juce::JSON::parse(json)["version"] == juce::var(3), "New files must identify the pitch correction schema");
         check(!json.contains("output.gain") && !json.contains("effects.bypass"), "Monitoring state leaked into export");
         check(parse(json, parsed).wasOk(), "Valid file rejected"); same(original, parsed);
         check(compatibilityNote(parsed, amp::Mode::Live).contains("Studio"), "Live pitch limitation missing");
         check(compatibilityNote(parsed, amp::Mode::Studio).isEmpty(), "Native Studio compatibility warning spurious");
         parsed.origin = "browser";
         check(compatibilityNote(parsed, amp::Mode::Studio).contains("different"), "Browser/native timbre distinction missing");
-        auto legacy = juce::JSON::parse(json);
-        legacy.getDynamicObject()->setProperty("version", 1);
-        for (auto& tone : *legacy["tones"].getArray()) tone["parameters"].getDynamicObject()->removeProperty("tone.mode");
-        auto expected = original;
-        for (auto& tone : expected.tones) tone.snapshot.values[amp::ToneMode] = 1.f;
-        Document migrated;
-        check(parse(juce::JSON::toString(legacy), migrated).wasOk(), "A valid alpha.3 sound or bank was rejected");
-        same(expected, migrated);
-        check(juce::JSON::parse(encode(migrated))["version"] == juce::var(2), "Legacy files were not upgraded on export");
+        for (const int legacyVersion : { 1, 2 }) {
+            auto legacy = juce::JSON::parse(json);
+            legacy.getDynamicObject()->setProperty("version", legacyVersion);
+            const auto legacyCount = legacyVersion == 1 ? amp::legacyParameterCount : amp::preCorrectionParameterCount;
+            for (auto& tone : *legacy["tones"].getArray())
+                for (std::size_t i = legacyCount; i < amp::parameterCount; ++i)
+                    tone["parameters"].getDynamicObject()->removeProperty(amp::parameterSpecs()[i].id);
+            auto expected = original;
+            const auto defaults = amp::defaultValues();
+            for (auto& tone : expected.tones)
+                for (std::size_t i = legacyCount; i < amp::parameterCount; ++i)
+                    tone.snapshot.values[i] = defaults[i];
+            Document migrated;
+            check(parse(juce::JSON::toString(legacy), migrated).wasOk(), "A valid legacy sound or bank was rejected");
+            same(expected, migrated);
+            check(juce::JSON::parse(encode(migrated))["version"] == juce::var(3), "Legacy files were not upgraded on export");
+        }
     }
+    auto correctionOnly = fixture(false);
+    for (int side = 0; side < 2; ++side) {
+        correctionOnly.tones[0].snapshot.values[amp::sideIndex(side, amp::PitchEnabled)] = 0.f;
+        correctionOnly.tones[0].snapshot.values[amp::correctionIndex(side, amp::CorrectionEnabled)] = 1.f;
+        for (int note = 0; note < 12; ++note) correctionOnly.tones[0].snapshot.values[amp::correctionNoteIndex(side, note)] = 0.f;
+    }
+    Document emptyKeyboard;
+    check(parse(encode(correctionOnly), emptyKeyboard).wasOk(), "An empty correction keyboard was rejected");
+    same(correctionOnly, emptyKeyboard);
+    check(compatibilityNote(emptyKeyboard, amp::Mode::Live).contains("Studio"), "Live correction limitation missing without pitch shifting");
     malformed();
     const auto whitespace = juce::String::fromUTF8(u8"\ufeff\u00a0\u3000");
     auto padded = fixture(false);

@@ -13,6 +13,8 @@ const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, Number.is
 const presetById = id => PRESETS.find(preset => preset.id === id);
 const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 const synthWaves = ['saw', 'pulse', 'triangle', 'sine'];
+const correctionActive = settings => settings.correctionEnabled && settings.correctionAmount > 0
+  && settings.correctionNotes.some(Boolean);
 const usesPitchTrackingReference = (settings, order) => {
   const synthIndex = order.indexOf('synth');
   // Echoes before the synth may outlive the clean note. Let the ordinary
@@ -20,7 +22,7 @@ const usesPitchTrackingReference = (settings, order) => {
   const hasEarlierTails = (settings.delay > 0 && order.indexOf('delay') < synthIndex)
     || (settings.reverb > 0 && order.indexOf('reverb') < synthIndex);
   return settings.pitchEnabled && settings.pitchMix >= 1 - 1e-6
-    && order.indexOf('pitch') < synthIndex && !hasEarlierTails;
+    && order.indexOf('pitch') < synthIndex && !hasEarlierTails && !correctionActive(settings);
 };
 const synthParameters = (settings, order) => ({
   enabled: Number(settings.synthEnabled), mix: settings.synthMix,
@@ -38,6 +40,9 @@ const synthParameters = (settings, order) => ({
 const pitchParameters = settings => ({
   enabled: Number(settings.pitchEnabled), semitones: settings.pitchSemitones,
   cents: settings.pitchCents, mix: settings.pitchMix,
+  correctionEnabled: Number(settings.correctionEnabled),
+  correctionAmount: settings.correctionAmount, correctionSpeed: settings.correctionSpeed,
+  ...Object.fromEntries(settings.correctionNotes.map((enabled, note) => [`correctionNote${note}`, Number(enabled)])),
 });
 const cloneTone = tone => ({ ...tone, mode: normalizeMode(tone.mode), dynamics: normalizeDynamics(tone.dynamics), effects: normalizeEffects(tone.effects, tone.presetA, tone.presetB), order: normalizeOrder(tone.order) });
 const demoMetadata = () => ({ id: 'workshop-riff', title: 'Workshop riff', artist: 'Synthesized demo · not a recorded song', kind: 'demo', bpm: DEMO_BPM, bars: 4, beatAnchor: { time: 0, beat: 0 }, tempoApproximate: false, spotifyUrl: null });
@@ -497,7 +502,7 @@ export class AmpAudio {
     // not start cold at the cue. Immediate changes still start immediately.
     const prewarm = queued && [incoming.a, incoming.b].some(chain =>
       (chain.settings.synthEnabled && chain.settings.synthMix > 0)
-      || (chain.settings.pitchEnabled && chain.settings.pitchMix > 0));
+      || ((chain.settings.pitchEnabled || correctionActive(chain.settings)) && chain.settings.pitchMix > 0));
     incoming.input.gain.setValueAtTime(prewarm ? 1 : 0, now);
     incoming.input.gain.setValueAtTime(1, at);
     incoming.output.gain.setValueAtTime(0, now);
@@ -607,7 +612,7 @@ export class AmpAudio {
         const parameter = processor.parameters.get(key);
         // Enumerations switch at a single instant; DSP handles voice/ratio
         // transitions. The internal tracking offset also smooths in the DSP.
-        if (['wave', 'wave2', 'octave', 'octave2', 'semitones', 'trackingReference', 'trackingSemitones'].includes(key)) {
+        if (['wave', 'wave2', 'octave', 'octave2', 'semitones', 'trackingReference', 'trackingSemitones', 'correctionEnabled'].includes(key) || key.startsWith('correctionNote')) {
           if (initial) parameter.value = value;
           else { hold(parameter, at); parameter.setValueAtTime(value, at); }
         } else apply(parameter, value, key === 'enabled' ? 0.012 : 0.025);

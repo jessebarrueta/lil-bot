@@ -59,14 +59,27 @@
       <p class="knob-help" id="knob-help">Drag knobs up or down. Arrow keys fine-tune.</p>
       <div class="editor-section"><div class="parameter"><div><label for="effect-tone">Tone filter</label><output id="effect-tone-value" for="effect-tone"></output></div><input id="effect-tone" data-effect="tone" type="range" min="200" max="12000" step="50" value="3900"></div><p class="editor-help">Lower for a darker sound. Higher for more bite.</p></div>
       <section class="synth-section pitch-section" aria-labelledby="pitch-title">
-        <div class="synth-heading"><h3 id="pitch-title">Pitch / octave</h3><button id="pitch-enabled" class="effect-switch" role="switch" aria-checked="false" aria-label="Pitch and octave effect" aria-controls="pitch-controls" aria-describedby="pitch-help"><span>Off</span><i aria-hidden="true"></i></button></div>
-        <p id="pitch-help" class="editor-help">Lower or raise the guitar itself, with fine tuning between semitones.</p>
+        <h3 id="pitch-title">Pitch / tune</h3>
+        <div class="synth-heading pitch-subheading"><h4 id="correction-title">Pitch correction</h4><button id="correction-enabled" class="effect-switch" role="switch" aria-checked="false" aria-label="Pitch correction" aria-controls="correction-controls" aria-describedby="correction-help"><span>Off</span><i aria-hidden="true"></i></button></div>
+        <p id="correction-help" class="editor-help">Pull a single-note guitar or vocal toward the notes you choose. Click a key to allow or exclude it in every octave.</p>
+        <div id="correction-keyboard" class="correction-keyboard" role="group" aria-labelledby="correction-title" aria-describedby="correction-note-status"></div>
+        <div class="correction-note-actions"><p id="correction-note-status" class="editor-help" role="status">All 12 notes enabled.</p><button id="correction-all-notes" class="text-button">All notes</button></div>
+        <div id="correction-controls" hidden>
+          <div class="parameter"><div><label for="effect-correctionAmount">Correction amount</label><output id="effect-correctionAmount-value" for="effect-correctionAmount"></output></div><input id="effect-correctionAmount" data-effect="correctionAmount" type="range" min="0" max="100" step="1" value="100" data-scale="100"></div>
+          <div class="parameter"><div><label for="effect-correctionSpeed">Retune speed</label><output id="effect-correctionSpeed-value" for="effect-correctionSpeed"></output></div><input id="effect-correctionSpeed" data-effect="correctionSpeed" type="range" min="5" max="300" step="1" value="50" data-scale="1000"></div>
+          <p class="editor-help">Shorter times snap to a note. Longer times ease into it. Best before delay and reverb; chords are not supported.</p>
+        </div>
+        <div class="synth-heading pitch-subheading transpose-heading"><h4>Transpose</h4><button id="pitch-enabled" class="effect-switch" role="switch" aria-checked="false" aria-label="Pitch transposition" aria-controls="pitch-controls" aria-describedby="pitch-help"><span>Off</span><i aria-hidden="true"></i></button></div>
+        <p id="pitch-help" class="editor-help">Lower or raise the original audio, with fine tuning between semitones. Correction targets the final, transposed note.</p>
         <div id="pitch-controls" hidden>
           <div class="parameter"><div><label for="effect-pitchSemitones">Semitones</label><output id="effect-pitchSemitones-value" for="effect-pitchSemitones"></output></div><input id="effect-pitchSemitones" data-effect="pitchSemitones" type="range" min="-24" max="12" step="1" value="-12" aria-describedby="pitch-interval"></div>
           <p id="pitch-interval" class="editor-help">One octave down.</p>
           <div class="parameter"><div><label for="effect-pitchCents">Fine tuning</label><output id="effect-pitchCents-value" for="effect-pitchCents"></output></div><input id="effect-pitchCents" data-effect="pitchCents" type="range" min="-100" max="100" step="1" value="0"></div>
-          <div class="parameter"><div><label for="effect-pitchMix">Shifted blend</label><output id="effect-pitchMix-value" for="effect-pitchMix"></output></div><input id="effect-pitchMix" data-effect="pitchMix" type="range" min="0" max="100" step="1" value="100" data-scale="100"></div>
-          <p class="editor-help">For blended octaves or echo-heavy chains, keep Guitar synth first. A 100% pitch shift can go before it.</p>
+          <p class="editor-help">Keep Guitar synth before Pitch / tune when using correction or blended octaves, especially for low notes.</p>
+        </div>
+        <div id="pitch-mix-controls" hidden>
+          <div class="parameter"><div><label for="effect-pitchMix">Pitch blend</label><output id="effect-pitchMix-value" for="effect-pitchMix"></output></div><input id="effect-pitchMix" data-effect="pitchMix" type="range" min="0" max="100" step="1" value="100" data-scale="100" aria-describedby="pitch-mix-help"></div>
+          <p id="pitch-mix-help" class="editor-help">Blends both correction and transposition with the original sound. Keep at 100% for fully corrected pitch.</p>
         </div>
       </section>
       <section class="synth-section" aria-labelledby="synth-title">

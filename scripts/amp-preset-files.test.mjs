@@ -21,9 +21,9 @@ test('portable IDs, real-unit ranges, and discrete choices match the native cont
   const native = [...source.matchAll(/\{\s*"([^"]+)",\s*"[^"]*",\s*"[^"]*",\s*(-?[\d.]+)f,\s*(-?[\d.]+)f,\s*-?[\d.]+f,\s*ParameterKind::(\w+)/g)]
     .filter(([, id]) => !['output.gain', 'effects.bypass'].includes(id))
     .map(([, id, min, max, kind]) => ({ id, min: Number(min), max: Number(max), continuous: kind === 'Continuous' }));
-  assert.equal(native.length, 63);
+  assert.equal(native.length, 93);
   assert.deepEqual(PORTABLE_PARAMETER_SPECS.map(({ id, min, max, kind }) => ({ id, min, max, continuous: kind === 'continuous' })), native);
-  assert.equal(new Set(PORTABLE_PARAMETER_SPECS.map(spec => spec.id)).size, 63);
+  assert.equal(new Set(PORTABLE_PARAMETER_SPECS.map(spec => spec.id)).size, 93);
 });
 
 test('every browser factory sound survives a complete portable round trip', () => {
@@ -33,7 +33,13 @@ test('every browser factory sound survives a complete portable round trip', () =
     assert.deepEqual(decoded, document, factory.name);
     const restored = portableToneToBrowser(decoded.tones[0]);
     assert.deepEqual(browserToneToPortable(restored), document.tones[0], factory.name);
-    assert.equal(Object.keys(document.tones[0].parameters).length, 63);
+    assert.equal(Object.keys(document.tones[0].parameters).length, 93);
+    for (const side of ['a', 'b']) {
+      assert.equal(restored.effects[side].correctionEnabled, false);
+      assert.equal(restored.effects[side].correctionAmount, 1);
+      assert.equal(restored.effects[side].correctionSpeed, 0.05);
+      assert.deepEqual(restored.effects[side].correctionNotes, Array(12).fill(true));
+    }
   }
 });
 
@@ -132,7 +138,7 @@ test('names use Unicode codepoints, trim spaces, and reject controls or unpaired
 
 test('strict schema rejects unknown or missing fields, future versions, and malformed banks', () => {
   const changes = [
-    document => { document.version = 3; },
+    document => { document.version = 4; },
     document => { document.format = 'another-format'; },
     document => { document.origin = 'unknown'; },
     document => { document.kind = 'collection'; },
@@ -255,24 +261,30 @@ test('download names use recognizable extensions and remove path separators', ()
 });
 
 
-test('v1 files migrate to Blend without inferring Single from an endpoint', () => {
+test('v1 and v2 files migrate with correction off and every note enabled', () => {
   const modern = sound();
-  const legacy = clone(modern); legacy.version = 1;
-  delete legacy.tones[0].parameters['tone.mode'];
-  const migrated = parse(legacy);
-  assert.equal(migrated.version, 2);
-  assert.equal(migrated.tones[0].parameters['tone.mode'], 1);
-  assert.equal(migrated.tones[0].parameters.morph, 0);
-  assert.deepEqual(migrated, modern);
-  assert.equal(JSON.parse(writePresetFile(legacy)).version, 2);
-  assert.throws(() => parse({ ...modern, version: 1 }), /settings/);
-  assert.throws(() => parse({ ...legacy, version: 2 }), /settings/);
+  modern.tones[0].parameters['tone.mode'] = 0;
+  for (const version of [1, 2]) {
+    const legacy = clone(modern); legacy.version = version;
+    for (const id of Object.keys(legacy.tones[0].parameters)) {
+      if (id.includes('.correction.') || (version === 1 && id === 'tone.mode')) delete legacy.tones[0].parameters[id];
+    }
+    const expected = clone(modern);
+    if (version === 1) expected.tones[0].parameters['tone.mode'] = 1; // Preserve legacy Blend even at a Morph endpoint.
+    const migrated = parse(legacy);
+    assert.equal(migrated.version, 3);
+    assert.equal(migrated.tones[0].parameters.morph, 0);
+    assert.deepEqual(migrated, expected);
+    assert.equal(JSON.parse(writePresetFile(legacy)).version, 3);
+    assert.throws(() => parse({ ...modern, version }), /settings/);
+    assert.throws(() => parse({ ...legacy, version: 3 }), /settings/);
+  }
 });
 
-test('mode is a strict v2 choice and retains the hidden B sound and Morph', () => {
+test('mode remains a strict choice and retains the hidden B sound and Morph', () => {
   const original = { ...FACTORY_PRESETS[3], mode: 'single', morph: 0.73 };
   const document = createPresetDocument(original);
-  assert.equal(document.version, 2);
+  assert.equal(document.version, 3);
   assert.equal(document.tones[0].parameters['tone.mode'], 0);
   const restored = portableToneToBrowser(parsePresetFile(writePresetFile(document)).tones[0]);
   assert.equal(restored.mode, 'single');
@@ -281,6 +293,51 @@ test('mode is a strict v2 choice and retains the hidden B sound and Morph', () =
   for (const mode of [-1, 2, 0.5, true, 'single', null]) {
     assert.throws(() => parse(changed(value => { value.tones[0].parameters['tone.mode'] = mode; })));
   }
+});
+
+test('independent correction keyboards survive sound and bank files, including an empty keyboard', () => {
+  let library = restoreLibrary(null);
+  const original = getSlotTone(library, 0);
+  const current = {
+    ...original, mode: 'single',
+    effects: {
+      ...original.effects,
+      a: { ...original.effects.a, correctionEnabled: true, correctionAmount: 0.73, correctionSpeed: 0.125,
+        correctionNotes: Array.from({ length: 12 }, (_, note) => [0, 4, 7].includes(note)) },
+      b: { ...original.effects.b, correctionEnabled: true, correctionAmount: 0.4, correctionSpeed: 0.02,
+        correctionNotes: Array(12).fill(false) },
+    },
+  };
+  library.slots[1] = library.slots[0];
+  library = updateSlotTone(library, 0, current);
+  const persisted = restoreLibrary(clone(serializeLibrary(library)));
+  assert.deepEqual(getSlotTone(persisted, 0).effects, current.effects);
+  assert.deepEqual(getSlotTone(persisted, 1).effects, original.effects);
+  const bank = createBankDocument(persisted, 'Independent keyboards');
+  const imported = importPresetDocument(persisted, parsePresetFile(writePresetFile(bank)), freshIds());
+  assert.deepEqual(getSlotTone(imported.library, 0).effects, current.effects);
+  assert.deepEqual(getSlotTone(imported.library, 1).effects, original.effects);
+  const sound = createPresetDocument(current, 'C major triad');
+  assert.deepEqual(portableToneToBrowser(parsePresetFile(writePresetFile(sound)).tones[0]).effects, current.effects);
+  assert.equal(bank.tones[0].parameters['a.correction.note.cs'], 0);
+  assert.equal(bank.tones[1].parameters['a.correction.note.cs'], 1);
+  assert.equal(bank.tones[0].parameters['b.correction.note.c'], 0);
+});
+
+test('correction note fields reject malformed banks atomically instead of dropping choices', () => {
+  const library = restoreLibrary(null), before = clone(library);
+  for (const value of [0.5, 2, -1, true, '1', null]) {
+    const bank = createBankDocument(library, 'Invalid keyboard');
+    bank.tones[4].parameters['b.correction.note.fs'] = value;
+    let allocated = 0;
+    assert.throws(() => importPresetDocument(library, bank, () => 'user-' + (++allocated)));
+    assert.equal(allocated, 0);
+    assert.deepEqual(library, before);
+  }
+  for (const mutate of [
+    value => { delete value.tones[0].parameters['a.correction.note.c']; },
+    value => { value.tones[0].parameters['a.correction.note.db'] = 1; },
+  ]) assert.throws(() => parse(changed(mutate)), /settings/);
 });
 
 test('banks export each edited tab and bank imports replace drafts without mutating the input', () => {

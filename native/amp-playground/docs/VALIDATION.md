@@ -4,6 +4,45 @@ This record separates measured DSP behavior from host validation and real
 monitoring performance. A passing result applies to the tested source revision;
 a workflow definition or an earlier development run is not final-release proof.
 
+## Alpha.7 candidate: pitch correction validation in progress
+
+Alpha.7 adds Studio-only monophonic correction, independent A/B allowed-note
+keyboards, and portable format 3. Correction shares the existing Pitch stage,
+Pitch blend control, and Studio alignment buffer. Live's fixed buffering is
+unchanged. The 65 released host parameters keep their IDs, indices and AU
+hints; 30 appended controls use hint 3. Existing format 1/2 files and DAW
+states migrate with correction off and all 12 notes enabled.
+
+- **Passed locally:** all 189 browser/companion tests, including 17 rendered
+  pitch-correction signal tests and 49 preset/portable-file tests. Coverage includes
+  the 93-parameter native/browser range contract, all factory defaults,
+  independent A/B and slot keyboards, empty-note sets, value-based tone
+  identity, nested-array ownership, and atomic malformed-note rejection.
+  `Parameters.cpp` also passed a C++17 syntax check with warnings as errors.
+- **Passed locally:** all 30 native core tests compiled with C++17, including
+  11 correction cases. Rendered fixtures cover allowed-note and octave-wrap
+  targets, manual transposition, Amount versus Pitch blend, independent A/B,
+  speed and note edits, harmonic input, noise/silence, anti-phase stereo,
+  44.1/48/96 kHz, odd blocks, and Pitch-before-Synth routing. Tested steady
+  tones landed within 0.5 cent at the scan's 0.5-cent resolution. The render,
+  automation, routing, and recall heap-allocation checks also passed.
+- **Added, pending native execution:** wrapper tests for the original host
+  indices and AU hints, factory defaults, independent keyboards and tabs,
+  automation isolation, DAW state restore, and both 64/65-parameter legacy
+  states. The portable codec tests cover format 1/2 migration and strict
+  format 3 validation; the interoperability script exercises 12 round trips
+  and 29 shared rejection cases against the actual native executable.
+- **Pending:** the matching revision's CI native DSP/editor/host tests,
+  three-platform builds, extracted-package checks, and Mac signing and
+  notarization gates. An added test or an earlier alpha's pass is not evidence
+  that these checks passed for alpha.7.
+- **Not established:** perceptual quality on Jesse's recordings, reliable
+  correction of arbitrary polyphonic material, or physical input-to-output
+  monitoring latency. Correction is intended for one pitched note at a time;
+  retune speed does not describe note-detection or device latency.
+
+The following sections preserve earlier-version evidence and diagnoses.
+
 ## Alpha.6 candidate: validation in progress
 
 Alpha.6 adds native drag/drop for the eight signal stages, retaining

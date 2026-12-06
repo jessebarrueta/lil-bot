@@ -20,6 +20,13 @@ export const SYNTH_DEFAULTS = Object.freeze({
 export const SYNTH_WAVES = Object.freeze(['saw', 'pulse', 'triangle', 'sine']);
 export const SYNTH_OCTAVES = Object.freeze([-1, 0, 1]);
 export const PITCH_DEFAULTS = Object.freeze({ pitchEnabled: false, pitchSemitones: -12, pitchCents: 0, pitchMix: 1 });
+export const CORRECTION_NOTES = Object.freeze(['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']);
+export const CORRECTION_DEFAULTS = Object.freeze({
+  correctionEnabled: false,
+  correctionAmount: 1,
+  correctionSpeed: 0.05,
+  correctionNotes: Object.freeze(Array(12).fill(true)),
+});
 export const PRESETS = Object.freeze([
   Object.freeze({ id: 'clean', name: 'Glass', description: 'Clear, bright, and close.', drive: 0, tone: 8800, delay: 0, feedback: 0, reverb: 0.06 }),
   Object.freeze({ id: 'warm', name: 'Warm room', description: 'Soft overdrive and a little room.', drive: 0.24, tone: 3900, delay: 0.08, feedback: 0.19, reverb: 0.15 }),
@@ -35,7 +42,7 @@ export const EFFECT_STAGES = Object.freeze([
   Object.freeze({ id: 'gate', label: 'Noise gate' }),
   Object.freeze({ id: 'compressor', label: 'Compressor' }),
   Object.freeze({ id: 'synth', label: 'Guitar synth' }),
-  Object.freeze({ id: 'pitch', label: 'Pitch / octave' }),
+  Object.freeze({ id: 'pitch', label: 'Pitch / tune' }),
   Object.freeze({ id: 'drive', label: 'Drive / fuzz' }),
   Object.freeze({ id: 'filter', label: 'Tone filter' }),
   Object.freeze({ id: 'delay', label: 'Delay' }),
@@ -63,6 +70,8 @@ export function effectDefaults(presetId = 'warm') {
     delayBeats: 0.75,
     ...Object.fromEntries(Object.entries(SYNTH_DEFAULTS).map(([key, value]) => [key, preset[key] ?? value])),
     ...Object.fromEntries(Object.entries(PITCH_DEFAULTS).map(([key, value]) => [key, preset[key] ?? value])),
+    ...CORRECTION_DEFAULTS,
+    correctionNotes: [...CORRECTION_DEFAULTS.correctionNotes],
   };
 }
 
@@ -94,6 +103,12 @@ function normalizeSide(value, presetId) {
     pitchSemitones: Math.round(number(source.pitchSemitones, defaults.pitchSemitones, -24, 12)),
     pitchCents: number(source.pitchCents, defaults.pitchCents, -100, 100),
     pitchMix: number(source.pitchMix, defaults.pitchMix, 0, 1),
+    correctionEnabled: typeof source.correctionEnabled === 'boolean' ? source.correctionEnabled : defaults.correctionEnabled,
+    correctionAmount: number(source.correctionAmount, defaults.correctionAmount, 0, 1),
+    correctionSpeed: number(source.correctionSpeed, defaults.correctionSpeed, 0.005, 0.3),
+    correctionNotes: Array.isArray(source.correctionNotes) && source.correctionNotes.length === 12
+      && [...source.correctionNotes].every(note => typeof note === 'boolean')
+      ? [...source.correctionNotes] : [...defaults.correctionNotes],
   };
 }
 

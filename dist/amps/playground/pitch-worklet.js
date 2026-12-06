@@ -7,6 +7,10 @@ class AmpPitchShiftProcessor extends AudioWorkletProcessor {
       { name: 'semitones', defaultValue: -12, minValue: -24, maxValue: 12, automationRate: 'k-rate' },
       { name: 'cents', defaultValue: 0, minValue: -100, maxValue: 100, automationRate: 'k-rate' },
       { name: 'mix', defaultValue: 1, minValue: 0, maxValue: 1, automationRate: 'a-rate' },
+      { name: 'correctionEnabled', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+      { name: 'correctionAmount', defaultValue: 1, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+      { name: 'correctionSpeed', defaultValue: 0.05, minValue: 0.005, maxValue: 0.3, automationRate: 'k-rate' },
+      ...Array.from({ length: 12 }, (_, note) => ({ name: `correctionNote${note}`, defaultValue: 1, minValue: 0, maxValue: 1, automationRate: 'k-rate' })),
     ];
   }
 

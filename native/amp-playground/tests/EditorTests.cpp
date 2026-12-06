@@ -209,7 +209,7 @@ static void verifyPresets(AmpAudioProcessor& processor, juce::AudioProcessorEdit
               "Rename current changed an audio parameter");
     diagnostic->onClick();
     const auto report = juce::SystemClipboard::getTextFromClipboard();
-    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.6")
+    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.7")
         && report.contains("Maximum block: 64 samples"), "Diagnostic action did not copy the native report");
     check(!report.contains("Stage 123") && !report.contains("http://") && !report.contains("token"),
           "Diagnostic clipboard report exposed sound or session details");
@@ -326,6 +326,212 @@ static void verifyPresetTabs(AmpAudioProcessor& processor, juce::AudioProcessorE
     check(processor.getEditingSlot() == -1 && !first->getToggleState() && near(value("a.drive"), before),
           "Bank import rebound its detached current sound to a new tab");
     std::cout << "PASS: five editable tabs, Single/Blend visibility and recall, retained B/Morph, direct-edit persistence, host automation isolation, minimum layouts and native editor images ("
+              << checkCount - firstCheck << " assertions)\n";
+}
+
+static void verifyPitchCorrection(AmpAudioProcessor& processor, juce::AudioProcessorEditor& editor) {
+    const auto firstCheck = checkCount;
+    processor.recallFactoryPreset(0);
+    processor.storeSlot(0);
+    processor.storeSlot(1);
+    auto* first = slotButton(editor, 1);
+    auto* second = slotButton(editor, 2);
+    first->onClick();
+    textButton(editor, "Blend")->onClick();
+    selectPage(editor, "Pitch / tune");
+    auto* peer = editor.getPeer();
+    check(peer != nullptr, "Pitch keyboard needs a native editor peer");
+    auto value = [&](const char* id) { return processor.parameters.getRawParameterValue(id)->load(); };
+    auto automate = [&](const char* id, float v) {
+        auto* parameter = processor.parameters.getParameter(id);
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(v));
+    };
+    auto note = [&](int side, int pitchClass) {
+        const auto& spec = amp::parameterSpecs()[amp::correctionNoteIndex(side, pitchClass)];
+        auto* key = find<juce::ToggleButton>(editor, spec.name);
+        check(key && key->onClick, "Allowed-note toggle is missing");
+        return key;
+    };
+    auto mouseTime = juce::Time::currentTimeMillis();
+    auto click = [&](juce::Button* button, bool pianoWhite = false) {
+        check(button && button->isShowing() && button->isEnabled(), "Native click target is unavailable");
+        const auto point = editor.getLocalPoint(button, juce::Point<float>((float)button->getWidth() * 0.5f,
+            pianoWhite ? (float)button->getHeight() - 9.f : (float)button->getHeight() * 0.5f));
+        check(editor.getComponentAt(point.toInt()) == button, "Allowed-note controls overlap another input");
+        auto source = juce::Desktop::getInstance().getMainMouseSource();
+        const auto screenPosition = editor.localPointToGlobal(point);
+        source.setScreenPosition(screenPosition);
+        check(source.getScreenPosition().getDistanceFrom(screenPosition) <= 1.5f, "Could not position the note-key mouse fixture");
+        const auto withinPeer = peer->getComponent().getLocalPoint(&editor, point);
+        for (auto modifiers : { 0, (int)juce::ModifierKeys::leftButtonModifier, 0 })
+            peer->handleMouseEvent(juce::MouseInputSource::mouse, withinPeer, juce::ModifierKeys(modifiers), 0.f, 0.f, ++mouseTime);
+    };
+    auto* keyboardA = find<juce::Component>(editor, "A Allowed notes keyboard");
+    auto* keyboardB = find<juce::Component>(editor, "B Allowed notes keyboard");
+    auto* correctionView = find<juce::TextButton>(editor, "A Correction controls");
+    auto* transposeView = find<juce::TextButton>(editor, "A Transpose controls");
+    auto* allNotes = find<juce::TextButton>(editor, "A All notes");
+    auto* summary = find<juce::Label>(editor, "A Allowed notes status");
+    auto* enabled = find<juce::ToggleButton>(editor, "A Pitch correction");
+    auto* amount = find<juce::Slider>(editor, "A Correction amount");
+    auto* speed = find<juce::Slider>(editor, "A Retune speed");
+    auto* mix = find<juce::Slider>(editor, "A Pitch mix");
+    auto* transpose = find<juce::ToggleButton>(editor, "A Pitch enabled");
+    check(keyboardA && keyboardB && correctionView && transposeView && allNotes && summary && enabled && amount && speed && mix && transpose,
+          "Pitch correction controls or views are missing");
+    check(keyboardA->isShowing() && keyboardB->isShowing() && correctionView->getToggleState(),
+          "Pitch page did not open with both correction keyboards");
+    check(!enabled->getToggleState() && !allNotes->isEnabled(), "Correction should start off with every note already allowed");
+    for (int side = 0; side < 2; ++side)
+        for (int pitchClass = 0; pitchClass < 12; ++pitchClass) {
+            auto* key = note(side, pitchClass);
+            check(key->getToggleState() && key->isShowing() && key->isEnabled() && key->getWantsKeyboardFocus(),
+                  "A default pitch class is not enabled and keyboard accessible");
+            check(key->getAccessibilityHandler() != nullptr, "A note key has no accessibility handler");
+        }
+    for (auto* component : std::initializer_list<juce::Component*> { enabled, amount, speed, mix })
+        check(component->isShowing() && component->isEnabled() == processor.isStudio(),
+              "Studio-only pitch processing controls have the wrong availability");
+    check(speed->getTextFromValue(0.05) == "50 ms", "Retune speed did not display milliseconds");
+    if (!processor.isStudio()) check(summary->getText().contains("Saved for Studio"), "Live suggests note choices are audible correction");
+
+    struct ParameterChanges final : juce::AudioProcessorParameter::Listener {
+        explicit ParameterChanges(juce::AudioProcessorParameter& p) : parameter(p) { parameter.addListener(this); }
+        ~ParameterChanges() override { parameter.removeListener(this); }
+        void parameterValueChanged(int, float) override { ++values; }
+        void parameterGestureChanged(int, bool begin) override { begin ? ++starts : ++ends; }
+        juce::AudioProcessorParameter& parameter;
+        int values = 0, starts = 0, ends = 0;
+    } noteChanges(*processor.parameters.getParameter("a.correction.note.c"));
+    click(note(0, 0), true);
+    click(note(0, 1));
+    check(!note(0, 0)->getToggleState() && !note(0, 1)->getToggleState()
+        && value("a.correction.note.c") == 0.f && value("a.correction.note.cs") == 0.f,
+          "White and black keys did not disable their targets through native mouse input");
+    check(noteChanges.values == 1 && noteChanges.starts == 1 && noteChanges.ends == 1,
+          "A note click did not notify the host in exactly one complete gesture");
+    check(note(1, 0)->getToggleState() && note(1, 1)->getToggleState() && processor.getEditingSlot() == 0,
+          "Editing A notes changed B or detached the selected preset");
+    check(summary->getText().contains("10 / 12") && allNotes->isEnabled(), "Note count/reset availability did not follow the edit");
+
+    automate("a.correction.note.c", 1.f);
+    automate("b.correction.note.d", 0.f);
+    check(note(0, 0)->getToggleState() && !note(1, 2)->getToggleState(), "Note keys did not display host automation");
+    click(note(0, 4), true);
+    second->onClick();
+    check(note(0, 0)->getToggleState() && note(0, 1)->getToggleState() && note(0, 4)->getToggleState(),
+          "Note edits leaked into a second preset tab");
+    first->onClick();
+    check(!note(0, 0)->getToggleState() && !note(0, 1)->getToggleState() && !note(0, 4)->getToggleState()
+        && note(1, 2)->getToggleState(), "Automation or an unrelated edit overwrote saved note choices");
+    const auto beforeResetGestures = noteChanges.starts;
+    click(allNotes);
+    for (int pitchClass = 0; pitchClass < 12; ++pitchClass) check(note(0, pitchClass)->getToggleState(), "All notes left a target disabled");
+    check(noteChanges.starts == beforeResetGestures + 1 && noteChanges.starts == noteChanges.ends,
+          "All notes did not give the restored key a complete host gesture");
+
+    // Numeric shortcuts still recall slots while a note key has focus.
+    note(0, 0)->grabKeyboardFocus();
+    const auto beforeSerial = processor.getPerformanceCommandSerial();
+    check(peer->handleKeyPress(juce::KeyPress('2', juce::ModifierKeys(), '2')), "A focused note key swallowed preset shortcuts");
+    peer->handleKeyUpOrDown(false);
+    check(processor.getPerformanceCommandSerial() == beforeSerial + 1 && processor.getSelectedSlot() == 1,
+          "A focused note key recalled the wrong preset");
+    first->onClick();
+
+    // Empty targets bypass correction, without touching manual transpose or its shared mix.
+    automate("a.pitch.enabled", 1.f);
+    automate("a.pitch.semitones", 5.f);
+    automate("a.pitch.mix", 0.65f);
+    for (int pitchClass = 0; pitchClass < 12; ++pitchClass) {
+        const bool white = pitchClass != 1 && pitchClass != 3 && pitchClass != 6 && pitchClass != 8 && pitchClass != 10;
+        click(note(0, pitchClass), white);
+    }
+    check(summary->getText().contains("No notes selected") && summary->getText().contains("bypassed"),
+          "Empty note selection does not explain correction bypass");
+    check(value("a.pitch.enabled") == 1.f && value("a.pitch.semitones") == 5.f && std::abs(value("a.pitch.mix") - 0.65f) < 0.00001f,
+          "Empty correction selection erased manual transposition");
+    saveEditorImage(processor, editor, "correction-empty");
+    juce::MemoryBlock emptyState;
+    processor.getStateInformation(emptyState);
+    click(allNotes);
+    processor.setStateInformation(emptyState.getData(), (int)emptyState.getSize());
+    for (int pitchClass = 0; pitchClass < 12; ++pitchClass) check(!note(0, pitchClass)->getToggleState(), "DAW restore did not repaint a disabled note");
+    click(allNotes);
+
+    const auto beforeView = value("a.pitch.mix");
+    click(transposeView);
+    check(!keyboardA->isShowing() && transpose->isShowing() && mix->isShowing() && transposeView->getToggleState(),
+          "Transpose view did not expose its controls and shared pitch blend");
+    check(value("a.pitch.enabled") == 1.f && value("a.pitch.mix") == beforeView, "Switching pitch views changed the sound");
+    click(correctionView);
+    check(keyboardA->isShowing() && !transpose->isShowing() && mix->isShowing() && value("a.pitch.mix") == beforeView,
+          "Correction view lost the shared pitch blend or left Transpose controls visible");
+    if (processor.isStudio()) {
+        click(enabled);
+        amount->setValue(0.7, juce::sendNotificationSync);
+        speed->setValue(0.12, juce::sendNotificationSync);
+        check(value("a.correction.enabled") == 1.f && std::abs(value("a.correction.amount") - 0.7f) < 0.00001f
+            && std::abs(value("a.correction.speed") - 0.12f) < 0.00001f, "Correction controls did not edit their parameters");
+        speed->showTextBox();
+        const auto beforeTyping = processor.getPerformanceCommandSerial();
+        peer->handleKeyPress(juce::KeyPress('3', juce::ModifierKeys(), '3'));
+        peer->handleKeyUpOrDown(false);
+        check(processor.getPerformanceCommandSerial() == beforeTyping, "Typing retune speed recalled a preset");
+        speed->hideTextBox(true);
+    }
+
+    for (const bool single : { false, true }) {
+        textButton(editor, single ? "Single" : "Blend")->onClick();
+        for (auto size : { juce::Point<int>(880, 680), juce::Point<int>(1000, 760) }) {
+            editor.setSize(size.x, size.y);
+            check(keyboardA->isShowing() && keyboardB->isShowing() == !single, "Single/Blend shows the wrong note keyboards");
+            for (int side = 0; side < (single ? 1 : 2); ++side) {
+                auto* keyboard = side == 0 ? keyboardA : keyboardB;
+                const auto keyboardBounds = editor.getLocalArea(keyboard, keyboard->getLocalBounds());
+                check(editor.getLocalBounds().contains(keyboardBounds) && keyboardBounds.getWidth() <= 520,
+                      "Note keyboard overflows the editor or stops being compact");
+                auto* noteStatus = find<juce::Label>(editor, side == 0 ? "A Allowed notes status" : "B Allowed notes status");
+                auto* resetNotes = find<juce::TextButton>(editor, side == 0 ? "A All notes" : "B All notes");
+                check(noteStatus && resetNotes && keyboard->getLocalBounds().contains(noteStatus->getBounds())
+                    && keyboard->getLocalBounds().contains(resetNotes->getBounds()), "Allowed-note help or reset button is clipped");
+                for (int pitchClass = 0; pitchClass < 12; ++pitchClass) {
+                    auto* key = note(side, pitchClass);
+                    check(keyboard->getLocalBounds().contains(key->getBounds()) && key->getWidth() >= 21 && key->getHeight() >= 36,
+                          "A piano key is clipped or too small at a supported size");
+                    const bool white = pitchClass != 1 && pitchClass != 3 && pitchClass != 6 && pitchClass != 8 && pitchClass != 10;
+                    const auto target = editor.getLocalPoint(key, juce::Point<int>(key->getWidth() / 2,
+                        white ? key->getHeight() - 9 : key->getHeight() / 2));
+                    check(editor.getComponentAt(target) == key && !key->getBounds().intersects(noteStatus->getBounds())
+                        && !key->getBounds().intersects(resetNotes->getBounds()), "A note hitbox overlaps status, reset or another control");
+                }
+                for (auto parameter : { amp::CorrectionEnabled, amp::CorrectionAmount, amp::CorrectionSpeed }) {
+                    const auto& spec = amp::parameterSpecs()[amp::correctionIndex(side, parameter)];
+                    auto* control = find<juce::Component>(editor, spec.name);
+                    check(control && editor.getLocalBounds().contains(control->getBounds())
+                        && !keyboardBounds.intersects(control->getBounds()), "Correction controls overlap the note keyboard");
+                }
+            }
+            if (size.x == 880) saveEditorImage(processor, editor, single ? "correction-single-minimum" : "correction-blend-minimum");
+        }
+    }
+    textButton(editor, "Blend")->onClick();
+    for (auto pc : { 1, 3, 6, 8, 10 }) click(note(0, pc));
+    saveEditorImage(processor, editor, "correction");
+    auto* store = textButton(editor, "Store");
+    check(store != nullptr, "Store action is missing for note choices");
+    click(store);
+    check(store->getButtonText() == "Cancel", "Could not arm Store for the correction sound");
+    click(slotButton(editor, 3));
+    first->onClick();
+    click(allNotes);
+    slotButton(editor, 3)->onClick();
+    check(note(0, 0)->getToggleState() && !note(0, 1)->getToggleState() && !note(0, 3)->getToggleState()
+        && !note(0, 6)->getToggleState() && !note(0, 8)->getToggleState() && !note(0, 10)->getToggleState(),
+          "Store did not capture independent note choices in the destination tab");
+    selectPage(editor, "Effects");
+    check(!keyboardA->isShowing() && !keyboardB->isShowing() && !correctionView->isShowing(), "Pitch controls remained on another effects page");
+    std::cout << "PASS: native white/black note clicks, host gestures, A/B and tab isolation, automation, All notes, empty selection, DAW restore, shared mix, Studio availability, number entry and minimum keyboard layouts ("
               << checkCount - firstCheck << " assertions)\n";
 }
 
@@ -596,15 +802,43 @@ static void verifyStageReordering(AmpAudioProcessor& processor, juce::AudioProce
     struct DispatchTimeout final : juce::Timer {
         void timerCallback() override { stopTimer(); juce::MessageManager::getInstance()->stopDispatchLoop(); }
     } timeout;
-    earlier->grabKeyboardFocus();
-    check(earlier->hasKeyboardFocus(false) && peer->handleKeyPress(juce::KeyPress(juce::KeyPress::returnKey)),
-          "Earlier is not keyboard accessible");
+    // Exercise note toggles through the same native key dispatch before the
+    // retained move buttons, sharing one real JUCE event loop.
+    selectPage(editor, "Pitch / tune");
+    auto* natural = find<juce::ToggleButton>(editor, "A Allow C");
+    auto* sharp = find<juce::ToggleButton>(editor, "A Allow C#");
+    check(natural && sharp && natural->isShowing() && sharp->isShowing(), "Keyboard activation fixture cannot see the piano keys");
+    auto naturalAction = natural->onClick;
+    auto sharpAction = sharp->onClick;
+    bool naturalWorked = false, sharpAccepted = false, sharpWorked = false, earlierAccepted = false;
+    const auto beforeNoteKeys = processor.getPerformanceCommandSerial();
+    natural->onClick = [&] {
+        naturalAction();
+        naturalWorked = !natural->getToggleState() && processor.parameters.getRawParameterValue("a.correction.note.c")->load() == 0.f;
+        sharp->grabKeyboardFocus();
+        sharpAccepted = sharp->hasKeyboardFocus(false) && peer->handleKeyPress(juce::KeyPress(juce::KeyPress::returnKey));
+    };
+    sharp->onClick = [&] {
+        sharpAction();
+        sharpWorked = !sharp->getToggleState() && processor.parameters.getRawParameterValue("a.correction.note.cs")->load() == 0.f;
+        selectPage(editor, "Effects");
+        changes.reset(); // Remaining assertions concern the Earlier/Later actions.
+        earlier->grabKeyboardFocus();
+        earlierAccepted = earlier->hasKeyboardFocus(false) && peer->handleKeyPress(juce::KeyPress(juce::KeyPress::returnKey));
+    };
+    natural->grabKeyboardFocus();
+    check(natural->hasKeyboardFocus(false) && peer->handleKeyPress(juce::KeyPress(juce::KeyPress::spaceKey)),
+          "An allowed-note toggle is not Space-key accessible");
     timeout.startTimer(3000);
     juce::MessageManager::getInstance()->runDispatchLoop();
     timeout.stopTimer();
+    natural->onClick = std::move(naturalAction);
+    sharp->onClick = std::move(sharpAction);
     earlier->onClick = std::move(earlierAction);
     later->onClick = std::move(laterAction);
-    check(earlierWorked && laterAccepted && laterDispatched && processor.getStageOrder() == original && changes.state == 2,
+    check(naturalWorked && sharpAccepted && sharpWorked && processor.getPerformanceCommandSerial() == beforeNoteKeys,
+          "Space/Return did not toggle white/black pitch targets or also recalled a preset");
+    check(earlierAccepted && earlierWorked && laterAccepted && laterDispatched && processor.getStageOrder() == original && changes.state == 2,
           "Keyboard Earlier/Later did not use the existing reorder path");
     check(changes.parameters == 0, "Retained move buttons wrote unrelated parameters");
     std::cout << "PASS: drag handles, both directions/sizes, insertion preview, threshold/clicks, no-op and cancelled drops, preset-change cancellation, host notifications, saved routes and retained keyboard buttons ("
@@ -632,6 +866,7 @@ int main() {
         verifyKeys(processor, *editor, hostControl);
         verifyPresets(processor, *editor);
         verifyPresetTabs(processor, *editor);
+        verifyPitchCorrection(processor, *editor);
         verifyStageReordering(processor, *editor);
         processor.releaseResources();
         std::cout << "PASS: editor construction/showing preserves host focus (" << checkCount << " total assertions)\n";

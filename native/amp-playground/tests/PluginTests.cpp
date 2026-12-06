@@ -19,20 +19,24 @@ float get(AmpAudioProcessor& processor, std::size_t index) { return processor.pa
 
 void parameterContract() {
     AmpAudioProcessor processor;
-    check(processor.getParameters().size() == 65, "Expected the released 64 parameters plus appended tone.mode");
+    check(processor.getParameters().size() == 95, "Expected the released 65 parameters plus 30 appended correction controls");
     std::set<juce::String> ids;
     for (const auto& spec : amp::parameterSpecs()) {
         auto* parameter = processor.parameters.getParameter(spec.id);
         check(parameter != nullptr && parameter->isAutomatable(), "Missing automatable native parameter");
         check(ids.insert(parameter->paramID).second, "Duplicate immutable parameter ID");
-        check(parameter->getVersionHint() == (parameter->paramID == "tone.mode" ? 2 : 1), "Released AU hints must remain 1 and the appended mode must use hint 2");
+        const auto index = static_cast<std::size_t>(parameter->getParameterIndex());
+        check(parameter->getVersionHint() == (index < amp::legacyParameterCount ? 1 : index < amp::preCorrectionParameterCount ? 2 : 3),
+              "Released AU hints changed or appended correction controls do not use hint 3");
     }
-    for (const auto& boundary : std::array<std::pair<const char*, int>, 10> {{
+    for (const auto& boundary : std::array<std::pair<const char*, int>, 14> {{
             { "morph", 0 }, { "output.gain", 1 }, { "effects.bypass", 2 },
             { "a.drive", 3 }, { "a.synth.glide", 27 }, { "b.drive", 28 },
-            { "b.synth.glide", 52 }, { "gate.enabled", 53 }, { "compressor.makeup", 63 }, { "tone.mode", 64 } }})
+            { "b.synth.glide", 52 }, { "gate.enabled", 53 }, { "compressor.makeup", 63 }, { "tone.mode", 64 },
+            { "a.correction.enabled", 65 }, { "a.correction.note.b", 79 },
+            { "b.correction.enabled", 80 }, { "b.correction.note.b", 94 } }})
         check(processor.parameters.getParameter(boundary.first)->getParameterIndex() == boundary.second,
-              "Adding Single/Blend changed a released automation index");
+              "Appending pitch correction changed an automation index");
     auto* mode = processor.parameters.getParameter("tone.mode");
     check(mode->getText(0.f, 32) == "Single" && mode->getText(1.f, 32) == "Blend",
           "Single/Blend automation uses the wrong values or labels");
@@ -96,6 +100,94 @@ void stateAndSlots() {
     check(get(restored, amp::Morph) == before, "Malformed state changed sound");
     restored.moveStage(-1, 99);
     check(restored.getStageOrder() == order, "Invalid routing change accepted");
+}
+
+void correctionStateAndSlots() {
+    const auto defaults = amp::defaultValues();
+    for (int side = 0; side < 2; ++side) {
+        check(defaults[amp::correctionIndex(side, amp::CorrectionEnabled)] == 0.f
+              && defaults[amp::correctionIndex(side, amp::CorrectionAmount)] == 1.f
+              && defaults[amp::correctionIndex(side, amp::CorrectionSpeed)] == .05f,
+              "Pitch correction defaults changed existing sounds");
+        for (int note = 0; note < 12; ++note)
+            check(defaults[amp::correctionNoteIndex(side, note)] == 1.f, "A default keyboard note is disabled");
+    }
+    for (const auto& preset : amp::factoryPresets())
+        for (std::size_t i = amp::preCorrectionParameterCount; i < amp::parameterCount; ++i)
+            check(preset.snapshot.values[i] == defaults[i], "A factory preset zero-initialized appended correction settings");
+
+    AmpAudioProcessor processor;
+    const auto edit = [&](std::size_t index, float value) {
+        set(processor, index, value);
+        processor.recordEditorParameterEdit(index, value);
+    };
+    processor.recallSlot(0);
+    edit(amp::correctionIndex(0, amp::CorrectionEnabled), 1.f);
+    edit(amp::correctionIndex(0, amp::CorrectionAmount), .63f);
+    edit(amp::correctionIndex(0, amp::CorrectionSpeed), .125f);
+    edit(amp::correctionIndex(1, amp::CorrectionEnabled), 1.f);
+    for (int note = 0; note < 12; ++note) {
+        edit(amp::correctionNoteIndex(0, note), note == 0 || note == 4 || note == 7 ? 1.f : 0.f);
+        edit(amp::correctionNoteIndex(1, note), 0.f); // An empty allowed-note set is valid and means no correction.
+    }
+    processor.recallSlot(1);
+    for (std::size_t i = amp::preCorrectionParameterCount; i < amp::parameterCount; ++i)
+        check(std::abs(get(processor, i) - defaults[i]) < 1e-5f, "Editing a correction keyboard changed an unselected tab");
+    edit(amp::correctionNoteIndex(1, 6), 0.f);
+    processor.recallSlot(0);
+    check(std::abs(get(processor, amp::correctionIndex(0, amp::CorrectionAmount)) - .63f) < 1e-5f
+          && std::abs(get(processor, amp::correctionIndex(0, amp::CorrectionSpeed)) - .125f) < 1e-5f,
+          "Correction amount or speed was lost when switching tabs");
+    for (int note = 0; note < 12; ++note) {
+        check(get(processor, amp::correctionNoteIndex(0, note)) == (note == 0 || note == 4 || note == 7 ? 1.f : 0.f),
+              "The A keyboard was not retained independently");
+        check(get(processor, amp::correctionNoteIndex(1, note)) == 0.f, "The empty B keyboard was not retained independently");
+    }
+
+    // Host automation changes the current sound while direct edits belong to the selected tab.
+    set(processor, amp::correctionNoteIndex(0, 0), 0.f);
+    set(processor, amp::correctionNoteIndex(1, 9), 1.f);
+    set(processor, amp::correctionIndex(0, amp::CorrectionAmount), .2f);
+    juce::MemoryBlock saved;
+    processor.getStateInformation(saved);
+    AmpAudioProcessor restored;
+    restored.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    for (std::size_t i = amp::preCorrectionParameterCount; i < amp::parameterCount; ++i)
+        check(std::abs(get(restored, i) - get(processor, i)) < 1e-5f, "Correction automation was lost on DAW session restore");
+    restored.recallSlot(0);
+    check(get(restored, amp::correctionNoteIndex(0, 0)) == 1.f
+          && get(restored, amp::correctionNoteIndex(1, 9)) == 0.f
+          && std::abs(get(restored, amp::correctionIndex(0, amp::CorrectionAmount)) - .63f) < 1e-5f,
+          "DAW save captured correction automation over stored keyboard edits");
+    restored.recallSlot(1);
+    check(get(restored, amp::correctionNoteIndex(0, 6)) == 1.f
+          && get(restored, amp::correctionNoteIndex(1, 6)) == 0.f,
+          "Another tab's independent A/B keyboard edit was lost on session restore");
+
+    const auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    check(xml != nullptr, "Could not create legacy correction session fixtures");
+    for (const auto oldCount : { amp::legacyParameterCount, amp::preCorrectionParameterCount }) {
+        auto legacy = juce::ValueTree::fromXml(*xml);
+        for (auto snapshot : legacy)
+            for (std::size_t i = oldCount; i < amp::parameterCount; ++i)
+                snapshot.removeChild(snapshot.getChildWithProperty("id", amp::parameterSpecs()[i].id), nullptr);
+        juce::MemoryBlock legacyBytes;
+        juce::AudioProcessor::copyXmlToBinary(*legacy.createXml(), legacyBytes);
+        restored.setStateInformation(legacyBytes.getData(), static_cast<int>(legacyBytes.getSize()));
+        juce::MemoryBlock migratedBytes;
+        restored.getStateInformation(migratedBytes);
+        const auto migratedXml = juce::AudioProcessor::getXmlFromBinary(migratedBytes.getData(), static_cast<int>(migratedBytes.getSize()));
+        check(migratedXml != nullptr, "Could not inspect migrated snapshots");
+        for (const auto snapshot : juce::ValueTree::fromXml(*migratedXml))
+            for (std::size_t i = amp::preCorrectionParameterCount; i < amp::parameterCount; ++i)
+                check(std::abs(static_cast<float>(snapshot.getChildWithProperty("id", amp::parameterSpecs()[i].id).getProperty("value")) - defaults[i]) < 1e-5f,
+                      "A legacy named, current, or slot snapshot retained a new correction value");
+        for (int slot = -1; slot < 5; ++slot) {
+            if (slot >= 0) restored.recallSlot(slot);
+            for (std::size_t i = amp::preCorrectionParameterCount; i < amp::parameterCount; ++i)
+                check(std::abs(get(restored, i) - defaults[i]) < 1e-5f, "A legacy current sound or tab did not migrate with correction off and all notes enabled");
+        }
+    }
 }
 
 void editablePresetTabs() {
@@ -169,7 +261,9 @@ void editablePresetTabs() {
     const auto xml = juce::AudioProcessor::getXmlFromBinary(bytes.getData(), static_cast<int>(bytes.getSize()));
     auto legacy = juce::ValueTree::fromXml(*xml);
     legacy.removeProperty("editingSlot", nullptr);
-    for (auto snapshot : legacy) snapshot.removeChild(snapshot.getChildWithProperty("id", "tone.mode"), nullptr);
+    for (auto snapshot : legacy)
+        for (std::size_t i = amp::legacyParameterCount; i < amp::parameterCount; ++i)
+            snapshot.removeChild(snapshot.getChildWithProperty("id", amp::parameterSpecs()[i].id), nullptr);
     juce::MemoryBlock legacyBytes;
     juce::AudioProcessor::copyXmlToBinary(*legacy.createXml(), legacyBytes);
     restored.setStateInformation(legacyBytes.getData(), static_cast<int>(legacyBytes.getSize()));
@@ -335,8 +429,8 @@ void portablePresetFiles() {
     sameValues(soundDocument.tones.front().snapshot, original, false);
     const auto json = juce::JSON::parse(sound);
     const auto parameters = json["tones"][0]["parameters"];
-    check(parameters.getDynamicObject() != nullptr && parameters.getDynamicObject()->getProperties().size() == 63,
-          "Portable sound must contain exactly 63 musical parameters");
+    check(parameters.getDynamicObject() != nullptr && parameters.getDynamicObject()->getProperties().size() == 93,
+          "Portable sound must contain exactly 93 musical parameters");
     check(!parameters.hasProperty("output.gain") && !parameters.hasProperty("effects.bypass"), "Local monitoring settings leaked into a portable file");
     std::array<juce::String, 5> originalSlotNames;
     for (int i = 0; i < 5; ++i) originalSlotNames[static_cast<std::size_t>(i)] = target.getSlotName(i);
@@ -393,8 +487,11 @@ void portablePresetFiles() {
 
     std::vector<juce::String> rejected { "{", sound.substring(0, sound.length() / 2) };
     auto future = juce::JSON::parse(sound);
-    future.getDynamicObject()->setProperty("version", 3);
+    future.getDynamicObject()->setProperty("version", 4);
     rejected.push_back(juce::JSON::toString(future));
+    auto invalidNote = juce::JSON::parse(sound);
+    invalidNote["tones"][0]["parameters"].getDynamicObject()->setProperty("b.correction.note.fs", .5);
+    rejected.push_back(juce::JSON::toString(invalidNote));
     auto missing = juce::JSON::parse(sound);
     missing["tones"][0]["parameters"].getDynamicObject()->removeProperty("morph");
     rejected.push_back(juce::JSON::toString(missing));
@@ -514,7 +611,7 @@ void portablePresetFiles() {
 
     target.prepareToPlay(48000.0, 64);
     const auto report = target.getDiagnosticReport();
-    check(report.contains("Version: 0.1.0-alpha.6") && report.contains("Sample rate: 48000 Hz")
+    check(report.contains("Version: 0.1.0-alpha.7") && report.contains("Sample rate: 48000 Hz")
         && report.contains("Maximum block: 64 samples") && report.contains("Host: ") && report.contains(target.getName()),
           "Diagnostic report omitted useful version, host or audio data");
     check(!report.contains("Portable slot") && !report.contains("Travel bank") && !report.contains("http://")
@@ -648,9 +745,10 @@ int main() {
     try {
         parameterContract(); std::cout << "PASS: stable parameters and supported bus layouts\n";
         stateAndSlots(); std::cout << "PASS: complete session, routing and slot state; malformed-state handling\n";
+        correctionStateAndSlots(); std::cout << "PASS: correction defaults, independent A/B keyboards and tabs, automation isolation, session restore and legacy migration\n";
         editablePresetTabs(); std::cout << "PASS: isolated editable tabs, Single/Blend persistence, automation isolation and legacy migration\n";
         performanceControls(); std::cout << "PASS: camera/keyboard performance commands, host notifications and transient-state isolation\n";
-        portablePresetFiles(); std::cout << "PASS: portable sounds and banks, 63 values/routes, monitoring isolation, host reentry, rollback and session restore\n";
+        portablePresetFiles(); std::cout << "PASS: portable sounds and banks, 93 values/routes, monitoring isolation, host reentry, rollback and session restore\n";
         audioContract(); std::cout << "PASS: changing host blocks, rates, automation, fixed latency and aligned unity bypass\n";
         delayTempoFallback(); std::cout << "PASS: manual delay fallback and known host tempo from the first audio sample\n";
         return 0;

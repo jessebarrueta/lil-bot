@@ -9,6 +9,8 @@ const tone = (id, name, presetA, presetB, morph) => {
   Object.freeze(dynamics.gate);
   Object.freeze(dynamics);
   const effects = normalizeEffects(null, presetA, presetB);
+  Object.freeze(effects.a.correctionNotes);
+  Object.freeze(effects.b.correctionNotes);
   Object.freeze(effects.a);
   Object.freeze(effects.b);
   Object.freeze(effects);
@@ -56,7 +58,9 @@ export function sameTone(a, b) {
   for (const side of ['a', 'b']) {
     for (const key of Object.keys(leftEffects[side])) {
       const x = leftEffects[side][key], y = rightEffects[side][key];
-      if (typeof x === 'number' ? Math.abs(x - y) > 1e-6 : x !== y) return false;
+      if (Array.isArray(x)) {
+        if (!Array.isArray(y) || x.length !== y.length || x.some((value, index) => value !== y[index])) return false;
+      } else if (typeof x === 'number' ? Math.abs(x - y) > 1e-6 : x !== y) return false;
     }
   }
   const leftOrder = normalizeOrder(a.order), rightOrder = normalizeOrder(b.order);

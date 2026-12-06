@@ -252,7 +252,7 @@ public:
         ratio = std::pow(2.0, at(SynthOctave)); ratio2 = std::pow(2.0, at(SynthOctave2) + at(SynthDetune) / 1200);
         glide = coefficient(std::max(.001, at(SynthGlide)), rate); attack = coefficient(at(SynthAttack), rate); release = coefficient(at(SynthRelease), rate);
         requestedCutoff = std::min(at(SynthCutoff), rate * .4); requestedQ = at(SynthResonance);
-        const double nextRatio = useReference ? std::pow(2.0, (at(PitchSemitones) + at(PitchCents) / 100) / 12) : 1;
+        const double nextRatio = useReference && at(PitchEnabled) >= .5 ? std::pow(2.0, (at(PitchSemitones) + at(PitchCents) / 100) / 12) : 1;
         if (reference != useReference) {
             const double audible = oscillatorFrequency * trackingRatio;
             resetTracking(); reference = useReference; trackingRatio = nextRatio;
@@ -260,6 +260,9 @@ public:
         }
         trackingRatioTarget = nextRatio;
         if (initial) { mix = mixTarget; oscMix = oscMixTarget; trackingRatio = nextRatio; }
+    }
+    void setReferenceRatio(double soundingRatio) noexcept {
+        if (reference) trackingRatioTarget = soundingRatio;
     }
     Stereo process(Stereo input, Stereo cleanReference) noexcept {
         if (!enabled && mix < 1e-7) return input;
@@ -308,6 +311,166 @@ public:
     float getConfidence() const noexcept { return enabled ? static_cast<float>(confidence) : 0.f; }
 };
 
+// Monophonic correction observes the signal at the Pitch stage. It does not
+// delay audio: Studio's existing spectral shifter owns the one fixed buffer.
+// The cumulative-normalized difference detector follows the same in-repo
+// approach used by GuitarSynth (YIN: de Cheveigne/Kawahara, JASA 2002), with
+// preallocated analysis storage and stricter confidence for audio correction.
+class PitchCorrection {
+    double rate = 48000, analysisRate = 12000;
+    int decimation = 4, minLag = 8, maxLag = 185, analysisLength = 443;
+    int ringMask = 511, write = 0, collected = 0, decimationIndex = 0, hopRemaining = 128;
+    History ring;
+    std::vector<double> analysis, difference, rawDifference;
+    double low1 = 0, low2 = 0, low3 = 0, detectorStep = .2, energyCoefficient = 0;
+    std::array<double, 2> channelEnergy {};
+    int trackingChannel = 0, candidateCount = 0, lockedNote = -1;
+    double frequency = 0, confidence = 0, candidateFrequency = 0, previousFrequency = 0, detectedMidi = 0;
+    double amount = 1, speed = .05, retuneCoefficient = 0, releaseCoefficient = 0, shift = 0, targetShift = 0, previousTranspose = 0;
+    unsigned allowed = 4095;
+    bool enabled = false, tracking = false, targetDirty = true;
+
+    void resetDetector() noexcept {
+        ring.reset(); write = collected = decimationIndex = 0; hopRemaining = 128;
+        low1 = low2 = low3 = frequency = confidence = candidateFrequency = previousFrequency = 0;
+        candidateCount = 0; lockedNote = -1; channelEnergy = {}; trackingChannel = 0; targetDirty = true;
+    }
+    double fractionalError(int lag) noexcept {
+        const double left = rawDifference[lag - 1], mid = rawDifference[lag], right = rawDifference[lag + 1];
+        const double curvature = left - 2 * mid + right;
+        const double offset = curvature > 1e-12 ? std::clamp(.5 * (left - right) / curvature, -.5, .5) : 0;
+        const double period = lag + offset;
+        const int integer = static_cast<int>(std::floor(period));
+        const double f = period - integer;
+        double error = 0, energy = 0;
+        for (int i = 0; i < 256; ++i) {
+            const double p0 = analysis[i + integer - 1], p1 = analysis[i + integer], p2 = analysis[i + integer + 1], p3 = analysis[i + integer + 2];
+            const double delayed = p1 + .5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+            const double original = analysis[i], delta = original - delayed;
+            error += delta * delta; energy += original * original + delayed * delayed;
+        }
+        return energy > 1e-15 ? error / energy : 1;
+    }
+    void detect() noexcept {
+        double energy = 0;
+        const int start = (write - analysisLength) & ringMask;
+        for (int i = 0; i < analysisLength; ++i) {
+            const double x = ring.get((start + i) & ringMask); analysis[i] = x; energy += x * x;
+        }
+        frequency = confidence = 0; targetDirty = true;
+        if (energy / analysisLength < trackingFloor * trackingFloor) { candidateCount = 0; return; }
+        double sum = 0; difference[0] = 1;
+        for (int lag = 1; lag <= maxLag + 1; ++lag) {
+            double d = 0;
+            for (int i = 0; i < 256; ++i) { const double delta = analysis[i] - analysis[i + lag]; d += delta * delta; }
+            sum += d; rawDifference[lag] = d; difference[lag] = sum > 1e-15 ? d * lag / sum : 1;
+        }
+        int candidate = 0;
+        for (int lag = minLag; lag <= maxLag; ++lag) {
+            if (difference[lag] < .08) {
+                while (lag < maxLag && difference[lag + 1] < difference[lag]) ++lag;
+                candidate = lag; break;
+            }
+        }
+        if (!candidate) { candidateCount = 0; return; }
+        const int firstCandidate = candidate;
+        for (int multiple = 2; multiple <= 3; ++multiple) {
+            const int expected = firstCandidate * multiple;
+            if (expected - 2 > maxLag) break;
+            int best = std::max(minLag, expected - 2);
+            for (int lag = best + 1; lag <= std::min(maxLag, expected + 2); ++lag)
+                if (difference[lag] < difference[best]) best = lag;
+            const double error = fractionalError(candidate);
+            if (error > .012 && fractionalError(best) < error * .35) candidate = best;
+        }
+        const double left = rawDifference[candidate - 1], mid = rawDifference[candidate], right = rawDifference[candidate + 1];
+        const double denominator = left - 2 * mid + right;
+        const double offset = std::abs(denominator) > 1e-12 ? std::clamp(.5 * (left - right) / denominator, -.5, .5) : 0;
+        const double next = analysisRate / (candidate + offset), certainty = std::max(0.0, 1 - difference[candidate]);
+        if (!std::isfinite(next) || next < 65 || next > 1400 || certainty < .92) return;
+        if (previousFrequency > 0 && std::abs(std::log2(next / previousFrequency)) > .42) {
+            if (candidateFrequency > 0 && std::abs(std::log2(next / candidateFrequency)) < .08) ++candidateCount;
+            else candidateCount = 1;
+            candidateFrequency = next;
+            if (candidateCount < 2) return;
+        } else candidateCount = 0;
+        frequency = previousFrequency = next; confidence = certainty; detectedMidi = 69 + 12 * std::log2(frequency / 440);
+    }
+    bool allowedNote(int note) const noexcept {
+        const int pitchClass = ((note % 12) + 12) % 12;
+        return (allowed & (1u << static_cast<unsigned>(pitchClass))) != 0;
+    }
+    int nearestNote(double midi) const noexcept {
+        const int base = static_cast<int>(std::floor(midi));
+        int best = base; double distance = std::numeric_limits<double>::infinity();
+        // One octave in each direction covers every nonempty pitch-class mask.
+        // Ascending iteration deliberately chooses the lower note at an exact tie.
+        for (int note = base - 12; note <= base + 12; ++note) {
+            if (!allowedNote(note)) continue;
+            const double candidate = std::abs(midi - note);
+            if (candidate < distance - 1e-9) { best = note; distance = candidate; }
+        }
+        if (lockedNote >= 0 && allowedNote(lockedNote)
+            && std::abs(midi - lockedNote) <= distance + .08) return lockedNote;
+        return best;
+    }
+public:
+    void prepare(double sr) {
+        rate = sr; decimation = std::max(1, static_cast<int>(std::floor(sr / 11025))); analysisRate = sr / decimation;
+        minLag = std::max(2, static_cast<int>(std::floor(analysisRate / 1400)));
+        maxLag = static_cast<int>(std::ceil(analysisRate / 65)); analysisLength = 256 + maxLag + 4;
+        int ringSize = 1; while (ringSize < analysisLength) ringSize *= 2; ringMask = ringSize - 1;
+        ring.prepare(static_cast<std::size_t>(ringSize)); analysis.resize(analysisLength);
+        difference.resize(maxLag + 2); rawDifference.resize(maxLag + 2);
+        detectorStep = 1 - std::exp(-tau * std::min(2100.0, analysisRate * .2) / rate);
+        energyCoefficient = coefficient(.018, rate); releaseCoefficient = coefficient(.012, rate);
+        retuneCoefficient = coefficient(speed, rate); reset();
+    }
+    void reset() noexcept { resetDetector(); shift = targetShift = 0; tracking = armed(); }
+    void parameters(const Values& values, int side, bool initial) noexcept {
+        const bool previousEnabled = enabled; const double previousAmount = amount; const unsigned previousAllowed = allowed;
+        enabled = values[correctionIndex(side, CorrectionEnabled)] >= .5f;
+        amount = values[correctionIndex(side, CorrectionAmount)]; speed = values[correctionIndex(side, CorrectionSpeed)];
+        allowed = 0;
+        for (int note = 0; note < 12; ++note)
+            if (values[correctionNoteIndex(side, note)] >= .5f) allowed |= 1u << static_cast<unsigned>(note);
+        retuneCoefficient = coefficient(speed, rate);
+        if (previousEnabled != enabled || previousAmount != amount || previousAllowed != allowed) targetDirty = true;
+        if (initial) { resetDetector(); shift = 0; }
+        if (lockedNote >= 0 && !allowedNote(lockedNote)) lockedNote = -1;
+    }
+    bool armed() const noexcept { return enabled && amount > 1e-8 && allowed != 0; }
+    bool hasPitch() const noexcept { return armed() && frequency > 0 && confidence >= .92; }
+    double process(Stereo input, double transposeSemitones) noexcept {
+        const bool nowTracking = armed();
+        if (nowTracking && !tracking) resetDetector();
+        tracking = nowTracking;
+        if (!tracking) { shift = follow(shift, 0, releaseCoefficient); if (std::abs(shift) < 1e-9) shift = 0; return shift; }
+        channelEnergy[0] = follow(channelEnergy[0], input.l * input.l, energyCoefficient);
+        channelEnergy[1] = follow(channelEnergy[1], input.r * input.r, energyCoefficient);
+        if (channelEnergy[1 - trackingChannel] > 1.5 * channelEnergy[trackingChannel]) trackingChannel = 1 - trackingChannel;
+        const double inputSample = trackingChannel == 0 ? input.l : input.r;
+        low1 += detectorStep * (inputSample - low1); low2 += detectorStep * (low1 - low2); low3 += detectorStep * (low2 - low3);
+        if (++decimationIndex >= decimation) {
+            decimationIndex = 0; ring.set(write, low3); write = (write + 1) & ringMask; collected = std::min(analysisLength, collected + 1);
+            if (--hopRemaining <= 0 && collected >= analysisLength) { hopRemaining = 128; detect(); }
+        }
+        if (targetDirty || previousTranspose != transposeSemitones) {
+            targetDirty = false; previousTranspose = transposeSemitones; targetShift = 0;
+            if (hasPitch()) {
+                const double midi = detectedMidi + transposeSemitones;
+                lockedNote = nearestNote(midi);
+                // A one-note mask is at most half an octave away. The extra
+                // margin accommodates the boundary hysteresis above.
+                targetShift = std::clamp(static_cast<double>(lockedNote) - midi, -6.08, 6.08) * amount;
+            } else lockedNote = -1;
+        }
+        shift = follow(shift, targetShift, hasPitch() ? retuneCoefficient : releaseCoefficient);
+        if (std::abs(shift - targetShift) < 1e-9) shift = targetShift;
+        return shift;
+    }
+};
+
 // Studio-only spectral pitch pedal. A dry sample always traverses exactly N
 // samples, including disabled, neutral and zero-mix states. Thus no automation
 // can change host-reported delay. Active transposition is a phase-vocoder
@@ -326,11 +489,13 @@ class PitchPedal {
         void reset() noexcept { input.reset(); resetSpectrum(); }
     };
     std::array<Channel, 2> channels;
+    PitchCorrection correction;
     std::vector<double> window, cosine, sine;
     std::vector<int> reverse;
     double rate = 48000, ratio = 1, targetRatio = 1, ratioStep = 0, mix = 0, targetMix = 0, mixStep = 0, activation = 0, activationStep = 0;
+    double manualSemitones = 0, manualRatio = 1, processedMix = 1;
     int size = 2048, half = 1024, hop = 256, inMask = 2047, outMask = 4095, write = 0, read = 0, hopRemaining = 256, warmRemaining = 0;
-    bool active = false, initialized = false;
+    bool active = false, initialized = false, manualActive = false;
     void fft(std::vector<double>& real, std::vector<double>& imag, bool inverse = false) noexcept {
         for (int i = 0; i < size; ++i) { const int j = reverse[i]; if (j > i) { std::swap(real[i], real[j]); std::swap(imag[i], imag[j]); } }
         for (int width = 2; width <= size; width *= 2) {
@@ -381,25 +546,38 @@ public:
         for (int i = 0; i < size; ++i) { window[i] = .5 - .5 * std::cos(tau * i / size); int source = i, reversed = 0; for (int bit = 0; bit < bits; ++bit) { reversed = reversed * 2 + (source & 1); source >>= 1; } reverse[i] = reversed; }
         for (int i = 0; i < half; ++i) { cosine[i] = std::cos(tau * i / size); sine[i] = std::sin(tau * i / size); }
         for (auto& channel : channels) channel.prepare(size);
+        correction.prepare(sr);
         ratioStep = 1 - coefficient(.012, rate); mixStep = 1 - coefficient(.008, rate); activationStep = 1 / std::max(1.0, std::round(rate * .006));
         reset();
     }
-    void reset() noexcept { for (auto& c : channels) c.reset(); write = read = 0; hopRemaining = hop; warmRemaining = 0; activation = 0; active = initialized = false; mix = targetMix; ratio = targetRatio; }
+    void reset() noexcept { for (auto& c : channels) c.reset(); correction.reset(); write = read = 0; hopRemaining = hop; warmRemaining = 0; activation = 0; active = initialized = false; mix = targetMix; ratio = targetRatio; }
     int latency() const noexcept { return size; }
+    bool correctionArmed() const noexcept { return correction.armed(); }
+    double soundingRatio() const noexcept { return ratio; }
     void parameters(const Values& v, int side, bool initial) noexcept {
-        const double semitones = v[sideIndex(side, PitchSemitones)] + v[sideIndex(side, PitchCents)] / 100;
-        targetRatio = std::pow(2.0, semitones / 12);
-        targetMix = std::abs(semitones) < 1e-8 ? 0.0 : v[sideIndex(side, PitchEnabled)] * v[sideIndex(side, PitchMix)];
+        correction.parameters(v, side, initial);
+        manualSemitones = v[sideIndex(side, PitchEnabled)] >= .5f ? v[sideIndex(side, PitchSemitones)] + v[sideIndex(side, PitchCents)] / 100 : 0;
+        manualRatio = std::pow(2.0, manualSemitones / 12);
+        manualActive = std::abs(manualSemitones) >= 1e-8;
+        processedMix = v[sideIndex(side, PitchMix)];
+        targetRatio = manualRatio;
+        targetMix = manualActive || correction.hasPitch() ? processedMix : 0;
         if (initial || !initialized) { ratio = targetRatio; mix = targetMix; initialized = true; }
     }
     Stereo process(Stereo input) noexcept {
         const Stereo dry { channels[0].input.get(write), channels[1].input.get(write) };
         channels[0].input.set(write, input.l); channels[1].input.set(write, input.r);
+        const double shift = correction.process(input, manualSemitones);
+        targetRatio = shift == 0 ? manualRatio : std::pow(2.0, (manualSemitones + shift) / 12);
+        targetMix = manualActive || correction.hasPitch() ? processedMix : 0;
         ratio += ratioStep * (targetRatio - ratio); mix += mixStep * (targetMix - mix);
         if (std::abs(ratio - targetRatio) < 1e-12) ratio = targetRatio;
         if (std::abs(mix - targetMix) < 1e-7) mix = targetMix;
-        if (mix > 1e-7 && !active) { active = true; hopRemaining = hop; warmRemaining = size + hop; activation = 0; for (auto& c : channels) c.resetSpectrum(); }
-        if (active && mix <= 1e-7) { active = false; activation = 0; }
+        // Prime the existing spectral window while the detector is acquiring
+        // a note; there is no second latency buffer or block-size dependency.
+        const bool needsSpectrum = mix > 1e-7 || (correction.armed() && processedMix > 1e-7);
+        if (needsSpectrum && !active) { active = true; hopRemaining = hop; warmRemaining = size + hop; activation = 0; for (auto& c : channels) c.resetSpectrum(); }
+        if (active && !needsSpectrum) { active = false; activation = 0; }
         channels[0].peak = std::max(channels[0].peak, std::abs(input.l)); channels[1].peak = std::max(channels[1].peak, std::abs(input.r));
         if (active) { if (warmRemaining > 0) --warmRemaining; else activation = std::min(1.0, activation + activationStep); }
         const double amount = active ? mix * activation : 0;
@@ -492,6 +670,7 @@ class Chain {
     Order order = defaultOrder;
     double rate = 48000, drive = 0, driveTarget = 0, cutoff = 3900, cutoffTarget = 3900, trim = .82, trimTarget = .82, smoothing = 0;
     int filterCountdown = 0;
+    bool correctedReference = false;
 public:
     void prepare(double sr, Mode m) { rate = sr; mode = m; gate.prepare(sr); compressor.prepare(sr); synth.prepare(sr); if (mode == Mode::Studio) pitch.prepare(sr); delay.prepare(sr); reverb.prepare(sr); hp.highpass(45, .707, rate); smoothing = coefficient(.012, rate); reset(); }
     void reset() noexcept { gate.reset(); compressor.reset(); synth.reset(); if (mode == Mode::Studio) pitch.reset(); delay.reset(); reverb.reset(); hp.reset(); lp.reset(); drive = driveTarget; cutoff = cutoffTarget; trim = trimTarget; filterCountdown = 0; }
@@ -499,8 +678,10 @@ public:
         order = o; gate.parameters(v, initial); compressor.parameters(v, initial);
         const auto position = [&](Stage stage) noexcept { return static_cast<int>(std::find(o.begin(), o.end(), stage) - o.begin()); };
         const bool earlierTails = (v[sideIndex(side, DelayMix)] > 0 && position(Stage::Delay) < position(Stage::Synth)) || (v[sideIndex(side, ReverbMix)] > 0 && position(Stage::Reverb) < position(Stage::Synth));
-        const bool cleanRef = mode == Mode::Studio && v[sideIndex(side, PitchEnabled)] >= .5 && v[sideIndex(side, PitchMix)] >= 1 - 1e-6 && position(Stage::Pitch) < position(Stage::Synth) && !earlierTails;
-        synth.parameters(v, side, cleanRef, initial); if (mode == Mode::Studio) pitch.parameters(v, side, initial);
+        if (mode == Mode::Studio) pitch.parameters(v, side, initial);
+        const bool cleanRef = mode == Mode::Studio && (v[sideIndex(side, PitchEnabled)] >= .5 || pitch.correctionArmed()) && v[sideIndex(side, PitchMix)] >= 1 - 1e-6 && position(Stage::Pitch) < position(Stage::Synth) && !earlierTails;
+        correctedReference = cleanRef && pitch.correctionArmed();
+        synth.parameters(v, side, cleanRef, initial);
         delay.parameters(v, side, bpm, initial); reverb.parameters(v, side, initial);
         driveTarget = v[sideIndex(side, Drive)]; cutoffTarget = v[sideIndex(side, ToneCutoff)];
         trimTarget = .82 / (1 + v[sideIndex(side, DelayMix)] * .5 + v[sideIndex(side, ReverbMix)] * .3);
@@ -513,7 +694,9 @@ public:
             switch (stage) {
                 case Stage::Gate: x = gate.process(x); break;
                 case Stage::Compressor: x = compressor.process(x); break;
-                case Stage::Synth: x = synth.process(x, input); break;
+                case Stage::Synth:
+                    if (correctedReference) synth.setReferenceRatio(pitch.soundingRatio());
+                    x = synth.process(x, input); break;
                 case Stage::Pitch: if (mode == Mode::Studio) x = pitch.process(x); break;
                 case Stage::Drive: {
                     const double amount = std::min(1.0, drive * 3.4), gain = 1 + drive * 13, compensation = .60 / std::sqrt(1 + drive * 3);

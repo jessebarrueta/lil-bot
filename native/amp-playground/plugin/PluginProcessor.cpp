@@ -49,7 +49,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout AmpAudioProcessor::makeParam
     const auto& specs = amp::parameterSpecs();
     for (std::size_t i = 0; i < amp::parameterCount; ++i) {
         const auto& s = specs[i];
-        const juce::ParameterID id { s.id, i < amp::legacyParameterCount ? 1 : 2 }; // Never renumber/remove released IDs or AU version hints.
+        const juce::ParameterID id { s.id, i < amp::legacyParameterCount ? 1
+            : i < amp::preCorrectionParameterCount ? 2 : 3 }; // Never renumber/remove released IDs or AU version hints.
         if (s.kind == amp::ParameterKind::Boolean) {
             result.add(std::make_unique<juce::AudioParameterBool>(id, s.name, s.defaultValue > .5f));
         } else if (s.kind == amp::ParameterKind::Choice) {
@@ -426,7 +427,7 @@ juce::String AmpAudioProcessor::getDiagnosticReport() const {
     const auto camera = companion->getState();
     juce::String report;
     report << "Amp Playground diagnostic report\n"
-           << "Version: 0.1.0-alpha.6\n"
+           << "Version: 0.1.0-alpha.7\n"
            << "Product: " << getName() << "\n"
            << "OS: " << juce::SystemStats::getOperatingSystemName() << "\n"
            << "Host: " << juce::PluginHostType().getHostDescription() << "\n"

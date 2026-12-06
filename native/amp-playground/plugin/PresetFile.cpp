@@ -169,7 +169,8 @@ juce::Result decodeTone(const juce::var& value, Tone& tone, int fileVersion) {
     if (!validName(value["name"], tone.name)) return fail("Sound names must contain 1-40 characters and no control characters.");
     const auto parameters = value["parameters"];
     const auto* object = parameters.getDynamicObject();
-    const auto count = fileVersion == 1 ? amp::legacyParameterCount : amp::parameterCount;
+    const auto count = fileVersion == 1 ? amp::legacyParameterCount
+        : fileVersion == 2 ? amp::preCorrectionParameterCount : amp::parameterCount;
     if (object == nullptr || object->getProperties().size() != static_cast<int>(count - 2)) return fail("The sound must include every portable parameter exactly once.");
     tone.snapshot.values = amp::defaultValues();
     const auto& specs = amp::parameterSpecs();
@@ -230,7 +231,9 @@ juce::Result parse(const juce::String& text, Document& output) {
     if (juce::JSON::parse(framing.normalizedJSON(), root).failed()) return fail("This file is not valid JSON.");
     if (!exactKeys(root, { "format", "version", "kind", "name", "origin", "tones" })) return fail("This is not a complete Amp Playground preset file.");
     if (!root["format"].isString() || root["format"].toString() != "amp-playground") return fail("This file belongs to a different preset format.");
-    if (!numeric(root["version"]) || (static_cast<double>(root["version"]) != 1.0 && static_cast<double>(root["version"]) != version)) return fail("This preset format version is not supported. Update Amp Playground to read newer files.");
+    if (!numeric(root["version"]) || (static_cast<double>(root["version"]) != 1.0
+        && static_cast<double>(root["version"]) != 2.0 && static_cast<double>(root["version"]) != version))
+        return fail("This preset format version is not supported. Update Amp Playground to read newer files.");
     const int fileVersion = static_cast<int>(root["version"]);
     Document result;
     if (!root["kind"].isString() || (root["kind"].toString() != "preset" && root["kind"].toString() != "bank")) return fail("Choose a sound file or a five-slot bank file.");
@@ -275,10 +278,11 @@ juce::String compatibilityNote(const Document& document, amp::Mode target) {
         bool usesPitch = false;
         for (const auto& tone : document.tones)
             for (int side = 0; side < 2; ++side)
-                usesPitch = usesPitch || tone.snapshot.values[amp::sideIndex(side, amp::PitchEnabled)] > .5f;
+                usesPitch = usesPitch || tone.snapshot.values[amp::sideIndex(side, amp::PitchEnabled)] > .5f
+                    || tone.snapshot.values[amp::correctionIndex(side, amp::CorrectionEnabled)] > .5f;
         if (usesPitch) {
             if (note.isNotEmpty()) note += " ";
-            note += "Live keeps the original-audio pitch settings but does not process them. Open this file in Studio to hear that stage.";
+            note += "Live keeps pitch-shift and pitch-correction settings but does not process that original-audio stage. Open this file in Studio to hear it.";
         }
     }
     return note;

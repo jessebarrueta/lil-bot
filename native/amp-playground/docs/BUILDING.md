@@ -21,7 +21,7 @@ The project builds two distinct plug-ins, with different stable identifiers:
 | Product | AU subtype | Manufacturer | Mode |
 | --- | --- | --- | --- |
 | Amp Playground Live | `AmLv` | `EnBr` | No spectral pitch buffering |
-| Amp Playground Studio | `AmSt` | `EnBr` | Fixed spectral-pitch alignment |
+| Amp Playground Studio | `AmSt` | `EnBr` | Fixed spectral-pitch/correction alignment |
 
 Both are audio effects. The DAW supplies input audio; normal audio processing
 needs no MIDI track, camera, browser, or account. The optional gesture feature
@@ -231,7 +231,7 @@ a push to `feat/amp-native-plugin` whose head commit includes `[publish-alpha]`.
 It verifies each downloaded package's source commit, clean source flag, JUCE
 pin, module hashes, and matching alpha licence/notices and preset-format
 documentation before naming the downloads
-`Amp_Playground_0.1.0-alpha.6_{macOS,Windows,Linux}.zip`. The internal plug-in
+`Amp_Playground_0.1.0-alpha.7_{macOS,Windows,Linux}.zip`. The internal plug-in
 version remains `0.1.0`. The release includes `SHA256SUMS.txt` and links its exact
 source revision and validation run. Public Mac packages must also have
 verified Developer ID signing, accepted notarization, stapled tickets, and
@@ -243,8 +243,8 @@ Alpha.4 added the `tone.mode` host parameter after the 64 previously released
 parameters. Their IDs, indices, ranges and AU version hints remain unchanged;
 the new parameter uses its own newer AU version hint. The numeric product
 version and intermediate package roots stay `0.1.0`, while the public archive
-names and notices identify `0.1.0-alpha.6`. New portable files use format
-version 2; version 1 imports remain supported. See
+names and notices identify `0.1.0-alpha.7`. New portable files use format
+version 3; version 1 and 2 imports remain supported. See
 [PRESET_FILES.md](PRESET_FILES.md) for the parameter contract and migration.
 Alpha.5 retains those 65 host parameters and the same sound/session formats.
 Its changes address macOS bundle sealing, signed distribution, installer
@@ -254,6 +254,16 @@ stage drag/drop with the existing Earlier/Later controls, plus explicit
 companion connection retry and on-demand camera-module loading. A valid drop
 commits one route change; cancelled or stale drags commit none. See
 [VALIDATION.md](VALIDATION.md) for candidate checks and recorded release evidence.
+
+Alpha.7 appends 30 correction parameters at zero-based indices 65–94 with
+AU version hint 3. The prior 65 indices, IDs, ranges, and hints are unchanged.
+Each side has enable, amount, retune speed, and 12 Boolean allowed-note
+parameters. All notes default enabled and the effect defaults off, including
+when older DAW state or format 1/2 files are restored. Format 3 requires all
+93 portable musical parameters; earlier readers reject it rather than lose
+correction settings. Studio integrates monophonic correction into its existing
+Pitch stage and buffer; Live's fixed latency remains zero. No build-time
+dependency or additional stage identifier is introduced.
 
 ## Official references
 

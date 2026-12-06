@@ -70,7 +70,37 @@ const std::array<ParameterSpec, parameterCount> specs {{
     { "compressor.attack", "Compressor attack", "s", 0.001f, 0.1f, 0.01f, ParameterKind::Continuous, true },
     { "compressor.release", "Compressor release", "s", 0.03f, 1.0f, 0.15f, ParameterKind::Continuous, true },
     { "compressor.makeup", "Makeup gain", "dB", -12.0f, 18.0f, 0.0f, ParameterKind::Continuous, false },
-    { "tone.mode", "Single / Blend", "", 0.0f, 1.0f, 1.0f, ParameterKind::Choice, false }
+    { "tone.mode", "Single / Blend", "", 0.0f, 1.0f, 1.0f, ParameterKind::Choice, false },
+    { "a.correction.enabled", "A Pitch correction", "", 0.0f, 1.0f, 0.0f, ParameterKind::Boolean, false },
+    { "a.correction.amount", "A Correction amount", "", 0.0f, 1.0f, 1.0f, ParameterKind::Continuous, false },
+    { "a.correction.speed", "A Retune speed", "s", 0.005f, 0.3f, 0.05f, ParameterKind::Continuous, true },
+    { "a.correction.note.c", "A Allow C", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.cs", "A Allow C#", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.d", "A Allow D", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.ds", "A Allow D#", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.e", "A Allow E", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.f", "A Allow F", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.fs", "A Allow F#", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.g", "A Allow G", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.gs", "A Allow G#", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.a", "A Allow A", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.as", "A Allow A#", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "a.correction.note.b", "A Allow B", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.enabled", "B Pitch correction", "", 0.0f, 1.0f, 0.0f, ParameterKind::Boolean, false },
+    { "b.correction.amount", "B Correction amount", "", 0.0f, 1.0f, 1.0f, ParameterKind::Continuous, false },
+    { "b.correction.speed", "B Retune speed", "s", 0.005f, 0.3f, 0.05f, ParameterKind::Continuous, true },
+    { "b.correction.note.c", "B Allow C", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.cs", "B Allow C#", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.d", "B Allow D", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.ds", "B Allow D#", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.e", "B Allow E", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.f", "B Allow F", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.fs", "B Allow F#", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.g", "B Allow G", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.gs", "B Allow G#", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.a", "B Allow A", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.as", "B Allow A#", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false },
+    { "b.correction.note.b", "B Allow B", "", 0.0f, 1.0f, 1.0f, ParameterKind::Boolean, false }
 }};
 }
 const std::array<ParameterSpec, parameterCount>& parameterSpecs() noexcept { return specs; }
@@ -96,7 +126,8 @@ const char* stageName(Stage stage) noexcept {
     const auto i=static_cast<unsigned>(stage); return i<8?names[i]:"Unknown";
 }
 const std::array<FactoryPreset,14>& factoryPresets() noexcept {
-    static const std::array<FactoryPreset,14> result {{
+    static const std::array<FactoryPreset,14> result = [] {
+        std::array<FactoryPreset,14> presets {{
         {"Warm room", {{0.0f, 0.6f, 0.0f, 0.24f, 3900.0f, 0.08f, 0.19f, 0.31f, 1.0f, 2.0f, 0.15f, 0.0f, -12.0f, 0.0f, 1.0f, 0.0f, 0.65f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.35f, 2600.0f, 0.8f, 0.01f, 0.16f, 0.035f, 0.0f, 8800.0f, 0.0f, 0.0f, 0.31f, 1.0f, 2.0f, 0.06f, 0.0f, -12.0f, 0.0f, 1.0f, 0.0f, 0.65f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.35f, 2600.0f, 0.8f, 0.01f, 0.16f, 0.035f, 1.0f, -55.0f, 0.003f, 0.08f, 0.12f, 1.0f, -24.0f, 3.0f, 0.01f, 0.15f, 0.0f, 1.0f}, defaultOrder}},
         {"Velvet fuzz", {{0.0f, 0.6f, 0.0f, 0.86f, 2700.0f, 0.07f, 0.16f, 0.31f, 1.0f, 2.0f, 0.1f, 0.0f, -12.0f, 0.0f, 1.0f, 0.0f, 0.65f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.35f, 2600.0f, 0.8f, 0.01f, 0.16f, 0.035f, 0.24f, 3900.0f, 0.08f, 0.19f, 0.31f, 1.0f, 2.0f, 0.15f, 0.0f, -12.0f, 0.0f, 1.0f, 0.0f, 0.65f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.35f, 2600.0f, 0.8f, 0.01f, 0.16f, 0.035f, 1.0f, -55.0f, 0.003f, 0.08f, 0.12f, 1.0f, -24.0f, 3.0f, 0.01f, 0.15f, 0.0f, 1.0f}, defaultOrder}},
         {"Orbit", {{0.0f, 0.6f, 0.0f, 0.08f, 6700.0f, 0.39f, 0.47f, 0.31f, 1.0f, 2.0f, 0.4f, 0.0f, -12.0f, 0.0f, 1.0f, 0.0f, 0.65f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.35f, 2600.0f, 0.8f, 0.01f, 0.16f, 0.035f, 0.0f, 8800.0f, 0.0f, 0.0f, 0.31f, 1.0f, 2.0f, 0.06f, 0.0f, -12.0f, 0.0f, 1.0f, 0.0f, 0.65f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.35f, 2600.0f, 0.8f, 0.01f, 0.16f, 0.035f, 1.0f, -55.0f, 0.003f, 0.08f, 0.12f, 1.0f, -24.0f, 3.0f, 0.01f, 0.15f, 0.0f, 1.0f}, defaultOrder}},
@@ -111,6 +142,13 @@ const std::array<FactoryPreset,14>& factoryPresets() noexcept {
         {"Soft current", {{0.0f, 0.6f, 0.0f, 0.0f, 6600.0f, 0.25f, 0.36f, 0.31f, 1.0f, 2.0f, 0.38f, 0.0f, -12.0f, 0.0f, 1.0f, 1.0f, 0.8f, 0.0f, 0.0f, 0.0f, 0.0f, 7.0f, 0.5f, 2400.0f, 0.7f, 0.16f, 0.55f, 0.08f, 0.0f, 8800.0f, 0.0f, 0.0f, 0.31f, 1.0f, 2.0f, 0.06f, 0.0f, -12.0f, 0.0f, 1.0f, 0.0f, 0.65f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.35f, 2600.0f, 0.8f, 0.01f, 0.16f, 0.035f, 1.0f, -55.0f, 0.003f, 0.08f, 0.12f, 1.0f, -24.0f, 3.0f, 0.01f, 0.15f, 0.0f, 1.0f}, defaultOrder}},
         {"Guitar to synth", {{0.55f, 0.6f, 0.0f, 0.0f, 8800.0f, 0.0f, 0.0f, 0.31f, 1.0f, 2.0f, 0.06f, 0.0f, -12.0f, 0.0f, 1.0f, 0.0f, 0.65f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.35f, 2600.0f, 0.8f, 0.01f, 0.16f, 0.035f, 0.07f, 7200.0f, 0.18f, 0.28f, 0.31f, 1.0f, 2.0f, 0.13f, 0.0f, -12.0f, 0.0f, 1.0f, 1.0f, 0.85f, 0.0f, 0.0f, 3.0f, 0.0f, 0.0f, 0.35f, 3200.0f, 1.4f, 0.008f, 0.18f, 0.025f, 1.0f, -55.0f, 0.003f, 0.08f, 0.12f, 1.0f, -24.0f, 3.0f, 0.01f, 0.15f, 0.0f, 1.0f}, defaultOrder}},
         {"Deep current", {{0.18f, 0.6f, 0.0f, 0.18f, 3100.0f, 0.08f, 0.0f, 0.31f, 1.0f, 2.0f, 0.12f, 0.0f, -12.0f, 0.0f, 1.0f, 1.0f, 0.82f, 2.0f, 0.0f, 3.0f, -1.0f, 0.0f, 0.58f, 1400.0f, 1.2f, 0.005f, 0.19f, 0.025f, 0.0f, 6600.0f, 0.25f, 0.36f, 0.31f, 1.0f, 2.0f, 0.38f, 0.0f, -12.0f, 0.0f, 1.0f, 1.0f, 0.8f, 0.0f, 0.0f, 0.0f, 0.0f, 7.0f, 0.5f, 2400.0f, 0.7f, 0.16f, 0.55f, 0.08f, 1.0f, -55.0f, 0.003f, 0.08f, 0.12f, 1.0f, -24.0f, 3.0f, 0.01f, 0.15f, 0.0f, 1.0f}, defaultOrder}}
-    }}; return result;
+        }};
+        const auto defaults = defaultValues();
+        for (auto& preset : presets)
+            for (std::size_t i = preCorrectionParameterCount; i < parameterCount; ++i)
+                preset.snapshot.values[i] = defaults[i];
+        return presets;
+    }();
+    return result;
 }
 } // namespace amp

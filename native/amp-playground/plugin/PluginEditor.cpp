@@ -284,7 +284,7 @@ juce::String parameterLabel(std::size_t index) {
     if (index >= 3 && index < 53) {
         constexpr const char* labels[] = {
             "Drive / fuzz", "Tone", "Echo blend", "Feedback", "Echo time", "Tempo sync", "Beat division",
-            "Reverb", "Pitch pedal", "Semitones", "Fine tune", "Shifted blend", "Guitar synth", "Synth blend",
+            "Reverb", "Transpose", "Semitones", "Fine tune", "Pitch blend", "Guitar synth", "Synth blend",
             "Oscillator 1", "Octave 1", "Oscillator 2", "Octave 2", "Detune 2", "Osc. balance", "Filter cutoff",
             "Resonance", "Attack", "Release", "Glide"
         };
@@ -295,6 +295,11 @@ juce::String parameterLabel(std::size_t index) {
         "Ratio", "Attack", "Release", "Makeup"
     };
     if (index >= 53 && index < 64) return dynamicsLabels[index - 53];
+    if (index >= amp::preCorrectionParameterCount) {
+        constexpr const char* correctionLabels[] { "Correction", "Amount", "Retune speed" };
+        const auto control = (index - amp::preCorrectionParameterCount) % amp::correctionParameterCount;
+        if (control < 3) return correctionLabels[control];
+    }
     return amp::parameterSpecs()[index].name;
 }
 
@@ -308,7 +313,7 @@ bool isFraction(std::size_t index) {
 bool isTime(std::size_t index) {
     auto id = juce::String(amp::parameterSpecs()[index].id);
     return id.endsWith(".time") || id.endsWith(".attack") || id.endsWith(".release")
-        || id.endsWith(".hold") || id.endsWith(".glide");
+        || id.endsWith(".hold") || id.endsWith(".glide") || id.endsWith(".correction.speed");
 }
 
 juce::String formattedValue(std::size_t index, double value) {
@@ -343,7 +348,10 @@ juce::String parameterHelp(std::size_t index) {
     if (id.endsWith(".oscMix")) return "Balance oscillator 1 against oscillator 2. Both follow the same detected guitar note.";
     if (id.endsWith(".synth.mix")) return "Blend the incoming guitar with this side's synthesized voice.";
     if (id.endsWith(".synth.enabled")) return "Resynthesize single-note guitar with two oscillators. Chord notes are not tracked independently.";
-    if (id.endsWith(".pitch.mix")) return "Blend the original guitar with its transposed version. Studio adds fixed processing latency.";
+    if (id.endsWith(".pitch.mix")) return "Blend the incoming audio with the Pitch stage's corrected and/or transposed audio. Shared by Correction and Transpose. Studio adds fixed processing latency.";
+    if (id.endsWith(".correction.enabled")) return "In Studio, tune single-note guitar or voice toward the nearest allowed note. Notes apply in every octave, after any manual transposition. Selecting no notes bypasses correction.";
+    if (id.endsWith(".correction.amount")) return "How far the detected pitch moves toward an allowed note. 100% reaches the target; smaller values retain more of the original tuning. Pitch blend controls the audio mix.";
+    if (id.endsWith(".correction.speed")) return "Time for the correction to approach its target. Lower values respond faster; higher values ease into the note. This does not change Studio's fixed latency.";
     if (id.endsWith(".delay.sync")) return "Follow the DAW tempo. Manual echo time is the fallback when the host supplies no tempo.";
     if (id.endsWith(".delay.division")) return "Echo spacing in quarter-note beats: 1/16, 1/8, dotted 1/8, 1/4, dotted 1/4, or 1/2.";
     if (id.endsWith(".synth.glide")) return "Smooth transitions between detected notes. This response time is separate from fixed plug-in latency.";
@@ -470,6 +478,146 @@ private:
     juce::ComboBox choice;
     std::unique_ptr<EditorSliderAttachment> sliderAttachment;
     std::unique_ptr<juce::ParameterAttachment> attachment;
+};
+
+class NoteButton final : public juce::ToggleButton {
+public:
+    void configure(int pitchClass, const juce::String& title) {
+        constexpr const char* labels[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        black = pitchClass == 1 || pitchClass == 3 || pitchClass == 6 || pitchClass == 8 || pitchClass == 10;
+        setButtonText(labels[pitchClass]);
+        setTitle(title);
+        setName(title);
+        setDescription("Allow " + getButtonText() + " as a pitch-correction target in every octave. This key does not play a note.");
+        setTooltip("Allow " + getButtonText() + " in every octave. Click or press Space to toggle. These keys choose targets; they do not play notes.");
+        setClickingTogglesState(true);
+        setWantsKeyboardFocus(true);
+        setExplicitFocusOrder(pitchClass + 1);
+    }
+
+    void paintButton(juce::Graphics& g, bool highlighted, bool down) override {
+        const auto bounds = getLocalBounds().toFloat().reduced(0.5f);
+        const bool allowed = getToggleState();
+        auto fill = black ? (allowed ? dark : muted.darker(0.12f)) : (allowed ? paper : sage);
+        if (highlighted || down) fill = fill.interpolatedWith(orange, down ? 0.22f : 0.10f);
+        g.setColour(fill);
+        g.fillRoundedRectangle(bounds, 3.f);
+        g.setColour(hasKeyboardFocus(false) ? orange : black ? ink : line.darker(0.12f));
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 3.f, hasKeyboardFocus(false) ? 2.f : 1.f);
+
+        const auto marker = juce::Rectangle<float>(bounds.getCentreX() - 4.f, bounds.getBottom() - 28.f, 8.f, 4.f);
+        g.setColour(allowed ? orange : (black ? paper.withAlpha(0.45f) : muted.withAlpha(0.5f)));
+        if (allowed) g.fillRoundedRectangle(marker, 2.f);
+        else g.drawRoundedRectangle(marker.reduced(0.5f), 1.5f, 1.f);
+        g.setColour(black ? (allowed ? paper : paper.withAlpha(0.65f)) : (allowed ? ink : muted));
+        g.setFont(font(black ? 10.5f : 11.5f, true));
+        g.drawText(getButtonText(), getLocalBounds().removeFromBottom(23), juce::Justification::centred);
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override {
+        if (key.getKeyCode() == juce::KeyPress::spaceKey || key.getKeyCode() == juce::KeyPress::returnKey) {
+            triggerClick();
+            return true;
+        }
+        return juce::ToggleButton::keyPressed(key);
+    }
+private:
+    bool black = false;
+};
+
+class AllowedNotesKeyboard final : public juce::Component {
+public:
+    AllowedNotesKeyboard(AmpAudioProcessor& owner, int sideIndex) : processor(owner), side(sideIndex) {
+        const auto prefix = juce::String(side == 0 ? "A " : "B ");
+        setTitle(prefix + "Allowed notes keyboard");
+        heading.setText("Allowed notes", juce::dontSendNotification);
+        heading.setFont(font(11.5f, true));
+        heading.setColour(juce::Label::textColourId, ink);
+        heading.setInterceptsMouseClicks(false, false);
+        addAndMakeVisible(heading);
+        summary.setFont(font(10.5f));
+        summary.setColour(juce::Label::textColourId, muted);
+        summary.setTitle(prefix + "Allowed notes status");
+        summary.setInterceptsMouseClicks(false, false);
+        addAndMakeVisible(summary);
+        allNotes.setTitle(prefix + "All notes");
+        allNotes.setTooltip("Allow all twelve pitch classes in every octave.");
+        allNotes.getProperties().set("small", true);
+        allNotes.onClick = [this] {
+            for (int pitchClass = 0; pitchClass < 12; ++pitchClass)
+                if (!keys[(std::size_t)pitchClass].getToggleState()) edit(pitchClass, true);
+        };
+        addAndMakeVisible(allNotes);
+        for (int pitchClass = 0; pitchClass < 12; ++pitchClass) {
+            const auto pc = (std::size_t)pitchClass;
+            const auto index = amp::correctionNoteIndex(side, pitchClass);
+            const auto& spec = amp::parameterSpecs()[index];
+            keys[pc].configure(pitchClass, spec.name);
+            addAndMakeVisible(keys[pc]);
+            attachments[pc] = std::make_unique<juce::ParameterAttachment>(*processor.parameters.getParameter(spec.id),
+                [this, pc](float value) {
+                    keys[pc].setToggleState(value > 0.5f, juce::dontSendNotification);
+                    refreshSummary();
+                });
+            keys[pc].onClick = [this, pitchClass, pc] { edit(pitchClass, keys[pc].getToggleState()); };
+            attachments[pc]->sendInitialUpdate();
+        }
+        refreshSummary();
+    }
+
+    void resized() override {
+        auto bounds = getLocalBounds();
+        auto header = bounds.removeFromTop(22);
+        allNotes.setBounds(header.removeFromRight(76));
+        header.removeFromRight(6);
+        heading.setBounds(header);
+        summary.setBounds(bounds.removeFromBottom(18));
+        bounds.removeFromTop(4);
+        bounds.removeFromBottom(2);
+        constexpr int whites[] { 0, 2, 4, 5, 7, 9, 11 };
+        for (int i = 0; i < 7; ++i) {
+            const int left = bounds.getX() + i * bounds.getWidth() / 7;
+            const int right = bounds.getX() + (i + 1) * bounds.getWidth() / 7;
+            keys[(std::size_t)whites[i]].setBounds(left, bounds.getY(), right - left - 1, bounds.getHeight());
+        }
+        constexpr int blacks[] { 1, 3, 6, 8, 10 };
+        constexpr int boundaries[] { 1, 2, 4, 5, 6 };
+        const int blackWidth = juce::jmax(21, juce::roundToInt((float)bounds.getWidth() / 7.f * 0.61f));
+        const int blackHeight = juce::jmax(36, juce::roundToInt((float)bounds.getHeight() * 0.62f));
+        for (int i = 0; i < 5; ++i) {
+            auto& key = keys[(std::size_t)blacks[i]];
+            key.setBounds(bounds.getX() + boundaries[i] * bounds.getWidth() / 7 - blackWidth / 2,
+                          bounds.getY(), blackWidth, blackHeight);
+            key.toFront(false);
+        }
+    }
+
+private:
+    void edit(int pitchClass, bool allowed) {
+        const auto pc = (std::size_t)pitchClass;
+        const auto value = allowed ? 1.f : 0.f;
+        attachments[pc]->setValueAsCompleteGesture(value);
+        processor.recordEditorParameterEdit(amp::correctionNoteIndex(side, pitchClass), value);
+        refreshSummary();
+    }
+
+    void refreshSummary() {
+        int allowed = 0;
+        for (const auto& key : keys) if (key.getToggleState()) ++allowed;
+        const juce::String text = allowed == 0 ? "No notes selected; correction bypassed."
+            : processor.isStudio() ? juce::String(allowed) + " / 12 allowed. Applies in every octave."
+                                   : juce::String(allowed) + " / 12 allowed. Saved for Studio.";
+        summary.setText(text, juce::dontSendNotification);
+        summary.setColour(juce::Label::textColourId, allowed == 0 ? orange.darker(0.2f) : muted);
+        allNotes.setEnabled(allowed < 12);
+    }
+
+    AmpAudioProcessor& processor;
+    const int side;
+    juce::Label heading, summary;
+    juce::TextButton allNotes { "All notes" };
+    std::array<NoteButton, 12> keys;
+    std::array<std::unique_ptr<juce::ParameterAttachment>, 12> attachments;
 };
 
 class SlotButton final : public juce::Button {
@@ -600,6 +748,9 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
     std::array<StageButton, 8> stages;
     juce::TextButton earlier { "Earlier" }, later { "Later" };
     std::array<std::unique_ptr<ParameterControl>, amp::parameterCount> controls;
+    std::array<std::unique_ptr<AllowedNotesKeyboard>, 2> noteKeyboards;
+    std::array<juce::TextButton, 2> correctionViews, transposeViews;
+    std::array<bool, 2> showingCorrection {{ true, true }};
     std::unique_ptr<EditorSliderAttachment> morphAttachment;
     std::unique_ptr<APVTS::SliderAttachment> outputAttachment;
     std::unique_ptr<APVTS::ButtonAttachment> cleanAttachment;
@@ -629,6 +780,29 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         for (std::size_t i = 3; i < amp::ToneMode; ++i) {
             controls[i] = std::make_unique<ParameterControl>(processor, i);
             editor.addChildComponent(*controls[i]);
+        }
+        for (int side = 0; side < 2; ++side) {
+            const auto s = (std::size_t)side;
+            for (auto parameter : { amp::CorrectionEnabled, amp::CorrectionAmount, amp::CorrectionSpeed }) {
+                const auto index = amp::correctionIndex(side, parameter);
+                controls[index] = std::make_unique<ParameterControl>(processor, index);
+                editor.addChildComponent(*controls[index]);
+            }
+            noteKeyboards[s] = std::make_unique<AllowedNotesKeyboard>(processor, side);
+            editor.addChildComponent(*noteKeyboards[s]);
+            const auto prefix = juce::String(side == 0 ? "A " : "B ");
+            correctionViews[s].setButtonText("Correction");
+            correctionViews[s].setTitle(prefix + "Correction controls");
+            correctionViews[s].setTooltip("Show pitch-correction controls and allowed notes. Correction and Transpose can run together in Studio.");
+            correctionViews[s].onClick = [this, s] { showingCorrection[s] = true; selectPage(3); };
+            transposeViews[s].setButtonText("Transpose");
+            transposeViews[s].setTitle(prefix + "Transpose controls");
+            transposeViews[s].setTooltip("Show semitone and fine-tuning controls. Switching this view does not turn either pitch effect off.");
+            transposeViews[s].onClick = [this, s] { showingCorrection[s] = false; selectPage(3); };
+            for (auto* button : { &correctionViews[s], &transposeViews[s] }) {
+                button->getProperties().set("small", true);
+                editor.addChildComponent(*button);
+            }
         }
 
         library.setTitle("Factory sound library");
@@ -740,7 +914,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         editor.addAndMakeVisible(outputLabel);
         editor.addAndMakeVisible(meter);
 
-        constexpr const char* pageTitles[] { "Effects", "Synth voice", "Synth shape", "Pitch / octave", "Dynamics", "Camera / keys", "Presets" };
+        constexpr const char* pageTitles[] { "Effects", "Synth voice", "Synth shape", "Pitch / tune", "Dynamics", "Camera / keys", "Presets" };
         for (int i = 0; i < (int)pages.size(); ++i) {
             pages[(std::size_t)i].setButtonText(pageTitles[i]);
             pages[(std::size_t)i].getProperties().set("tab", true);
@@ -1155,13 +1329,32 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         else if (page == 1) addSides({ amp::SynthEnabled, amp::SynthMix, amp::SynthOscMix, amp::SynthDetune,
                                        amp::SynthWave, amp::SynthOctave, amp::SynthWave2, amp::SynthOctave2 });
         else if (page == 2) addSides({ amp::SynthCutoff, amp::SynthResonance, amp::SynthAttack, amp::SynthRelease, amp::SynthGlide });
-        else if (page == 3) addSides({ amp::PitchEnabled, amp::PitchSemitones, amp::PitchCents, amp::PitchMix });
+        else if (page == 3) {
+            for (int side = 0; side < 2; ++side) {
+                auto& visible = side == 0 ? visibleLeft : visibleRight;
+                if (showingCorrection[(std::size_t)side])
+                    visible = { amp::correctionIndex(side, amp::CorrectionEnabled), amp::correctionIndex(side, amp::CorrectionAmount),
+                                amp::correctionIndex(side, amp::CorrectionSpeed), amp::sideIndex(side, amp::PitchMix) };
+                else
+                    visible = { amp::sideIndex(side, amp::PitchEnabled), amp::sideIndex(side, amp::PitchSemitones),
+                                amp::sideIndex(side, amp::PitchCents), amp::sideIndex(side, amp::PitchMix) };
+            }
+        }
         else if (page == 4) {
             visibleLeft = { amp::GateEnabled, amp::GateThreshold, amp::GateAttack, amp::GateHold, amp::GateRelease };
             visibleRight = { amp::CompressorEnabled, amp::CompressorThreshold, amp::CompressorRatio,
                              amp::CompressorAttack, amp::CompressorRelease, amp::CompressorMakeup };
         }
         if (singleMode && page <= 3) visibleRight.clear();
+        for (int side = 0; side < 2; ++side) {
+            const auto s = (std::size_t)side;
+            const bool visible = page == 3 && (side == 0 || !singleMode);
+            noteKeyboards[s]->setVisible(visible && showingCorrection[s]);
+            correctionViews[s].setVisible(visible);
+            transposeViews[s].setVisible(visible);
+            correctionViews[s].setToggleState(showingCorrection[s], juce::dontSendNotification);
+            transposeViews[s].setToggleState(!showingCorrection[s], juce::dontSendNotification);
+        }
         for (auto index : visibleLeft) {
             controls[index]->setVisible(true);
             controls[index]->setEnabled(page != 3 || processor.isStudio());
@@ -1174,10 +1367,21 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         editor.repaint();
     }
 
-    void layoutControls(const std::vector<std::size_t>& indices, juce::Rectangle<int> panelArea) {
+    void layoutControls(const std::vector<std::size_t>& indices, juce::Rectangle<int> panelArea, int side) {
         if (indices.empty()) return;
         auto area = panelArea.reduced(10, 0);
-        area.removeFromTop(49);
+        area.removeFromTop(page == 3 && showingCorrection[(std::size_t)side] ? 43 : 49);
+        if (page == 3 && showingCorrection[(std::size_t)side]) {
+            area.removeFromBottom(20);
+            const int controlHeight = juce::jlimit(94, 120, area.getHeight() - 104);
+            auto controlRow = area.removeFromTop(controlHeight);
+            const int width = controlRow.getWidth() / 4;
+            for (auto index : indices) controls[index]->setBounds(controlRow.removeFromLeft(width));
+            area.removeFromTop(4);
+            const int keyboardWidth = juce::jmin(520, area.getWidth() - 10);
+            noteKeyboards[(std::size_t)side]->setBounds(area.withSizeKeepingCentre(keyboardWidth, area.getHeight()));
+            return;
+        }
         area.removeFromBottom(page == 3 && !processor.isStudio() ? 62 : 20);
         const int columns = singleMode && page <= 3 ? (indices.size() >= 7 ? 4 : (int)indices.size())
             : indices.size() >= 7 ? 4 : indices.size() >= 5 ? 3 : 4;
@@ -1252,8 +1456,16 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         auto tabArea = pageBounds;
         const int tabWidth = juce::jmin(153, (tabArea.getWidth() - 8 * ((int)pages.size() - 1)) / (int)pages.size());
         for (auto& tab : pages) { tab.setBounds(tabArea.removeFromLeft(tabWidth)); tabArea.removeFromLeft(8); }
-        layoutControls(visibleLeft, leftPanel);
-        layoutControls(visibleRight, rightPanel);
+        layoutControls(visibleLeft, leftPanel, 0);
+        layoutControls(visibleRight, rightPanel, 1);
+        for (int side = 0; side < 2; ++side) {
+            auto header = (side == 0 ? leftPanel : rightPanel).reduced(14, 0);
+            header.setY(header.getY() + 13);
+            header.setHeight(25);
+            transposeViews[(std::size_t)side].setBounds(header.removeFromRight(79));
+            header.removeFromRight(4);
+            correctionViews[(std::size_t)side].setBounds(header.removeFromRight(79));
+        }
 
         auto cameraLeft = leftPanel.reduced(17, 0);
         cameraStatus.setBounds(cameraLeft.withY(leftPanel.getY() + 45).withHeight(24));
@@ -1397,8 +1609,9 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         g.setColour(muted);
         g.setFont(font(10.5f));
         const juce::String tag = page == 4 ? "SHARED SETTINGS" : singleMode ? "SINGLE EFFECT CHAIN" : "INDEPENDENT CHAIN";
-        g.drawText(tag, titleArea.withTrimmedRight(2), juce::Justification::centredRight);
-        if (page == 3 && !processor.isStudio()) {
+        if (page != 3) g.drawText(tag, titleArea.withTrimmedRight(2), juce::Justification::centredRight);
+        const bool correction = page == 3 && showingCorrection[isB ? 1 : 0];
+        if (page == 3 && !correction && !processor.isStudio()) {
             g.setColour(paleOrange.withAlpha(0.55f));
             auto note = area.reduced(15, 12).removeFromBottom(50);
             g.fillRoundedRectangle(note.toFloat(), 6.f);
@@ -1410,6 +1623,9 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
             juce::String note;
             if (page == 1) note = "Two oscillators follow the same guitar note.";
             else if (page == 2) note = "Tracking and envelope response vary with the note.";
+            else if (correction) note = processor.isStudio()
+                ? "Single-note guitar or voice. Combine with Transpose."
+                : "Correction plays in Studio; note choices are saved here.";
             else if (page == 3) note = "Transpose the guitar audio, including chords.";
             else if (page == 4) note = singleMode ? "Applied to your single effect chain." : "Independent detector state in each A/B chain.";
             else note = "Tempo sync follows your DAW; manual time is the fallback.";
@@ -1485,7 +1701,7 @@ struct AmpAudioProcessorEditor::Impl : private juce::KeyListener {
         g.drawText("Amp playground", 76, 18, 230, 32, juce::Justification::centredLeft);
         g.setColour(muted);
         g.setFont(font(9.5f, true));
-        g.drawText("ENORMOUS BRAIN / QUAD / 0.1.0-alpha.6", 78, 51, 245, 17, juce::Justification::centredLeft);
+        g.drawText("ENORMOUS BRAIN / QUAD / 0.1.0-alpha.7", 78, 51, 245, 17, juce::Justification::centredLeft);
         const auto badge = juce::Rectangle<float>(317.f, 28.f, processor.isStudio() ? 66.f : 53.f, 24.f);
         g.setColour(processor.isStudio() ? sage : paleOrange);
         g.fillRoundedRectangle(badge, 12.f);

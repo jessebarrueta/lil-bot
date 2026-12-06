@@ -1,4 +1,4 @@
-import { PRESETS, effectDefaults, normalizeEffects } from './effects.js';
+import { PRESETS, CORRECTION_NOTES, effectDefaults, normalizeEffects } from './effects.js';
 
 const $ = id => document.getElementById(id);
 const text = (node, value) => { if (node.textContent !== String(value)) node.textContent = value; };
@@ -16,6 +16,30 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
   const knobs = [...drawer.querySelectorAll('[data-knob]')];
   const model = state => side === 'a' ? state.presetA : state.presetB;
   const values = state => normalizeEffects(state.effects, state.presetA, state.presetB)[side];
+  const whiteNotes = [0, 2, 4, 5, 7, 9, 11];
+  const blackPositions = { 1: 1, 3: 2, 6: 4, 8: 5, 10: 6 };
+  const noteKeys = CORRECTION_NOTES.map((name, note) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `correction-key ${whiteNotes.includes(note) ? 'white-key' : 'black-key'}`;
+    button.dataset.correctionNote = String(note);
+    button.style.setProperty('--key-position', String(whiteNotes.includes(note) ? whiteNotes.indexOf(note) : blackPositions[note]));
+    button.textContent = name;
+    button.setAttribute('aria-label', name.replace('♯', ' sharp'));
+    button.setAttribute('aria-pressed', 'true');
+    button.addEventListener('click', () => {
+      const notes = [...values(getState()).correctionNotes];
+      notes[note] = !notes[note];
+      onChange(side, { correctionNotes: notes });
+    });
+    button.addEventListener('keydown', event => {
+      const next = ({ ArrowLeft: (note + 11) % 12, ArrowRight: (note + 1) % 12, Home: 0, End: 11 })[event.key];
+      if (next === undefined) return;
+      event.preventDefault(); event.stopPropagation(); noteKeys[next].focus();
+    });
+    return button;
+  });
+  $('correction-keyboard').replaceChildren(...noteKeys);
 
   $('editor-model').replaceChildren(...PRESETS.map(preset => {
     const option = document.createElement('option');
@@ -44,13 +68,13 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
         const key = input.dataset.effect;
         input.value = effect[key] * Number(input.dataset.scale || 1);
         const label = ['tone', 'synthCutoff'].includes(key) ? frequency(effect[key])
-          : ['delayTime', 'synthAttack', 'synthRelease', 'synthGlide'].includes(key) ? `${Math.round(effect[key] * 1000)} ms`
+          : ['delayTime', 'synthAttack', 'synthRelease', 'synthGlide', 'correctionSpeed'].includes(key) ? `${Math.round(effect[key] * 1000)} ms`
           : key === 'synthResonance' ? `${effect[key].toFixed(1)} Q`
           : ['synthDetune', 'pitchCents'].includes(key) ? `${effect[key] > 0 ? '+' : ''}${Math.round(effect[key])} cents`
           : key === 'pitchSemitones' ? `${effect[key] > 0 ? '+' : ''}${effect[key]} st`
           : key === 'synthOscMix' ? `${Math.round((1 - effect[key]) * 100)} / ${Math.round(effect[key] * 100)}`
           : key === 'synthMix' ? `${percent(effect[key])} synth`
-          : key === 'pitchMix' ? `${percent(effect[key])} shifted` : percent(effect[key]);
+          : key === 'pitchMix' ? `${percent(effect[key])} processed` : percent(effect[key]);
         text($(`${input.id}-value`), label);
         input.setAttribute('aria-valuetext', key === 'synthOscMix' ? `${Math.round((1 - effect[key]) * 100)} percent oscillator 1, ${Math.round(effect[key] * 100)} percent oscillator 2` : label);
       }
@@ -58,6 +82,18 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
       $('pitch-enabled').setAttribute('aria-checked', String(effect.pitchEnabled));
       text($('pitch-enabled').querySelector('span'), effect.pitchEnabled ? 'On' : 'Off');
       $('pitch-controls').hidden = !effect.pitchEnabled;
+      $('correction-enabled').setAttribute('aria-checked', String(effect.correctionEnabled));
+      text($('correction-enabled').querySelector('span'), effect.correctionEnabled ? 'On' : 'Off');
+      $('correction-controls').hidden = !effect.correctionEnabled;
+      $('pitch-mix-controls').hidden = !effect.pitchEnabled && !effect.correctionEnabled;
+      noteKeys.forEach((button, note) => {
+        button.setAttribute('aria-pressed', String(effect.correctionNotes[note]));
+        button.title = `${effect.correctionNotes[note] ? 'Exclude' : 'Allow'} ${CORRECTION_NOTES[note]} in every octave`;
+      });
+      const enabledNotes = effect.correctionNotes.filter(Boolean).length;
+      $('correction-all-notes').disabled = enabledNotes === 12;
+      text($('correction-note-status'), enabledNotes === 0 ? 'No notes enabled. Correction is bypassed.'
+        : enabledNotes === 12 ? 'All 12 notes enabled.' : `${enabledNotes} ${enabledNotes === 1 ? 'note' : 'notes'} enabled.`);
       const pitchInterval = ({ '-24': 'Two octaves down.', '-12': 'One octave down.', 0: 'Original pitch, plus any fine tuning.', 12: 'One octave up.' })[effect.pitchSemitones];
       text($('pitch-interval'), pitchInterval || `${Math.abs(effect.pitchSemitones)} semitones ${effect.pitchSemitones < 0 ? 'down' : 'up'}.`);
       $('synth-enabled').setAttribute('aria-checked', String(effect.synthEnabled));
@@ -86,6 +122,8 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
   choices.forEach(input => input.addEventListener('change', () => onChange(side, { [input.dataset.effectChoice]: input.dataset.valueType === 'number' ? Number(input.value) : input.value })));
   $('synth-enabled').addEventListener('click', () => onChange(side, { synthEnabled: !values(getState()).synthEnabled }));
   $('pitch-enabled').addEventListener('click', () => onChange(side, { pitchEnabled: !values(getState()).pitchEnabled }));
+  $('correction-enabled').addEventListener('click', () => onChange(side, { correctionEnabled: !values(getState()).correctionEnabled }));
+  $('correction-all-notes').addEventListener('click', () => onChange(side, { correctionNotes: Array(12).fill(true) }));
   $('delay-sync').addEventListener('click', () => onChange(side, { delaySync: !values(getState()).delaySync }));
   $('delay-beats').addEventListener('change', event => onChange(side, { delayBeats: Number(event.target.value) }));
   $('reset-effects').addEventListener('click', () => onReset(side));

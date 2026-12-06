@@ -1065,6 +1065,13 @@ test('a fully shifted pedal before the synth uses an inaudible clean reference w
     amp.setEffectParameters('a', { pitchMix: 1, pitchCents: -37 });
     assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 1);
     assert.equal(chain.synth.parameters.get('trackingSemitones').events.at(-1).value, -12.37);
+    amp.setEffectParameters('a', { correctionEnabled: true });
+    assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 0, 'the browser synth must hear dynamically corrected audio instead of a fixed transposition reference');
+    amp.setEffectParameters('a', { correctionNotes: Array(12).fill(false) });
+    assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 1, 'an empty keyboard preserves the ordinary manual transpose reference');
+    amp.setEffectParameters('a', { correctionNotes: Array(12).fill(true), correctionAmount: 0 });
+    assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 1, 'zero correction amount cannot change manual routing');
+    amp.setEffectParameters('a', { correctionEnabled: false, correctionAmount: 1 });
     amp.setEffectParameters('a', { pitchEnabled: false });
     assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 0);
     amp.setEffectParameters('a', { pitchEnabled: true });
@@ -1077,6 +1084,55 @@ test('a fully shifted pedal before the synth uses an inaudible clean reference w
     assert.equal(amp._chainA.synth.parameters.get('trackingReference').events.at(-1).value, 1, 'inaudible ambience stages do not disable clean tracking');
     amp.setEffectOrder(DEFAULT_ORDER);
     assert.equal(amp._chainA.synth.parameters.get('trackingReference').value, 0, 'reordering cannot apply the pitch pedal twice');
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('correction controls and keyboard reach only the edited audio branch and use discrete note changes', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    const notes = Array.from({ length: 12 }, (_, note) => [0, 4, 7].includes(note));
+    amp.setEffectParameters('b', { correctionEnabled: true, correctionAmount: 0.8, correctionSpeed: 0.18, correctionNotes: notes });
+    const parameters = amp._chainB.pitch.parameters;
+    assert.equal(parameters.get('correctionEnabled').events.at(-1).value, 1);
+    assert.equal(parameters.get('correctionEnabled').events.at(-1).kind, 'value');
+    assert.equal(parameters.get('correctionAmount').events.at(-1).value, 0.8);
+    assert.equal(parameters.get('correctionSpeed').events.at(-1).value, 0.18);
+    for (let note = 0; note < 12; note++) {
+      const event = parameters.get(`correctionNote${note}`).events.at(-1);
+      assert.equal(event.value, Number(notes[note]));
+      assert.equal(event.kind, 'value', 'note exclusions take effect as booleans, without a fractional target');
+      assert.equal(amp._chainA.pitch.parameters.get(`correctionNote${note}`).value, 1);
+    }
+    assert.equal(amp._chainA.pitch.parameters.get('correctionEnabled').value, 0);
+    notes.fill(false);
+    const snapshot = amp.getState();
+    assert.deepEqual(snapshot.effects.b.correctionNotes, [true, false, false, false, true, false, false, true, false, false, false, false]);
+    snapshot.effects.b.correctionNotes.fill(false);
+    assert.equal(amp.getState().effects.b.correctionNotes[0], true, 'returned state cannot mutate the sounding keyboard');
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('a queued correction-only sound warms its existing pitch stage before the cue', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp.context.currentTime = 0.3;
+    amp.setQuantize(true);
+    amp.queueTone({ id: 'corrected', name: 'Corrected', slot: 1, presetA: 'clean', presetB: 'clean', morph: 0,
+      effects: { a: { correctionEnabled: true, correctionNotes: Array.from({ length: 12 }, (_, note) => note === 9) } } });
+    const incoming = amp._queuedBank;
+    assert.ok(incoming);
+    assert.equal(incoming.a.pitch.parameters.get('enabled').value, 0, 'manual transpose stays off');
+    assert.equal(incoming.a.pitch.parameters.get('correctionEnabled').value, 1);
+    assert.equal(incoming.a.pitch.parameters.get('correctionNote9').value, 1);
+    assert.equal(incoming.a.pitch.parameters.get('correctionNote0').value, 0);
+    assert.ok(incoming.input.gain.events.some(event => event.time === 0.3 && event.value === 1), 'the muted incoming stage gets input history to acquire a note');
+    assert.equal(amp._chainA.pitch.parameters.get('correctionEnabled').value, 0, 'the current sound is unchanged before the cue');
   } finally { amp.dispose(); globalThis.AudioContext = previous; }
 });
 

@@ -6,7 +6,7 @@ import { normalizeMode } from './effects.js';
 import { getSlotTone } from './presets.js';
 
 export const PRESET_FILE_FORMAT = 'amp-playground';
-export const PRESET_FILE_VERSION = 2;
+export const PRESET_FILE_VERSION = 3;
 export const MAX_PRESET_FILE_BYTES = 128 * 1024;
 export const MAX_PRESET_FILE_DEPTH = 16;
 export const PRESET_FILE_EXTENSIONS = Object.freeze({ preset: '.amp-preset.json', bank: '.amp-bank.json' });
@@ -38,6 +38,13 @@ const sideFields = [
   ['synth.release', 'synthRelease', 0.02, 1.2],
   ['synth.glide', 'synthGlide', 0, 0.2],
 ];
+const correctionFields = [
+  ['correction.enabled', 'correctionEnabled', 0, 1, 'boolean', 0],
+  ['correction.amount', 'correctionAmount', 0, 1, 'continuous', 1],
+  ['correction.speed', 'correctionSpeed', 0.005, 0.3, 'continuous', 0.05],
+];
+const correctionNotes = ['c', 'cs', 'd', 'ds', 'e', 'f', 'fs', 'g', 'gs', 'a', 'as', 'b'];
+const preCorrectionParameterCount = 63;
 const dynamicsFields = [
   ['gate.enabled', 0, 1, 'boolean'],
   ['gate.threshold', -90, -15],
@@ -56,6 +63,10 @@ export const PORTABLE_PARAMETER_SPECS = Object.freeze([
   ...['a', 'b'].flatMap(side => sideFields.map(([suffix, , min, max, kind = 'continuous']) => Object.freeze({ id: side + '.' + suffix, min, max, kind }))),
   ...dynamicsFields.map(([id, min, max, kind = 'continuous']) => Object.freeze({ id, min, max, kind })),
   Object.freeze({ id: 'tone.mode', min: 0, max: 1, kind: 'choice' }),
+  ...['a', 'b'].flatMap(side => [
+    ...correctionFields.map(([suffix, , min, max, kind]) => Object.freeze({ id: side + '.' + suffix, min, max, kind })),
+    ...correctionNotes.map(note => Object.freeze({ id: side + '.correction.note.' + note, min: 0, max: 1, kind: 'boolean' })),
+  ]),
 ]);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const fail = message => { throw new Error(message); };
@@ -74,7 +85,9 @@ export function presetFileName(value) {
 function validateTone(tone, version = PRESET_FILE_VERSION) {
   exactKeys(tone, ['name', 'parameters', 'order'], 'A sound');
   const name = presetFileName(tone.name);
-  const specs = version === 1 ? PORTABLE_PARAMETER_SPECS.filter(spec => spec.id !== 'tone.mode') : PORTABLE_PARAMETER_SPECS;
+  const specs = version < 3
+    ? PORTABLE_PARAMETER_SPECS.slice(0, preCorrectionParameterCount - (version === 1 ? 1 : 0))
+    : PORTABLE_PARAMETER_SPECS;
   exactKeys(tone.parameters, specs.map(spec => spec.id), 'The sound settings');
   const parameters = {};
   for (const { id, min, max, kind } of specs) {
@@ -86,6 +99,10 @@ function validateTone(tone, version = PRESET_FILE_VERSION) {
     parameters[id] = Math.max(min, Math.min(max, value));
   }
   if (version === 1) parameters['tone.mode'] = 1;
+  if (version < 3) for (const side of ['a', 'b']) {
+    for (const [suffix, , , , , defaultValue] of correctionFields) parameters[side + '.' + suffix] = defaultValue;
+    for (const note of correctionNotes) parameters[side + '.correction.note.' + note] = 1;
+  }
   if (!Array.isArray(tone.order) || tone.order.length !== DEFAULT_ORDER.length || new Set(tone.order).size !== DEFAULT_ORDER.length || !DEFAULT_ORDER.every(stage => tone.order.includes(stage))) {
     fail('The effect order must contain each of the eight stages exactly once.');
   }
@@ -94,7 +111,7 @@ function validateTone(tone, version = PRESET_FILE_VERSION) {
 export function validatePresetDocument(value) {
   exactKeys(value, ['format', 'version', 'kind', 'name', 'origin', 'tones'], 'The preset file');
   if (value.format !== PRESET_FILE_FORMAT) fail('Choose an Amp Playground preset or bank file.');
-  if (value.version !== 1 && value.version !== PRESET_FILE_VERSION) fail('This preset-file version is not supported. Update Amp Playground before importing it.');
+  if (![1, 2, PRESET_FILE_VERSION].includes(value.version)) fail('This preset-file version is not supported. Update Amp Playground before importing it.');
   if (value.kind !== 'preset' && value.kind !== 'bank') fail('Choose a sound preset or a five-slot bank.');
   if (!origins.has(value.origin)) fail('This file has an unsupported source engine.');
   if (!Array.isArray(value.tones) || value.tones.length !== (value.kind === 'preset' ? 1 : 5)) fail(value.kind === 'preset' ? 'A preset must contain one complete sound.' : 'A bank must contain exactly five complete sounds.');
@@ -188,6 +205,13 @@ export function browserToneToPortable(tone, name = tone?.name || 'Untitled tone'
       const value = effects[side][field];
       parameters[side + '.' + suffix] = kind === 'boolean' ? Number(value) : kind === 'wave' ? SYNTH_WAVES.indexOf(value) : kind === 'division' ? DELAY_BEATS.indexOf(value) : value;
     }
+    for (const [suffix, field, , , kind] of correctionFields) {
+      const value = effects[side][field];
+      parameters[side + '.' + suffix] = kind === 'boolean' ? Number(value) : value;
+    }
+    correctionNotes.forEach((note, pitchClass) => {
+      parameters[side + '.correction.note.' + note] = Number(effects[side].correctionNotes[pitchClass]);
+    });
   }
   for (const [id, , , kind] of dynamicsFields) {
     const [section, field] = id.split('.');
@@ -203,6 +227,11 @@ export function portableToneToBrowser(value, id = 'user-imported') {
       const value = tone.parameters[side + '.' + suffix];
       effects[side][field] = kind === 'boolean' ? value === 1 : kind === 'wave' ? SYNTH_WAVES[value] : kind === 'division' ? DELAY_BEATS[value] : value;
     }
+    for (const [suffix, field, , , kind] of correctionFields) {
+      const value = tone.parameters[side + '.' + suffix];
+      effects[side][field] = kind === 'boolean' ? value === 1 : value;
+    }
+    effects[side].correctionNotes = correctionNotes.map(note => tone.parameters[side + '.correction.note.' + note] === 1);
   }
   for (const [key, , , kind] of dynamicsFields) {
     const [section, field] = key.split('.'), value = tone.parameters[key];

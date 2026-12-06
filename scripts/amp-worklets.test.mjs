@@ -32,7 +32,7 @@ after(() => {
 
 const expected = {
   'amp-linked-noise-gate': ['enabled', 'threshold', 'attack', 'hold', 'release'],
-  'amp-pitch-shift': ['enabled', 'semitones', 'cents', 'mix'],
+  'amp-pitch-shift': ['enabled', 'semitones', 'cents', 'mix', 'correctionEnabled', 'correctionAmount', 'correctionSpeed', ...Array.from({ length: 12 }, (_, note) => `correctionNote${note}`)],
   'amp-guitar-synth': ['enabled', 'mix', 'wave', 'octave', 'wave2', 'octave2', 'detune', 'oscMix', 'cutoff', 'resonance', 'attack', 'release', 'glide', 'trackingReference', 'trackingSemitones'],
 };
 

@@ -1,6 +1,6 @@
 # Amp Playground — native plug-ins
 
-**Version 0.1.0-alpha.6 · ALPHA / PRE-RELEASE**
+**Version 0.1.0-alpha.7 · ALPHA / PRE-RELEASE**
 
 The native instrument from Enormous Brain's Amp Playground: two independent
 guitar effect chains, five editable presets with Single/Blend modes, a
@@ -15,15 +15,17 @@ portable C++17 DSP engine and a JUCE editor. The DAW supplies audio directly.
 | Guitar amp/effect chains, morph and dynamics | Yes | Yes |
 | Monophonic guitar synth and oscillator octaves | Yes | Yes |
 | Original guitar audio pitch transposition | Unavailable; stage bypassed | Yes, spectral pitch pedal |
+| Monophonic pitch correction with an allowed-note keyboard | Settings retained for exchange | Yes, independently on A and B |
 | Fixed processing buffer at 48 kHz | **0 samples** | **2,048 samples / 42.67 ms** |
 | Main purpose | Playing and recording guitar | Editing/mixing recorded tracks |
 
-Both versions expose the same 65 parameter IDs. The 64 released IDs and their
-indices are unchanged; `tone.mode` is appended. Live's original-audio pitch
-controls remain in the contract for compatible snapshots, but are disabled in
-its editor and have no audible effect. They do not secretly activate a slower
-processor. The synth's oscillator octaves work in Live. The two products have
-different plug-in IDs so they can coexist in the same session.
+Both versions expose the same 95 parameter IDs. All 65 previously released
+IDs and indices are unchanged; 30 correction controls are appended. Live
+retains original-audio transpose and correction settings in compatible
+snapshots, but does not process that stage. Its correction keyboard can store
+note choices for Studio without adding processing latency. The synth's
+oscillator octaves work in Live. The two products have different plug-in IDs
+so they can coexist in the same session.
 
 **Zero added buffering is not zero note-detection time.** The synth follows one
 played note, with an observation window before it identifies the pitch. Its
@@ -97,6 +99,36 @@ key, external service or camera. It also processes an existing guitar region.
   Clean comparison using a local camera companion, or the focused editor's
   number keys. These controls use the same saved slots as the performance row.
 
+### Pitch correction in Studio
+
+Open **Pitch**, choose **Correction**, and enable it. The small keyboard
+selects allowed pitch classes from C through B in every octave; its keys
+change the allowed notes rather than play an instrument. All 12 notes start
+enabled, and correction itself starts off so existing sounds stay intact.
+Each side has independent settings in Blend; Single uses A and retains B.
+
+**Amount** sets how far the note moves toward the nearest allowed target.
+**Retune speed** ranges from 5 to 300 ms, with a 50 ms default; shorter times
+approach the target faster. The detector still needs time to identify a
+stable note, so this control is not an end-to-end latency setting.
+**Pitch blend** is the shared dry/processed mix for Correction and Transpose.
+You can use correction alone or alongside manual semitone/cents transposition;
+the keyboard then selects allowed notes after that transposition.
+
+Disabling every keyboard note bypasses correction while preserving any
+enabled manual transposition. Note choices, Amount, and Retune speed stay
+with the preset, DAW session, and portable sound/bank files. Direct keyboard
+edits update the active tab; DAW automation changes the current sound without
+overwriting that tab's saved choices.
+
+Correction follows one pitched note at a time. Use a single melodic line;
+it does not tune the individual notes of a chord. Place Pitch before strong
+distortion, echo, or reverb when you want the detector to hear a clearer
+signal. Studio uses its existing spectral pitch stage and fixed alignment
+buffer, with no second correction buffer. Live's zero added fixed buffering
+is unchanged. Real tracking and listening quality still need evaluation on
+the source material; see [VALIDATION.md](docs/VALIDATION.md).
+
 ### Portable sounds and five-slot banks
 
 The **Presets** page exchanges settings with the browser playground and with
@@ -115,15 +147,18 @@ other Live or Studio instances:
   bank; select a tab when you are ready to hear and edit it.
   The imported bank name and slots are retained in the DAW session.
 
-Files include Single/Blend mode, both chains, the guitar synth, gate/compressor, Morph, and the
+Files include Single/Blend mode, both chains and their correction keyboards,
+the guitar synth, gate/compressor, Morph, and the
 complete eight-stage order. Output gain and Clean comparison stay local;
 neither a file export nor an import includes audio, camera settings, or device
 configuration.
 
-New exports use format version 2 with 63 portable parameters. Version 1 files
-from alpha.3 still import and retain their previous Blend behavior. Alpha.3
-cannot read version 2 files; update both products to exchange new exports.
-Older DAW sessions also retain Blend behavior when their state has no mode.
+New exports use format version 3 with 93 portable parameters and require
+alpha.7 or later on the receiving product. Version 1 files from alpha.3 and
+version 2 files from alpha.4–alpha.6 still import with correction off and all
+notes enabled. Version 1 files and older DAW sessions without a mode retain
+their previous Blend behavior. Old DAW sessions without correction settings
+also restore with the new effect off.
 
 In the browser's **Library** panel, use **Download current tone** or
 **Download five-slot bank**. **Import tone or bank** shows a preview before
@@ -131,7 +166,8 @@ you add a sound to the browser library or replace the five slots. Loading an
 imported browser library sound is a separate action. The native and browser
 engines retain their different drive, dynamics, and room implementations, so
 portable settings do not promise identical audio. Live retains original-audio
-pitch settings for exchange, but Studio is required to hear that native stage.
+transpose and correction settings for exchange, but Studio is required to
+hear that native stage.
 
 **Copy diagnostic report**, also on Presets, copies the product/build, OS,
 host, sample rate, block size, reported latency, and camera state for a bug
@@ -193,9 +229,12 @@ Use clean single-note playing for the guitar synth. Both oscillators follow
 the same detected note; they do not extract individual notes from a chord.
 Each has Saw, Square, Triangle or Sine and its own octave. Oscillator 2 also
 has detune. Oscillator balance, guitar/synth mix, pitch mix and the A/B Morph
-are separate controls. Studio's pitch pedal transposes the incoming audio,
-including multiple pitches, without using the synth's note detector; its
-spectral window can soften transients or color the sound.
+are separate controls. Studio's manual transposition shifts the incoming
+audio, including multiple pitches, without requiring a detected note.
+Correction adds a separate monophonic detector at the Pitch stage and shares
+the spectral processor and Pitch blend control. Its spectral window can
+soften transients or color the sound; correction does not add polyphonic
+note separation or independent formant control.
 
 In Blend mode in Logic, show automation, choose this Audio Unit's **Morph** parameter and
 draw or record its curve. The same parameter controls the editor, DSP and
@@ -211,6 +250,11 @@ before rendering, uses bounded processing and supports changing block sizes.
 The native wrapper publishes complete recalls without taking its state mutex
 from the audio callback. Scalar controls are atomic host parameters. Routing
 and full sound changes use preallocated banks and short output crossfades.
+Correction's allowed-note set is represented by 12 Boolean host parameters
+per side. It observes the signal entering that side's Pitch stage, selects
+an allowed target after any manual transpose, and adjusts the existing
+spectral ratio. Analysis storage is preallocated; note acquisition and retune
+response are separate from the host-reported fixed delay.
 
 The browser's gate, mono pitch detector, oscillator behavior, spectral pitch
 algorithm, parameter ranges and factory settings form the reference for this
@@ -218,6 +262,13 @@ port. The native compressor, drive and stereo room are causal implementations
 selected for this first build. The room is a Schroeder design instead of the
 browser's random convolution impulse, and drive does not yet use the browser's
 2× oversampling. **Sound identity with the browser is not claimed.**
+
+The playground also supports the correction keyboard and format 3 settings.
+In the browser, keep Guitar synth before Pitch / tune when combining correction
+with downward transposition: a synth placed afterward tracks the corrected
+audio and can lose notes shifted below its 65 Hz detection floor. Studio's
+native clean-reference path follows the changing correction ratio and retains
+that low-note route. Both engines tune one pitched note at a time.
 
 The native editor is drawn with JUCE controls in the playground's
 warm white/orange/charcoal style. It does not embed the Three.js scene. Camera

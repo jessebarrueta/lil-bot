@@ -7,7 +7,9 @@
 namespace amp {
 
 constexpr std::size_t legacyParameterCount = 64;
-constexpr std::size_t parameterCount = 65;
+constexpr std::size_t preCorrectionParameterCount = 65;
+constexpr std::size_t correctionParameterCount = 15;
+constexpr std::size_t parameterCount = preCorrectionParameterCount + 2 * correctionParameterCount;
 constexpr std::size_t sideParameterCount = 25;
 using Values = std::array<float, parameterCount>;
 
@@ -22,6 +24,21 @@ enum SideParameter : std::size_t {
 };
 constexpr std::size_t sideIndex(int side, SideParameter p) noexcept {
     return 3 + static_cast<std::size_t>(side) * sideParameterCount + static_cast<std::size_t>(p);
+}
+// Keep the released A/B parameter blocks and every host automation index stable.
+enum CorrectionParameter : std::size_t {
+    CorrectionEnabled, CorrectionAmount, CorrectionSpeed,
+    CorrectionNoteC, CorrectionNoteCs, CorrectionNoteD, CorrectionNoteDs,
+    CorrectionNoteE, CorrectionNoteF, CorrectionNoteFs, CorrectionNoteG,
+    CorrectionNoteGs, CorrectionNoteA, CorrectionNoteAs, CorrectionNoteB
+};
+constexpr std::size_t correctionIndex(int side, CorrectionParameter p) noexcept {
+    return preCorrectionParameterCount + static_cast<std::size_t>(side) * correctionParameterCount
+        + static_cast<std::size_t>(p);
+}
+// pitchClass is C=0 through B=11, in every octave.
+constexpr std::size_t correctionNoteIndex(int side, int pitchClass) noexcept {
+    return correctionIndex(side, CorrectionNoteC) + static_cast<std::size_t>(pitchClass);
 }
 enum DynamicsParameter : std::size_t {
     GateEnabled = 53, GateThreshold, GateAttack, GateHold, GateRelease,

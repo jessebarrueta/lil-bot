@@ -1,8 +1,41 @@
-# Amp Playground 0.1.0-alpha.6
+# Amp Playground 0.1.0-alpha.7
 
 **ALPHA / PRE-RELEASE**
 
-## New in alpha.6
+## New in alpha.7
+
+- **Pitch correction in Studio.** The Pitch page has a Correction view with
+  an enable switch, Amount, Retune speed, and a small 12-note keyboard.
+  All notes begin enabled; click a key to include or exclude that pitch
+  class in every octave. Correction begins off to preserve existing sounds.
+- **Independent A/B keyboards.** Each chain retains its own allowed notes,
+  amount, and speed. Single uses A; Blend exposes both. These settings stay
+  with the preset tab, DAW session, sound file, and five-slot bank. Direct
+  editor changes update the active tab; host automation does not overwrite
+  its saved note choices.
+- **Correction and Transpose work together.** Their shared Pitch blend
+  control mixes the processed stage with its aligned dry signal. Allowed
+  notes apply after any enabled manual transposition. Selecting no notes
+  bypasses correction while preserving manual transpose. Amount sets the
+  strength; Retune speed ranges from 5–300 ms and defaults to 50 ms.
+- **Studio first, with Live's latency unchanged.** Correction follows one
+  melodic note at a time and uses Studio's existing spectral pitch processor
+  and fixed alignment buffer. It does not separate or independently tune
+  chords. Live retains correction settings for exchange, including editable
+  note choices, while its audio path keeps zero added fixed buffering.
+- **Portable format version 3.** New files carry all 93 musical parameters
+  and require alpha.7 or later. Format 1 and 2 imports still work, with
+  correction off and all notes enabled. The 65 existing host parameter IDs,
+  indices, and AU hints are preserved; 30 correction parameters are appended
+  with AU hint 3.
+
+This is an alpha candidate. See **docs/VALIDATION.md** for the matching
+checks and pending gates; earlier releases' results do not validate the new
+correction processor or editor. Pitch acquisition and retune response are
+separate from Studio's fixed delay, and listening quality on actual source
+material still needs evaluation.
+
+## Controls and camera fixes retained from alpha.6
 
 - **Drag to reorder your signal chain.** Move any of the eight stages using
   its drag handle and insertion marker. **Earlier / Later** remain available.
@@ -21,9 +54,9 @@
   for the camera module. The module loads only after **Enable camera**;
   opening the companion or retrying its connection never starts capture.
 
-The five editable preset tabs, Single/Blend modes, saved sound files and host
-parameter IDs are unchanged. See **docs/VALIDATION.md** for the candidate's
-current checks; alpha.5's results do not validate this new source revision.
+Alpha.6 retained the five editable preset tabs, Single/Blend modes, existing
+sound files and host parameter IDs. Alpha.7 extends that contract with the
+correction fields described above.
 
 The public macOS package is gated on Developer ID signing, accepted Apple
 notarization, stapled tickets, and verification of the extracted archive.
@@ -83,10 +116,11 @@ native Live/Studio plug-ins share the same mode and portable-file contract.
   remains available to capture the complete current sound or copy it to a
   chosen slot.
 - Portable `.amp-preset.json` sounds and `.amp-bank.json` banks export
-  **format version 2**, including Single/Blend mode. Both importers still read
-  alpha.3 version 1 files as Blend, preserving their previous A/B behavior.
-  Alpha.3 cannot read version 2 files; update both ends before exchanging new
-  exports.
+  **format version 3**, including Single/Blend mode and correction settings.
+  Both importers still read alpha.3 version 1 files as Blend and alpha.4–alpha.6
+  version 2 files with their saved mode, preserving their previous behavior.
+  Older readers cannot read version 3; update both ends to alpha.7 or later
+  before exchanging new exports.
 - **Import bank...** replaces the five saved slots and their names without
   changing the sound currently playing. Editing stays detached from the new
   bank until you select a tab or deliberately store the current sound.
@@ -106,7 +140,7 @@ native Live/Studio plug-ins share the same mode and portable-file contract.
 
 The browser and native DSP implementations still differ in drive, dynamics,
 and room sound. Portable settings are not a promise of identical audio.
-Live retains original-audio pitch settings in files and slots for exchange,
+Live retains original-audio transpose and correction settings in files and slots for exchange,
 but does not process that stage.
 
 Camera and keyboard controls remain available on **Camera / keys**. Hold
@@ -116,15 +150,16 @@ selects Clean. The optional camera companion works offline with its embedded
 runtime and model; frames remain in the browser. Keep the companion visible
 while tracking. Native audio and number keys do not require a camera.
 
-The two native products retain their existing DSP modes. All **65 host
-parameter IDs and indices** remain unchanged from alpha.4, including its
-appended `tone.mode` parameter. There are still 63 portable parameters;
-alpha.4 format version 2 files and DAW sessions remain compatible:
+The two native products retain their existing latency modes. All **65
+previously released host parameter IDs and indices** remain unchanged,
+including `tone.mode`; the 30 appended correction settings bring the total
+to 95 host parameters and 93 portable parameters. Old portable files and
+DAW sessions import with correction disabled:
 
 - **Live:** no added fixed processing buffer; original-audio spectral pitch is
   omitted. Synth oscillator octaves remain available.
-- **Studio:** original-audio spectral pitch with aligned clean comparison and
-  bypass. Its fixed delay is 2,048 samples, or **42.67 ms at 48 kHz**;
+- **Studio:** original-audio spectral transpose and monophonic correction with
+  aligned clean comparison and bypass. Its fixed delay is 2,048 samples, or **42.67 ms at 48 kHz**;
   at 96 kHz it is 4,096 samples.
 - **Synth tracking:** monophonic. Controlled tests produced a first pitch
   estimate at about **37 ms**. Note acquisition is separate from Live's zero
