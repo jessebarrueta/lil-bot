@@ -4,9 +4,12 @@ Open `/amps/vocals/` on the deployed site, or run `npm run serve` and open
 `http://127.0.0.1:8768/amps/vocals/`.
 
 Load a dry mono or stereo vocal, choose a sound, set the song key/allowed notes,
-and play or export the result. The included eight-second synthetic vowel study
-is an original generated test signal, not a recorded singer or a quality demo.
-The browser never uploads selected audio. Only knob/key settings are saved in
+and play or export the result. The featured demo is a 30-second, single-voice dry excerpt of “The First Part”
+by Jesse from the Future, published with the artist’s permission. Its album-art
+card links to the released song on Spotify. The demo loads only when selected;
+playback never starts automatically. The synthetic vowel fixture remains in
+tests only.
+The browser never uploads locally selected audio. Only knob/key settings are saved in
 localStorage. No microphone, account, API, or paid service is needed.
 
 ## Scope
@@ -76,6 +79,6 @@ notes, sample-accurate duration, PCM layout, clipping indication, cancellation
 and replacement of an in-flight worker source. `npm run test:amp` covers the
 shared guitar engines and their existing browser integration.
 
-For UI checks, load the test phrase; play, compare, seek, loop, switch presets,
+For UI checks, load the featured vocal; play, compare, seek, loop, switch presets,
 edit notes while rendering, then download. Re-import that WAV to exercise the
 file decoder. Check an unsupported file, keyboard controls and a narrow screen.

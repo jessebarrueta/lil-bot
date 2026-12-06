@@ -33,8 +33,13 @@
             <span id="source-detail">or choose an audio file</span>
           </label>
           <input class="file-input" id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac,.ogg" aria-label="Choose a vocal audio file">
-          <p class="source-help">Mono or stereo · up to 3 min / 64 MB. <br>Files stay on your device.</p>
-          <button class="text-button" id="demo" type="button">Try a synthetic test phrase ↗</button>
+          <p class="source-help">Mono or stereo · up to 3 min / 64 MB. <br>Your files stay on your device.</p>
+          <button class="text-button demo-button" id="demo" type="button">Try this vocal stem ↗</button>
+          <a class="song-card" id="demo-song" href="https://open.spotify.com/track/5faPVvDqpZP1p2FJg2kgNv" target="_blank" rel="noopener noreferrer" aria-label="Listen to The First Part by Jesse from the Future on Spotify (opens a new tab)">
+            <img src="./images/the-first-part.jpg" width="64" height="64" alt="The First Part album cover" decoding="async">
+            <span class="song-copy"><strong>The First Part</strong><span>Jesse from the Future</span><span class="spotify-link">Listen on Spotify ↗</span></span>
+          </a>
+          <p class="demo-caption">30-second dry vocal · one voice</p>
         </div>
         <div class="player">
           <div class="player-heading"><span id="clip-label">YOUR TAKE GOES HERE</span><span id="clip-info">LOCAL AUDIO</span></div>
@@ -47,7 +52,7 @@
             <label class="check"><input id="loop" type="checkbox" checked> Loop</label>
             <label class="compare check"><input id="original" type="checkbox" disabled> Hear original</label>
           </div>
-          <div class="status-line"><span id="status" role="status" aria-live="polite">Start with a dry, solo vocal or the test phrase.</span><button id="render" class="text-button" type="button" hidden>Retry render</button></div>
+          <div class="status-line"><span id="status" role="status" aria-live="polite">Try the featured vocal, or drop in your own dry take.</span><button id="render" class="text-button" type="button" hidden>Retry render</button></div>
           <progress id="progress" value="0" max="1" aria-label="Processing audio" hidden></progress>
         </div>
       </div>

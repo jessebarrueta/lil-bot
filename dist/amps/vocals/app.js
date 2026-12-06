@@ -1,6 +1,7 @@
 import { NOTES, SCALES, CHARACTERS, PRESETS, DEFAULTS, MAX_BYTES, MAX_SECONDS,
   normalizeSettings, migrateLegacySettings, tuningResponse, applyPreset, matchingPreset, noteMask, toggleNote, noteName } from './settings.js';
-import { encodeWav, testPhrase } from './render.js';
+import { encodeWav } from './render.js';
+import { DEMO, decodeDemo } from './demo.js';
 import { isPlaybackShortcut } from './keyboard.js';
 
 const $ = id => document.getElementById(id);
@@ -11,7 +12,7 @@ try {
   settings = current ? normalizeSettings(JSON.parse(current))
     : migrateLegacySettings(JSON.parse(localStorage.getItem('enormousbrain.vocal-studio.v1') || 'null'));
 } catch { /* Storage is optional. */ }
-let context, worker, source, processed, sourceId = 0, requestId = 0, importId = 0, renderTimer;
+let context, worker, source, processed, sourceId = 0, requestId = 0, importId = 0, renderTimer, demoAbort;
 let loading = false, busy = false, stale = true, readings = [], peak = 0, wave = [], filename = 'vocal';
 let playing = false, node, nodeGain, position = 0, startedAt = 0, playId = 0, looping = true;
 let lastInput = -1, lastTarget = -1;
@@ -131,6 +132,7 @@ function updateAvailability() {
 }
 function beginImport() {
   const token = ++importId;
+  demoAbort?.abort(); demoAbort = null;
   pause(); clearTimeout(renderTimer); worker?.postMessage({ type: 'cancel' });
   requestId++; sourceId++; source = null; processed = null; readings = []; wave = []; peak = 0;
   position = 0; loading = true; busy = false; stale = true; $('original').checked = false;
@@ -139,12 +141,12 @@ function beginImport() {
   status('Opening audio on this device…'); updateAvailability(); clearNotes(); draw();
   return token;
 }
-function finishImport(buffer, name, synthetic, token) {
+function finishImport(buffer, name, kind, token) {
   if (token !== importId) return;
   if (buffer.numberOfChannels > 2 || !buffer.length || buffer.duration > MAX_SECONDS) throw new Error('Choose a mono or stereo clip no longer than 3 minutes.');
   source = buffer; filename = name.replace(/\.[^.]+$/, '') || 'vocal'; loading = false;
   $('source-name').textContent = name; $('source-detail').textContent = 'Click or drop to replace';
-  $('clip-label').textContent = synthetic ? 'SYNTHETIC TEST PHRASE' : 'YOUR VOCAL';
+  $('clip-label').textContent = kind === 'demo' ? `${DEMO.title.toUpperCase()} / DRY VOCAL` : 'YOUR VOCAL';
   $('clip-info').textContent = `${buffer.numberOfChannels === 1 ? 'MONO' : 'STEREO'} / ${buffer.sampleRate / 1000} kHz`;
   wave = Array.from({ length: 640 }, (_, bin) => {
     const start = Math.floor(bin * buffer.length / 640), end = Math.floor((bin + 1) * buffer.length / 640);
@@ -175,8 +177,24 @@ async function importFile(file) {
     let decoded;
     try { decoded = await audioContext().decodeAudioData(data); }
     catch { throw new Error('This file could not be decoded. Try a WAV, MP3 or M4A supported by your browser.'); }
-    finishImport(decoded, file.name, false, token);
+    finishImport(decoded, file.name, 'local', token);
   } catch (error) { importFailed(error, token); }
+}
+
+async function importDemo() {
+  const token = beginImport(), controller = new AbortController();
+  demoAbort = controller;
+  $('source-name').textContent = `Loading ${DEMO.title}…`;
+  $('source-detail').textContent = 'Fetching the featured vocal';
+  status('Loading the demo. Processing will happen on this device.');
+  try {
+    const buffer = await decodeDemo({ signal: controller.signal, decode: bytes => audioContext().decodeAudioData(bytes) });
+    finishImport(buffer, `${DEMO.title} — dry vocal`, 'demo', token);
+  } catch (error) {
+    if (token === importId && !controller.signal.aborted) {
+      importFailed(error, token);
+    }
+  } finally { if (demoAbort === controller) demoAbort = null; }
 }
 
 function currentPosition() {
@@ -283,11 +301,7 @@ drop.addEventListener('drop', event => { event.preventDefault(); drop.classList.
 // Prevent a missed drop from navigating away and discarding the current studio.
 window.addEventListener('dragover', event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); });
 window.addEventListener('drop', event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); });
-$('demo').addEventListener('click', () => {
-  const token = beginImport();
-  try { const demo = testPhrase(audioContext().sampleRate); finishImport(audioBuffer(demo.channels, demo.sampleRate), 'Synthetic vowel study', true, token); }
-  catch (error) { importFailed(error, token); }
-});
+$('demo').addEventListener('click', importDemo);
 $('render').addEventListener('click', () => { requestId++; beginRender(); });
 $('play').addEventListener('click', () => playing ? pause() : playAt().catch(playFailed));
 document.addEventListener('keydown', event => {

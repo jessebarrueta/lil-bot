@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { DEMO, decodeDemo } from '../dist/amps/vocals/demo.js';
 import { renderVocal, encodeWav, testPhrase } from '../dist/amps/vocals/render.js';
 import { DEFAULTS, PRESETS, normalizeSettings, applyPreset, noteMask, toggleNote, tuningResponse, migrateLegacySettings } from '../dist/amps/vocals/settings.js';
 import { isPlaybackShortcut } from '../dist/amps/vocals/keyboard.js';
@@ -206,4 +209,55 @@ test('a worker discards a superseded render and the old imported source', async 
     assert.equal(completed.length, 1); assert.equal(result.sourceId, 2);
     assert.deepEqual(result.channels[0], tone(48000, 330, .15));
   } finally { await worker.terminate(); }
+});
+
+test('the featured demo fetches its own-origin asset and decodes only successful responses', async () => {
+  const bytes = new ArrayBuffer(8), decoded = { duration: DEMO.seconds };
+  const controller = new AbortController();
+  const result = await decodeDemo({ signal: controller.signal,
+    fetchAudio: async (url, options) => {
+      assert.equal(url.href, new URL(DEMO.file, new URL('../dist/amps/vocals/demo.js', import.meta.url)).href);
+      assert.equal(options.signal, controller.signal);
+      return { ok: true, arrayBuffer: async () => bytes };
+    }, decode: async input => { assert.equal(input, bytes); return decoded; },
+  });
+  assert.equal(result, decoded);
+  let called = false;
+  await assert.rejects(decodeDemo({ fetchAudio: async () => ({ ok: false }), decode: async () => { called = true; } }), /demo could not be loaded/);
+  assert.equal(called, false);
+});
+test('canceling a demo download prevents the obsolete audio from decoding', async () => {
+  const controller = new AbortController(); let called = false;
+  await assert.rejects(decodeDemo({ signal: controller.signal,
+    fetchAudio: async () => ({ ok: true, arrayBuffer: async () => { controller.abort(); return new ArrayBuffer(1); } }),
+    decode: async () => { called = true; },
+  }), { name: 'AbortError' });
+  assert.equal(called, false);
+});
+test('canceling during audio decoding prevents an obsolete demo from replacing a local file', async () => {
+  const controller = new AbortController();
+  await assert.rejects(decodeDemo({ signal: controller.signal,
+    fetchAudio: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }),
+    decode: async () => { controller.abort(); return { duration: DEMO.seconds }; },
+  }), { name: 'AbortError' });
+});
+
+const demoBytes = await readFile(new URL('../dist/amps/vocals/audio/the-first-part-dry-vocal.wav', import.meta.url));
+test('artist demo retains stereo, timing and metadata-free PCM framing', () => {
+  assert.equal(createHash('sha256').update(demoBytes).digest('hex'), '28b95253b25427d4289923587ca9aa69759c7188231da03a2811bdb3fe03d30b');
+  assert.equal(demoBytes.subarray(0, 4).toString(), 'RIFF'); assert.equal(demoBytes.subarray(8, 12).toString(), 'WAVE');
+  assert.equal(demoBytes.readUInt16LE(20), 1); assert.equal(demoBytes.readUInt16LE(22), 2);
+  assert.equal(demoBytes.readUInt32LE(24), 48000); assert.equal(demoBytes.readUInt16LE(34), 16);
+  assert.equal(demoBytes.readUInt32LE(40), demoBytes.length - 44);
+  assert.equal((demoBytes.length - 44) / 4 / 48000, DEMO.seconds);
+});
+const demoChannels = [0, 1].map(channel => Float32Array.from({ length: (demoBytes.length - 44) / 4 }, (_, frame) => demoBytes.readInt16LE(44 + frame * 4 + channel * 2) / 32768));
+for (let preset = 0; preset < PRESETS.length; preset++) test(`real vocal renders safely with ${PRESETS[preset].name}`, async () => {
+  const result = await renderVocal(demoChannels, 48000, applyPreset(DEFAULTS, preset), fast);
+  assert.equal(result.channels.length, 2); assert.equal(result.channels[0].length, 1452521);
+  assert.ok(result.peak > .02 && result.peak <= 1, `Unexpected peak: ${result.peak}`);
+  for (const channel of result.channels) assert.ok(channel.every(Number.isFinite));
+  const voiced = result.readings.filter(reading => reading.frequency > 0);
+  assert.ok(voiced.length > 150 && voiced.length < result.readings.length);
+  assert.equal(result.readings.at(-1).frequency, 0, 'Trailing silence must not retain a stale note');
 });
