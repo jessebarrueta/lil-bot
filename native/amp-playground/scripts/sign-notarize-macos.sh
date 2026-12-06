@@ -66,6 +66,7 @@ if [[ -n "${AMP_MACOS_KEYCHAIN:-}" ]]; then sign_args+=(--keychain "$AMP_MACOS_K
 # Each product currently has one executable and no nested executable code.
 # Do not use --deep for signing: new helpers must be reviewed and signed inside-out.
 for bundle in "${bundles[@]}"; do
+    echo "Developer ID signing $(basename -- "$bundle")"
     codesign "${sign_args[@]}" "$bundle"
     codesign --verify --deep --strict --all-architectures "$bundle"
     details="$(codesign --display --verbose=4 "$bundle" 2>&1)"

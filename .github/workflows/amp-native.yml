@@ -138,14 +138,28 @@ jobs:
           keychain_password="$(openssl rand -hex 32)"
           echo "::add-mask::$keychain_password"
           python3 - <<'PY'
-          import base64, os
+          import base64, json, os, shlex, subprocess
           from pathlib import Path
           encoded = ''.join(os.environ['AMP_MACOS_CERTIFICATE_P12_BASE64'].split())
-          (Path(os.environ['AMP_MACOS_SIGNING_DIR']) / 'identity.p12').write_bytes(base64.b64decode(encoded, validate=True))
+          signing_dir = Path(os.environ['AMP_MACOS_SIGNING_DIR'])
+          (signing_dir / 'identity.p12').write_bytes(base64.b64decode(encoded, validate=True))
+          search_list = shlex.split(subprocess.check_output(['security', 'list-keychains', '-d', 'user'], text=True))
+          (signing_dir / 'keychain-search-list.json').write_text(json.dumps(search_list))
           PY
           security create-keychain -p "$keychain_password" "$keychain"
           security set-keychain-settings -lut 3600 "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
+          # codesign also uses the user's search list to resolve the identity's
+          # certificate chain, even when --keychain names the identity keychain.
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          signing_dir = Path(os.environ['AMP_MACOS_SIGNING_DIR'])
+          keychain = str(signing_dir / 'signing.keychain-db')
+          previous = json.loads((signing_dir / 'keychain-search-list.json').read_text())
+          subprocess.run(['security', 'list-keychains', '-d', 'user', '-s', keychain,
+                          *[item for item in previous if item != keychain]], check=True)
+          PY
           security import "$AMP_MACOS_SIGNING_DIR/identity.p12" -P "$AMP_MACOS_CERTIFICATE_PASSWORD" -k "$keychain" -T /usr/bin/codesign >/dev/null
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
           identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application:/ { print $2 }')"
@@ -230,12 +244,24 @@ jobs:
       - name: Remove temporary signing credentials
         if: always() && runner.os == 'macOS'
         run: |
+          restore_status=0
+          python3 - <<'PY' || restore_status=$?
+          import json, os, subprocess
+          from pathlib import Path
+          signing_dir = os.environ.get('AMP_MACOS_SIGNING_DIR')
+          if signing_dir:
+              saved = Path(signing_dir) / 'keychain-search-list.json'
+              if saved.is_file():
+                  subprocess.run(['security', 'list-keychains', '-d', 'user', '-s',
+                                  *json.loads(saved.read_text())], check=True)
+          PY
           if [[ -n "${AMP_MACOS_KEYCHAIN:-}" && -f "$AMP_MACOS_KEYCHAIN" ]]; then
             security delete-keychain "$AMP_MACOS_KEYCHAIN"
           fi
           if [[ -n "${AMP_MACOS_SIGNING_DIR:-}" && "$AMP_MACOS_SIGNING_DIR" == "$RUNNER_TEMP"/amp-signing.* ]]; then
             rm -rf -- "$AMP_MACOS_SIGNING_DIR"
           fi
+          exit "$restore_status"
 
       - name: Upload plug-in package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
