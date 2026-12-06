@@ -12,7 +12,7 @@ struct Endpoint {
     juce::String origin, token, client { "0123456789abcdef0123456789abcdef" };
     int port;
     explicit Endpoint(const CameraCompanion& service) {
-        const auto url = service.getLaunchUrl();
+        const auto url = service.getLaunchUrl().toString(true);
         origin = url.upToFirstOccurrenceOf("/#", false, false);
         token = url.fromFirstOccurrenceOf("#session=", false, false);
         port = juce::URL(origin).getPort();
@@ -77,6 +77,12 @@ void protocolAndIsolation() {
     Endpoint first(service), second(other);
     check(first.token.length() == 64 && first.token != second.token && first.port != second.port,
           "Plug-in instances did not receive independent sessions");
+    const auto browserUrl = service.getLaunchUrl();
+    const auto launched = browserUrl.toString(true); // Same serialization used by JUCE's browser launcher.
+    check(launched == first.origin + "/#session=" + first.token && !launched.contains("%3D"),
+          "Browser launch escaped the session fragment delimiter");
+    check(!launched.containsChar('?') && browserUrl.getParameterNames().isEmpty(),
+          "Browser launch moved the session token into a query string");
 
     auto wrong = first; wrong.token = second.token;
     check(request(wrong, "POST", "/api/connect", "{\"clientId\":\"" + first.client + "\"}").status == 401,

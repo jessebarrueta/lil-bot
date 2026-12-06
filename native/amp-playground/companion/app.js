@@ -1,7 +1,9 @@
 const $ = id => document.getElementById(id);
 const commandButtons = [...document.querySelectorAll('[data-command]')];
-const session = new URLSearchParams(location.hash.slice(1)).get('session') || '';
-const validSession = /^[a-f0-9]{64}$/i.test(session);
+// Older JUCE launches escaped only the fragment's '=' delimiter. Accept that
+// precise legacy form as well as the canonical one, never general URL decoding.
+const session = /^#session(?:=|%3[dD])([a-fA-F0-9]{64})$/.exec(location.hash)?.[1] || '';
+const validSession = session.length === 64;
 // Keep the launch secret in memory. An explicit retry restores only the fragment
 // for the next page load; it never enters a request URL or persistent storage.
 if (validSession) history.replaceState(null, '', location.pathname + location.search);

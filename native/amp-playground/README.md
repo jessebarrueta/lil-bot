@@ -148,6 +148,11 @@ If connection fails, use **Retry connection**; the page explains why camera
 controls are unavailable. If the plug-in session has ended, reopen the
 companion from that plug-in instance.
 
+Alpha.6 corrects a launch-link error that prevented the companion from
+authenticating and left its camera control disabled. It also accepts the
+previously encoded link form. After updating, close any older companion tabs
+and reopen the companion from the updated plug-in.
+
 The camera is optional. Its controller loads only when you choose **Enable
 camera**, and reconnecting does not restart capture. Opening the companion,
 loading a session, or scanning the plug-in does not turn it on. Manual controls

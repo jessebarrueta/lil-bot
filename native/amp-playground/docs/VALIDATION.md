@@ -10,25 +10,50 @@ Alpha.6 adds native drag/drop for the eight signal stages, retaining
 Earlier/Later, and improves the camera companion's connection retry and
 disabled-control explanations. Camera-module loading is deferred until an
 explicit Enable camera action; opening or reconnecting never starts capture.
+It also fixes the confirmed session-fragment encoding error described below.
 The numeric product version stays `0.1.0`, all 65 host parameters remain
 unchanged, and portable format version 2 still works with alpha.4 or later.
 Visible version labels and public archive/tag names identify `0.1.0-alpha.6`.
 
-- **Passed locally:** all 164 browser/companion JavaScript tests, including
-  29 targeted camera tests covering the classifier/controller and connection
-  lifecycle. The new retry, disabled-state and on-demand camera loading cases
-  pass. All 12 release/macOS distribution-script tests also pass.
+- **Passed locally after the launch-link fix:** all 166 browser/companion
+  JavaScript tests, including 31 targeted camera tests (20 companion and 11
+  classifier/camera tests). The connection-fragment, retry, disabled-state
+  and on-demand camera loading cases pass. The 12 release/macOS distribution
+  tests passed before this follow-up; their distribution code is unchanged.
 - **Pending:** native drag/editor tests and the exact alpha.6 source revision's
   three-platform build, host, package and release gates. Added regression
   tests are not a recorded pass until that matching validation completes.
-- **Not established:** physical-camera recognition or the precise cause of
-  the disabled camera control Jesse saw. Better connection feedback and retry
-  do not establish that cause or prove successful capture on his Mac.
+- **Not established:** physical-camera recognition or successful capture on
+  Jesse's Mac after the fix. The confirmed connection failure is separate
+  from permission, capture and recognition testing.
+
+The earlier alpha.6 candidate
+[`159678d4055674878d0f20caee6f57283d318448`](https://github.com/jessebarrueta/lil-bot/commit/159678d4055674878d0f20caee6f57283d318448)
+started [run 47592391944](https://github.com/jessebarrueta/lil-bot/actions/runs/47592391944).
+New screenshot evidence arrived after that candidate's 164 JavaScript tests
+and 12 distribution tests had passed locally. The workflow was cancelled
+before compilation, signing or publication; no release pass is claimed.
 
 Publication still requires every platform's gates, Developer ID signatures
 on all four macOS bundles, accepted Apple notarization, verified stapled
 tickets, ZIP extraction/integrity checks, and actual installed AU Cocoa views.
 The alpha.5 results below apply to alpha.5; they do not validate alpha.6.
+
+### Confirmed camera companion launch-link failure
+
+Jesse's screenshot showed the launch fragment as `#session%3D<token>`.
+JUCE's parsed URL serialization had escaped the `=` separator; the companion
+expected `#session=<token>` and treated the session as missing. It therefore
+could not authenticate, leaving the camera control disabled before any
+camera permission or capture attempt. This establishes the cause of this
+disabled-control report, not the earlier blank Studio editor.
+
+The native launcher now uses `juce::URL::createWithoutParsing` to preserve
+the canonical fragment. The companion strictly accepts canonical and legacy
+encoded forms while retaining token validation. Reopening the companion from
+the updated plug-in provides a fresh connection. The JavaScript regressions
+above cover parsing and connection behavior; native regression/platform tests
+and physical-camera checks remain separate validation requirements.
 
 ## Alpha.5: published automated evidence and Logic installation
 
@@ -46,8 +71,8 @@ Jesse subsequently reported **no installation errors** with alpha.5, and his
 Logic screenshot showed the **full Amp Playground Live editor**. This records
 a successful installation/editor check on his Mac. It is not a physical-camera,
 listening-quality or audio-interface latency test, and it does not identify the
-original blank Studio window's cause. The camera control's disabled state
-remains under investigation; its exact cause is unknown.
+original blank Studio window's cause. The later disabled-camera report is
+explained by the confirmed launch-link encoding error recorded above.
 
 Each published archive includes `BuildManifest.json` with its source commit,
 clean-source flag, pinned dependency revision and executable hashes. The

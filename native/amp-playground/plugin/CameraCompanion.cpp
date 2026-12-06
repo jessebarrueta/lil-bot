@@ -274,7 +274,7 @@ bool CameraCompanion::start(int preferredPort) {
 
 bool CameraCompanion::open() {
     if (!start()) return false;
-    if (juce::URL(getLaunchUrl()).launchInDefaultBrowser()) return true;
+    if (getLaunchUrl().launchInDefaultBrowser()) return true;
     stop();
     std::lock_guard<std::mutex> lock(dispatch->mutex);
     dispatch->state.message = "The default browser could not open. Check your browser settings, then try again.";
@@ -310,9 +310,12 @@ CameraCompanion::State CameraCompanion::getState() const {
     return dispatch->state;
 }
 
-juce::String CameraCompanion::getLaunchUrl() const {
+juce::URL CameraCompanion::getLaunchUrl() const {
     std::lock_guard<std::mutex> lock(dispatch->mutex);
-    return dispatch->state.enabled ? dispatch->origin + "/#session=" + dispatch->token : juce::String();
+    if (!dispatch->state.enabled) return {};
+    // URL(String) parses the fragment, then launchInDefaultBrowser() escapes its
+    // '=' as %3D. Keep this already-formed loopback URL intact through toString(true).
+    return juce::URL::createWithoutParsing(dispatch->origin + "/#session=" + dispatch->token);
 }
 
 void CameraCompanion::run() {

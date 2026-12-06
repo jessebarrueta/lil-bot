@@ -159,6 +159,45 @@ test('connects with the scoped session and never starts the camera automatically
   assert.equal(heartbeat.headers['X-Amp-Client'], connect.body.clientId);
 });
 
+test('canonical and legacy JUCE-encoded session fragments connect without enabling capture', async () => {
+  const token = '0123456789abcdef'.repeat(4);
+  for (const delimiter of ['=', '%3D', '%3d']) {
+    const h = await harness({ hash: `#session${delimiter}${token}` });
+    assert.equal(h.elements.get('connection-badge').textContent, 'Connected');
+    assert.equal(h.elements.get('camera-toggle').disabled, false);
+    assert.equal(h.requests[0].headers.Authorization, `Bearer ${token}`);
+    assert.equal(h.location.hash, '');
+    assert.equal(h.location.search, '');
+    assert.equal(h.camera.starts, 0);
+    assert.equal(h.moduleLoads, 0);
+    await h.elements.get('disconnect').dispatch('click');
+    await h.elements.get('retry-connection').dispatch('click');
+    assert.deepEqual(h.reloads, [`#session=${token}`], 'retry must use the canonical fragment');
+    assert.ok(h.requests.every(request => !request.path.includes(token)));
+  }
+});
+
+test('malformed, ambiguous and multiply encoded session fragments make no connection requests', async () => {
+  const token = 'a'.repeat(64);
+  const malformed = [
+    '', '#session=', `#session=${'a'.repeat(63)}`, `#session=${'a'.repeat(65)}`,
+    `#session=${'g'.repeat(64)}`, `#session=${token}&extra=1`, `#session=${token}&session=${token}`,
+    `#other=1&session=${token}`, `#session%253D${token}`, `#session%3${token}`,
+    `#session%3D${token}%26extra%3D1`, `#session=%61${'a'.repeat(63)}`,
+    `#session%3D${token}%`, `#session%3D${token}\n`, `#SESSION=${token}`,
+  ];
+  for (const hash of malformed) {
+    const h = await harness({ hash });
+    assert.equal(h.requests.length, 0);
+    assert.equal(h.elements.get('connection-badge').textContent, 'Disconnected');
+    assert.equal(h.elements.get('camera-toggle').disabled, true);
+    assert.equal(h.elements.get('retry-connection').hidden, true);
+    assert.match(h.elements.get('connection-status').textContent, /Open this companion from/);
+    assert.equal(h.camera.starts, 0);
+    assert.equal(h.moduleLoads, 0);
+  }
+});
+
 test('routes top-row and numpad 0–5 while rejecting repeat, modifiers and editable targets', async () => {
   const h = await harness();
   for (let command = 0; command <= 5; command += 1) await h.key(String(command));

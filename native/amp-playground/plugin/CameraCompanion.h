@@ -30,7 +30,8 @@ public:
     bool open();
     void stop();
     State getState() const;
-    juce::String getLaunchUrl() const;
+    // Preserve the literal fragment delimiter when JUCE serializes for launch.
+    juce::URL getLaunchUrl() const;
 
 private:
     struct Command {

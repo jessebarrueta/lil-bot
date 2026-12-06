@@ -9,6 +9,10 @@
   The order changes once when you drop; dropping outside the strip or pressing
   **Escape** cancels. Changing the active preset or route also cancels a
   pending drag, so it cannot overwrite a different sound.
+- **Fixed camera companion launch links.** The plug-in preserves the session
+  link needed to connect, and the companion accepts the previously encoded
+  form. This fixes the confirmed launch-link error behind the disabled camera
+  control. Close older companion tabs and reopen from the updated plug-in.
 - **Clearer camera connection controls.** The companion explains why
   **Enable camera** is unavailable and offers **Retry connection** after a
   failed connection. Reopen the companion from the plug-in if its session
@@ -59,8 +63,9 @@ signed and notarized macOS packaging and installed AU editor checks. Jesse
 subsequently reported no installation errors and showed the full Live editor
 in Logic. That confirms his alpha.5 installation/editor outcome; it does not
 establish the original blank window's cause or physical-camera recognition.
-The exact cause of the disabled camera control remains unknown. See
-**docs/VALIDATION.md** for the recorded source revision and workflow run.
+The later disabled-camera report was traced to the companion launch link and
+is addressed in alpha.6. See **docs/VALIDATION.md** for the diagnosis and
+recorded source revisions and workflow runs.
 
 ## Presets and controls retained from alpha.4
 
