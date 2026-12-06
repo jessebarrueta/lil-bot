@@ -1,0 +1,79 @@
+#include "PluginProcessor.h"
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
+void set(VocalProcessor& p, const char* id, float value) {
+    auto* parameter = p.parameters.getParameter(id);
+    check(parameter != nullptr, "Missing parameter");
+    parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+}
+void stateAndPresets() {
+    VocalProcessor p;
+    check(p.getParameters().size() == vocal::Count, "Unexpected parameter contract");
+    set(p, "tune.root", 9); set(p, "tune.scale", 2); set(p, "output.db", -9);
+    p.loadFactory(3);
+    check(p.values()[vocal::Root] == 9 && p.values()[vocal::Scale] == 2 && p.values()[vocal::OutputDb] == -9, "Preset overwrote song key or gain");
+    p.toggleNote(1);
+    check(p.values()[vocal::Scale] == 5 && vocal::noteMask(p.values()) == (0xAB5 ^ 2), "Keyboard did not preserve active scale when entering Custom");
+    juce::MemoryBlock state; p.getStateInformation(state);
+    VocalProcessor restored; restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    check(restored.values() == p.values(), "Session did not round trip");
+    const auto saved = restored.values();
+    const char malformed[] = "not a vocal preset";
+    restored.setStateInformation(malformed, sizeof(malformed));
+    check(restored.values() == saved, "Malformed state mutated sound");
+    auto xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), static_cast<int>(state.getSize()));
+    check(xml != nullptr, "State XML missing");
+    xml->getFirstChildElement()->setAttribute("value", "1junk");
+    juce::MemoryBlock invalid; juce::AudioProcessor::copyXmlToBinary(*xml, invalid);
+    restored.setStateInformation(invalid.getData(), static_cast<int>(invalid.getSize()));
+    check(restored.values() == saved, "Malformed numeric state accepted");
+    xml->setTagName("AmpPlaygroundState");
+    juce::AudioProcessor::copyXmlToBinary(*xml, invalid);
+    restored.setStateInformation(invalid.getData(), static_cast<int>(invalid.getSize()));
+    check(restored.values() == saved, "Guitar state accepted by vocal plugin");
+    std::cout << "PASS session roundtrip, preset key preservation, custom keyboard, malformed state\n";
+}
+void audioContract() {
+    for (double rate : {44100., 48000., 96000.}) for (int inputs : {1, 2}) for (int outputs : {1, 2}) {
+        VocalProcessor p;
+        auto bus = p.getBusesLayout();
+        bus.inputBuses.set(0, inputs == 1 ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo());
+        bus.outputBuses.set(0, outputs == 1 ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo());
+        if (inputs == 2 && outputs == 1) { check(!p.isBusesLayoutSupported(bus), "Unsupported downmix accepted"); continue; }
+        check(p.setBusesLayout(bus), "Required vocal layout rejected");
+        p.prepareToPlay(rate, 128);
+        const auto latency = p.getLatencySamples();
+        check(latency == (rate == 96000 ? 4096 : 2048), "Wrong latency");
+        set(p, "tune.enabled", 0); set(p, "output.db", -6); set(p, "synth.mix", 90);
+        juce::MidiBuffer midi;
+        int frame = 0;
+        while (frame < static_cast<int>(rate * .22)) {
+            const int n = frame % 2 == 0 ? 79 : 271;
+            juce::AudioBuffer<float> audio(outputs, n);
+            for (int ch = 0; ch < outputs; ++ch) for (int i = 0; i < n; ++i)
+                audio.setSample(ch, i, ch < inputs ? static_cast<float>((ch == 0 ? .2 : -.1) * std::sin(6.28318530718 * 211 * (frame + i) / rate)) : 9.f);
+            p.processBlockBypassed(audio, midi);
+            check(p.getLatencySamples() == latency, "Automation changed latency");
+            if (frame > latency + 1500) for (int ch = 0; ch < outputs; ++ch) for (int i = 0; i < n; ++i) {
+                const double amplitude = inputs == 1 || ch == 0 ? .2 : -.1;
+                const auto expected = amplitude * std::sin(6.28318530718 * 211 * (frame + i - latency) / rate);
+                check(std::abs(audio.getSample(ch, i) - expected) < 2e-6, "Host bypass/missing output input is not aligned unity");
+            }
+            check(p.reading().frequency == 0, "Host bypass left stale pitch markers");
+            frame += n;
+        }
+        p.reset(); check(p.reading().frequency == 0 && p.outputPeak() == 0, "Reset retained meters");
+        p.releaseResources();
+    }
+    std::cout << "PASS rates, mono/stereo buses, variable block sizes, fixed latency and unity host bypass\n";
+}
+}
+int main() {
+    juce::ScopedJuceInitialiser_GUI initialize;
+    try { stateAndPresets(); audioContract(); return 0; }
+    catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << '\n'; return 1; }
+}

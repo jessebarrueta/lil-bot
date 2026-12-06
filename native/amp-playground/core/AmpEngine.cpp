@@ -157,7 +157,7 @@ class GuitarSynth {
     double g = 0, a1 = 1, a2 = 0, a3 = 0;
     std::array<double, 4> weights {{1,0,0,0}}, weights2 {{0,0,0,1}};
     int wave = 0, wave2 = 3, filterCountdown = 0;
-    bool enabled = false;
+    bool enabled = false, vocal = false;
     int trackingChannel = 0, referenceChannel = 0;
     std::array<double, 2> trackingEnergy {}, referenceEnergy {};
 
@@ -184,6 +184,9 @@ class GuitarSynth {
         return energy > 1e-15 ? error / energy : 1;
     }
     void detect() noexcept {
+        // A voice's unpitched consonants must not refresh the previous note.
+        // The guitar product retains its original confidence and hold policy.
+        if (vocal) voicedRemaining = 0;
         double energy = 0;
         const int start = (write - analysisLength) & ringMask;
         for (int i = 0; i < analysisLength; ++i) { const double x = ring.get((start + i) & ringMask); analysis[i] = x; energy += x * x; }
@@ -196,7 +199,7 @@ class GuitarSynth {
         }
         int candidate = 0;
         for (int lag = minLag; lag <= maxLag; ++lag) {
-            if (difference[lag] < .13) { while (lag < maxLag && difference[lag + 1] < difference[lag]) ++lag; candidate = lag; break; }
+            if (difference[lag] < (vocal ? .08 : .13)) { while (lag < maxLag && difference[lag + 1] < difference[lag]) ++lag; candidate = lag; break; }
         }
         if (!candidate) { confidence = 0; candidateCount = 0; return; }
         const int firstCandidate = candidate;
@@ -213,7 +216,7 @@ class GuitarSynth {
         const double correction = std::abs(denominator) > 1e-12 ? std::clamp(.5 * (left - right) / denominator, -.5, .5) : 0;
         const double f = analysisRate / (candidate + correction);
         confidence = std::max(0.0, 1 - difference[candidate]);
-        if (!std::isfinite(f) || f < 65 || f > 1400 || confidence < .87) return;
+        if (!std::isfinite(f) || f < 65 || f > 1400 || confidence < (vocal ? .92 : .87)) return;
         const bool distant = pitchHistory && targetFrequency > 0 && std::abs(std::log2(f / targetFrequency)) > .42;
         if (distant) {
             if (candidateFrequency > 0 && std::abs(std::log2(f / candidateFrequency)) < .08) ++candidateCount;
@@ -225,7 +228,8 @@ class GuitarSynth {
         voicedRemaining = timeout;
     }
 public:
-    void prepare(double sr) {
+    void prepare(double sr, bool forVoice = false) {
+        vocal = forVoice;
         rate = sr; decimation = std::max(1, static_cast<int>(std::floor(sr / 11025))); analysisRate = sr / decimation;
         minLag = std::max(2, static_cast<int>(std::floor(analysisRate / 1400)));
         maxLag = static_cast<int>(std::ceil(analysisRate / 65)); analysisLength = 256 + maxLag + 4;
@@ -233,7 +237,7 @@ public:
         ring.prepare(static_cast<std::size_t>(ringSize)); analysis.resize(analysisLength); difference.resize(maxLag + 2); rawDifference.resize(maxLag + 2);
         detectorCoefficient = 1 - std::exp(-tau * std::min(2100.0, analysisRate * .2) / rate);
         attackLevel = coefficient(.0015, rate); releaseLevel = coefficient(.018, rate);
-        waveCoefficient = coefficient(.006, rate); transposeCoefficient = coefficient(.012, rate); timeout = static_cast<int>(.055 * rate);
+        waveCoefficient = coefficient(.006, rate); transposeCoefficient = coefficient(.012, rate); timeout = static_cast<int>((vocal ? .018 : .055) * rate);
         reset();
     }
     void reset() noexcept {
@@ -868,5 +872,81 @@ PitchReading Engine::pitchReading(int side) const noexcept {
     if (!impl->prepared || side < 0 || side > 1) return {};
     return impl->banks[impl->active].chains[side].pitchReading();
 }
+
+struct VocalEngine::Impl {
+    PitchPedal pitch;
+    GuitarSynth synth;
+    Values values = defaultValues();
+    std::array<History, 2> dry, synthDelay;
+    std::size_t write = 0;
+    double rate = 48000, blend = 0, blendTarget = 0, gain = 1, gainTarget = 1, smoothing = 0;
+    double bypassMix = 0, bypassStep = 0;
+    bool prepared = false;
+    void parameters(bool initial) noexcept {
+        pitch.parameters(values, 0, initial);
+        synth.parameters(values, 0, true, initial);
+    }
+};
+
+VocalEngine::VocalEngine() : impl(new Impl) {}
+VocalEngine::~VocalEngine() = default;
+void VocalEngine::prepare(double sampleRate) {
+    impl->rate = std::isfinite(sampleRate) ? std::clamp(sampleRate, 8000.0, 192000.0) : 48000;
+    impl->pitch.prepare(impl->rate);
+    impl->pitch.setMonitorEnabled(true);
+    impl->synth.prepare(impl->rate, true);
+    for (auto& line : impl->dry) line.prepare(static_cast<std::size_t>(impl->pitch.latency()));
+    for (auto& line : impl->synthDelay) line.prepare(static_cast<std::size_t>(impl->pitch.latency()));
+    impl->smoothing = coefficient(.012, impl->rate);
+    impl->bypassStep = 1.0 / std::max(1.0, impl->rate * .012);
+    impl->prepared = true;
+    reset();
+}
+void VocalEngine::reset() noexcept {
+    if (!impl->prepared) return;
+    impl->parameters(true);
+    impl->pitch.reset(); impl->synth.reset();
+    for (auto& line : impl->dry) line.reset();
+    for (auto& line : impl->synthDelay) line.reset();
+    impl->write = 0; impl->bypassMix = 0;
+    impl->blend = impl->blendTarget; impl->gain = impl->gainTarget;
+}
+void VocalEngine::setParameters(const Values& values, float synthMix, float outputDb) noexcept {
+    for (std::size_t i = 0; i < parameterCount; ++i) impl->values[i] = sanitizeValue(i, values[i]);
+    // The vocal signal path has one pitch stage, followed by a parallel synth.
+    // Keep its detector warm at zero blend so automation can fade it in.
+    impl->values[sideIndex(0, PitchEnabled)] = 0;
+    impl->values[sideIndex(0, PitchMix)] = 1;
+    impl->values[sideIndex(0, SynthEnabled)] = 1;
+    impl->values[sideIndex(0, SynthMix)] = 1;
+    impl->blendTarget = bound(synthMix, 0, 1);
+    impl->gainTarget = dbGain(bound(outputDb, -24, 6));
+}
+void VocalEngine::process(float* const* channels, int numChannels, int numSamples, bool bypass) noexcept {
+    if (!impl->prepared || !channels || numChannels < 1 || !channels[0] || numSamples < 1) return;
+    impl->parameters(false);
+    for (int sample = 0; sample < numSamples; ++sample) {
+        const Stereo input { bound(channels[0][sample], -32, 32),
+            bound(numChannels > 1 && channels[1] ? channels[1][sample] : channels[0][sample], -32, 32) };
+        const Stereo dry { impl->dry[0].get(impl->write), impl->dry[1].get(impl->write) };
+        impl->dry[0].set(impl->write, input.l); impl->dry[1].set(impl->write, input.r);
+        const auto tuned = impl->pitch.process(input);
+        impl->synth.setReferenceRatio(impl->pitch.soundingRatio());
+        const auto generated = impl->synth.process(input, input);
+        const Stereo delayedSynth { impl->synthDelay[0].get(impl->write), impl->synthDelay[1].get(impl->write) };
+        impl->synthDelay[0].set(impl->write, generated.l); impl->synthDelay[1].set(impl->write, generated.r);
+        impl->write = (impl->write + 1) % static_cast<std::size_t>(impl->pitch.latency());
+        impl->blend = follow(impl->blend, impl->blendTarget, impl->smoothing);
+        impl->gain = follow(impl->gain, impl->gainTarget, impl->smoothing);
+        impl->bypassMix = bypass ? std::min(1.0, impl->bypassMix + impl->bypassStep) : std::max(0.0, impl->bypassMix - impl->bypassStep);
+        const auto wet = (tuned * (1 - impl->blend) + delayedSynth * impl->blend) * impl->gain;
+        const auto result = wet * (1 - impl->bypassMix) + dry * impl->bypassMix;
+        channels[0][sample] = static_cast<float>(finite(result.l));
+        if (numChannels > 1 && channels[1]) channels[1][sample] = static_cast<float>(finite(result.r));
+        for (int ch = 2; ch < numChannels; ++ch) if (channels[ch]) channels[ch][sample] = 0;
+    }
+}
+int VocalEngine::latencySamples() const noexcept { return impl->prepared ? impl->pitch.latency() : 0; }
+PitchReading VocalEngine::pitchReading() const noexcept { return impl->prepared ? impl->pitch.reading() : PitchReading {}; }
 
 } // namespace amp
