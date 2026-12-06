@@ -32,8 +32,8 @@ crossfades between renders/original at the current timeline position.
 ## Audio path
 
 The existing browser pitch and synth engines are reused. Their new constructor
-options are opt-in: `PitchShifter({ alignDry: true })` aligns bypass audio with
-the spectral output; `GuitarSynth({ vocal: true })` requires a more periodic
+options are opt-in: `new PitchShifter(sampleRate, { alignDry: true })` aligns bypass audio with
+the spectral output; `new GuitarSynth(sampleRate, { vocal: true })` requires a more periodic
 signal and releases invalid note tracking sooner. A per-sample correction
 ratio steers the synth's clean input reference. Existing guitar defaults stay
 unchanged.
