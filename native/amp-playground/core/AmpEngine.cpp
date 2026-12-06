@@ -141,9 +141,13 @@ inline double oscillator(double phase, double inc, const std::array<double, 4>& 
 // Acquiring a note still requires ~38 ms of observations. That response is
 // intentionally NOT advertised as the plug-in's fixed zero-sample latency.
 class GuitarSynth {
+public:
+    double voiceHz() const noexcept { return oscillatorFrequency * trackingRatio; }
+private:
     double rate = 48000, analysisRate = 12000;
     int decimation = 4, minLag = 8, maxLag = 185, analysisLength = 443, ringSize = 512, ringMask = 511;
-    int write = 0, collected = 0, decimationIndex = 0, hopRemaining = 128, voicedRemaining = 0, timeout = 2640;
+    int write = 0, collected = 0, decimationIndex = 0, hopRemaining = 128, voicedRemaining = 0, timeout = 2640, freshRemaining = 0;
+    double holdTime = 0, heldEnvelope = 0;
     History ring;
     std::vector<double> analysis, difference, rawDifference;
     double low1 = 0, low2 = 0, low3 = 0, detectorCoefficient = .2;
@@ -157,14 +161,14 @@ class GuitarSynth {
     double g = 0, a1 = 1, a2 = 0, a3 = 0;
     std::array<double, 4> weights {{1,0,0,0}}, weights2 {{0,0,0,1}};
     int wave = 0, wave2 = 3, filterCountdown = 0;
-    bool enabled = false;
+    bool enabled = false, vocal = false;
     int trackingChannel = 0, referenceChannel = 0;
     std::array<double, 2> trackingEnergy {}, referenceEnergy {};
 
     void resetTracking() noexcept {
         ring.reset(); write = collected = decimationIndex = 0; hopRemaining = 128;
         low1 = low2 = low3 = frequency = confidence = candidateFrequency = 0;
-        voicedRemaining = candidateCount = 0; pitchHistory = false;
+        voicedRemaining = freshRemaining = candidateCount = 0; heldEnvelope = 0; pitchHistory = false;
         trackingChannel = referenceChannel = 0; trackingEnergy = {}; referenceEnergy = {};
     }
     double fractionalError(int lag) noexcept {
@@ -184,6 +188,9 @@ class GuitarSynth {
         return energy > 1e-15 ? error / energy : 1;
     }
     void detect() noexcept {
+        // A voice's unpitched consonants must not refresh the previous note.
+        // The guitar product retains its original confidence and hold policy.
+        if (vocal && holdTime == 0) voicedRemaining = 0;
         double energy = 0;
         const int start = (write - analysisLength) & ringMask;
         for (int i = 0; i < analysisLength; ++i) { const double x = ring.get((start + i) & ringMask); analysis[i] = x; energy += x * x; }
@@ -196,7 +203,7 @@ class GuitarSynth {
         }
         int candidate = 0;
         for (int lag = minLag; lag <= maxLag; ++lag) {
-            if (difference[lag] < .13) { while (lag < maxLag && difference[lag + 1] < difference[lag]) ++lag; candidate = lag; break; }
+            if (difference[lag] < (vocal ? .08 : .13)) { while (lag < maxLag && difference[lag + 1] < difference[lag]) ++lag; candidate = lag; break; }
         }
         if (!candidate) { confidence = 0; candidateCount = 0; return; }
         const int firstCandidate = candidate;
@@ -213,7 +220,7 @@ class GuitarSynth {
         const double correction = std::abs(denominator) > 1e-12 ? std::clamp(.5 * (left - right) / denominator, -.5, .5) : 0;
         const double f = analysisRate / (candidate + correction);
         confidence = std::max(0.0, 1 - difference[candidate]);
-        if (!std::isfinite(f) || f < 65 || f > 1400 || confidence < .87) return;
+        if (!std::isfinite(f) || f < 65 || f > 1400 || confidence < (vocal ? .92 : .87)) return;
         const bool distant = pitchHistory && targetFrequency > 0 && std::abs(std::log2(f / targetFrequency)) > .42;
         if (distant) {
             if (candidateFrequency > 0 && std::abs(std::log2(f / candidateFrequency)) < .08) ++candidateCount;
@@ -223,9 +230,12 @@ class GuitarSynth {
         frequency = targetFrequency = f; pitchHistory = true;
         if (!oscillatorFrequency) oscillatorFrequency = f;
         voicedRemaining = timeout;
+        freshRemaining = static_cast<int>(.018 * rate);
+        heldEnvelope = std::max(env, std::min(.85, level * 1.15));
     }
 public:
-    void prepare(double sr) {
+    void prepare(double sr, bool forVoice = false) {
+        vocal = forVoice;
         rate = sr; decimation = std::max(1, static_cast<int>(std::floor(sr / 11025))); analysisRate = sr / decimation;
         minLag = std::max(2, static_cast<int>(std::floor(analysisRate / 1400)));
         maxLag = static_cast<int>(std::ceil(analysisRate / 65)); analysisLength = 256 + maxLag + 4;
@@ -233,7 +243,7 @@ public:
         ring.prepare(static_cast<std::size_t>(ringSize)); analysis.resize(analysisLength); difference.resize(maxLag + 2); rawDifference.resize(maxLag + 2);
         detectorCoefficient = 1 - std::exp(-tau * std::min(2100.0, analysisRate * .2) / rate);
         attackLevel = coefficient(.0015, rate); releaseLevel = coefficient(.018, rate);
-        waveCoefficient = coefficient(.006, rate); transposeCoefficient = coefficient(.012, rate); timeout = static_cast<int>(.055 * rate);
+        waveCoefficient = coefficient(.006, rate); transposeCoefficient = coefficient(.012, rate); timeout = static_cast<int>((vocal ? .018 : .055) * rate);
         reset();
     }
     void reset() noexcept {
@@ -264,6 +274,12 @@ public:
     void setReferenceRatio(double soundingRatio) noexcept {
         if (reference) trackingRatioTarget = soundingRatio;
     }
+    void setVocalHold(double seconds) noexcept {
+        if (!vocal) return;
+        holdTime = bound(seconds, 0, 1);
+        timeout = static_cast<int>((.018 + holdTime) * rate);
+        voicedRemaining = std::min(voicedRemaining, timeout);
+    }
     Stereo process(Stereo input, Stereo cleanReference) noexcept {
         if (!enabled && mix < 1e-7) return input;
         // Select by smoothed energy with hysteresis, not the larger sample on
@@ -287,7 +303,9 @@ public:
             if (--hopRemaining <= 0 && collected >= analysisLength) { hopRemaining = 128; detect(); }
         }
         if (voicedRemaining > 0) --voicedRemaining; else frequency = 0;
-        const double targetEnv = voicedRemaining > 0 && level > trackingFloor ? std::min(.85, level * 1.15) : 0;
+        if (freshRemaining > 0) --freshRemaining;
+        const bool held = vocal && holdTime > 0 && voicedRemaining > 0 && freshRemaining == 0;
+        const double targetEnv = held ? heldEnvelope : voicedRemaining > 0 && level > trackingFloor ? std::min(.85, level * 1.15) : 0;
         env = follow(env, targetEnv, targetEnv > env ? attack : release); if (env < 1e-7) env = 0;
         oscillatorFrequency = follow(oscillatorFrequency, targetFrequency, glide);
         trackingRatio = follow(trackingRatio, trackingRatioTarget, transposeCoefficient);
@@ -327,13 +345,54 @@ class PitchCorrection {
     int trackingChannel = 0, candidateCount = 0, lockedNote = -1;
     double frequency = 0, confidence = 0, candidateFrequency = 0, previousFrequency = 0, detectedMidi = 0;
     double amount = 1, speed = .05, retuneCoefficient = 0, releaseCoefficient = 0, shift = 0, targetShift = 0, previousTranspose = 0;
+    double hardness = 0;
+    int heldSamples = 0;
     unsigned allowed = 4095;
     bool enabled = false, monitorEnabled = false, tracking = false, targetDirty = true;
 
+    struct Opening {
+        int note=-1, candidate=-1, count=0;
+        double gap=0, peak=0, dwell=0, low=0, high=0;
+        std::array<double,64> pitches{};
+    } opening;
+    int anchor=0;
+    double window=.1;
+    void observe() noexcept {
+        auto& o=opening;
+        const double dt=128/analysisRate;
+        if(!hasPitch()) {
+            o.candidate=-1; o.gap+=dt;
+            if(o.gap>=.06) o={};
+            return;
+        }
+        const double midi=detectedMidi;
+        if(o.note>=0 && std::abs(midi-o.note)>6) o={};
+        o.gap=0;
+        double level=std::sqrt(channelEnergy[trackingChannel]);
+        o.peak=std::max(o.peak,level);
+        if(o.count*dt<window && o.count<64) {
+            auto end=o.pitches.begin()+o.count++;
+            auto where=std::upper_bound(o.pitches.begin(),end,midi);
+            std::move_backward(where,end,end+1); *where=midi;
+            o.note=nearestNote(.5*(o.pitches[(o.count-1)/2]+o.pitches[o.count/2]),false);
+            return;
+        }
+        if(anchor==1) return;
+        int next=nearestNote(midi,false);
+        if(next==o.note || std::abs(midi-o.note)<.75 || std::abs(midi-next)>.35 || level<o.peak*.4) {
+            o.candidate=-1; return;
+        }
+        if(next!=o.candidate || midi<o.high-.45 || midi>o.low+.45) {
+            o.candidate=next; o.low=o.high=midi; o.dwell=0;
+        }
+        o.low=std::min(o.low,midi); o.high=std::max(o.high,midi); o.dwell+=dt;
+        if(o.dwell>=.18) { o.note=next; o.candidate=-1; }
+    }
     void resetDetector() noexcept {
+        opening={};
         ring.reset(); write = collected = decimationIndex = 0; hopRemaining = 128;
         low1 = low2 = low3 = frequency = confidence = candidateFrequency = previousFrequency = 0;
-        candidateCount = 0; lockedNote = -1; channelEnergy = {}; trackingChannel = 0; targetDirty = true;
+        candidateCount = heldSamples = 0; lockedNote = -1; channelEnergy = {}; trackingChannel = 0; targetDirty = true;
     }
     double fractionalError(int lag) noexcept {
         const double left = rawDifference[lag - 1], mid = rawDifference[lag], right = rawDifference[lag + 1];
@@ -400,7 +459,7 @@ class PitchCorrection {
         const int pitchClass = ((note % 12) + 12) % 12;
         return (allowed & (1u << static_cast<unsigned>(pitchClass))) != 0;
     }
-    int nearestNote(double midi) const noexcept {
+    int nearestNote(double midi, bool sticky=true) const noexcept {
         const int base = static_cast<int>(std::floor(midi));
         int best = base; double distance = std::numeric_limits<double>::infinity();
         // One octave in each direction covers every nonempty pitch-class mask.
@@ -411,7 +470,7 @@ class PitchCorrection {
             if (candidate < distance - 1e-9) { best = note; distance = candidate; }
         }
         if (lockedNote >= 0 && allowedNote(lockedNote)
-            && std::abs(midi - lockedNote) <= distance + .08) return lockedNote;
+            && sticky && std::abs(midi - lockedNote) <= distance + .08 + .32 * hardness) return lockedNote;
         return best;
     }
 public:
@@ -433,6 +492,14 @@ public:
         // Closing the keyboard must not disturb correction that is still audible.
         if (!armed() && !monitorEnabled) { resetDetector(); tracking = false; targetShift = 0; }
     }
+    void setAnchor(int mode, double seconds) noexcept {
+        if(mode!=anchor || seconds!=window) { opening={}; targetDirty=true; }
+        anchor=mode; window=seconds;
+    }
+    void setHardness(double value) noexcept {
+        hardness = bound(value, 0, 1);
+        heldSamples = std::min(heldSamples, static_cast<int>(.035 * hardness * rate));
+    }
     void parameters(const Values& values, int side, bool initial) noexcept {
         const bool previousEnabled = enabled; const double previousAmount = amount; const unsigned previousAllowed = allowed;
         enabled = values[correctionIndex(side, CorrectionEnabled)] >= .5f;
@@ -440,13 +507,15 @@ public:
         allowed = 0;
         for (int note = 0; note < 12; ++note)
             if (values[correctionNoteIndex(side, note)] >= .5f) allowed |= 1u << static_cast<unsigned>(note);
-        retuneCoefficient = coefficient(speed, rate);
+        retuneCoefficient = coefficient(speed * (1 - hardness) * (1 - hardness) + .0005 * hardness, rate);
         if (previousEnabled != enabled || previousAmount != amount || previousAllowed != allowed) targetDirty = true;
+        if (previousAllowed != allowed || !armed()) opening={};
         if (initial) { resetDetector(); shift = 0; }
-        if (lockedNote >= 0 && !allowedNote(lockedNote)) lockedNote = -1;
+        if (!armed() || (lockedNote >= 0 && !allowedNote(lockedNote))) { lockedNote = -1; heldSamples = 0; }
     }
     bool armed() const noexcept { return enabled && amount > 1e-8 && allowed != 0; }
     bool hasPitch() const noexcept { return armed() && frequency > 0 && confidence >= .92; }
+    bool hasCorrection() const noexcept { return hasPitch() || (armed() && heldSamples > 0 && lockedNote >= 0); }
     PitchReading reading() const noexcept {
         if (!tracking || frequency <= 0 || confidence < .92) return {};
         return { static_cast<float>(frequency), static_cast<float>(confidence), hasPitch() ? lockedNote : -1 };
@@ -463,19 +532,23 @@ public:
         low1 += detectorStep * (inputSample - low1); low2 += detectorStep * (low1 - low2); low3 += detectorStep * (low2 - low3);
         if (++decimationIndex >= decimation) {
             decimationIndex = 0; ring.set(write, low3); write = (write + 1) & ringMask; collected = std::min(analysisLength, collected + 1);
-            if (--hopRemaining <= 0 && collected >= analysisLength) { hopRemaining = 128; detect(); }
+            if (--hopRemaining <= 0 && collected >= analysisLength) { hopRemaining = 128; detect(); if(anchor && armed()) observe(); }
         }
-        if (targetDirty || previousTranspose != transposeSemitones) {
-            targetDirty = false; previousTranspose = transposeSemitones; targetShift = 0;
+        if (hasPitch()) heldSamples = static_cast<int>(.035 * hardness * rate);
+        else if (heldSamples > 0) --heldSamples;
+        if (targetDirty || previousTranspose != transposeSemitones || (!hasPitch() && heldSamples == 0 && lockedNote >= 0)) {
+            targetDirty = false;
+            if (previousTranspose != transposeSemitones) heldSamples = 0;
+            previousTranspose = transposeSemitones;
             if (hasPitch()) {
                 const double midi = detectedMidi + transposeSemitones;
-                lockedNote = nearestNote(midi);
+                lockedNote = anchor && opening.note>=0 ? opening.note : nearestNote(midi);
                 // A one-note mask is at most half an octave away. The extra
                 // margin accommodates the boundary hysteresis above.
-                targetShift = std::clamp(static_cast<double>(lockedNote) - midi, -6.08, 6.08) * amount;
-            } else lockedNote = -1;
+                targetShift = std::clamp(static_cast<double>(lockedNote) - midi, -6.08 - .32 * hardness, 6.08 + .32 * hardness) * amount;
+            } else if (!hasCorrection()) { lockedNote = -1; targetShift = 0; }
         }
-        shift = follow(shift, targetShift, hasPitch() ? retuneCoefficient : releaseCoefficient);
+        shift = follow(shift, targetShift, hasCorrection() ? retuneCoefficient : releaseCoefficient);
         if (std::abs(shift - targetShift) < 1e-9) shift = targetShift;
         return shift;
     }
@@ -487,6 +560,7 @@ public:
 // reconstruction, so transients smear around that nominal timestamp: this is
 // not a claim that the shifted waveform is a pure N-sample delayed waveform.
 class PitchPedal {
+    friend struct VocalSpectrum;
     struct Channel {
         History input, output, previousPhase, phase, phaseValidity;
         std::vector<double> real, imaginary, magnitude, frequency, seedMagnitude, seedPhase;
@@ -563,6 +637,13 @@ public:
     void reset() noexcept { for (auto& c : channels) c.reset(); correction.reset(); write = read = 0; hopRemaining = hop; warmRemaining = 0; activation = 0; active = initialized = false; mix = targetMix; ratio = targetRatio; }
     int latency() const noexcept { return size; }
     bool correctionArmed() const noexcept { return correction.armed(); }
+    void setAnchor(int mode, double seconds) noexcept { correction.setAnchor(mode, seconds); }
+    void setVocalHardness(double value) noexcept {
+        const auto h = bound(value, 0, 1);
+        correction.setHardness(h);
+        ratioStep = 1 - coefficient(.012 * (1 - h) * (1 - h) + .0005 * h, rate);
+        mixStep = 1 - coefficient(.008 * (1 - h) + .002 * h, rate);
+    }
     void setMonitorEnabled(bool enabled) noexcept { correction.setMonitorEnabled(enabled); }
     PitchReading reading() const noexcept {
         auto result = correction.reading();
@@ -577,7 +658,7 @@ public:
         manualActive = std::abs(manualSemitones) >= 1e-8;
         processedMix = v[sideIndex(side, PitchMix)];
         targetRatio = manualRatio;
-        targetMix = manualActive || correction.hasPitch() ? processedMix : 0;
+        targetMix = manualActive || correction.hasCorrection() ? processedMix : 0;
         if (initial || !initialized) { ratio = targetRatio; mix = targetMix; initialized = true; }
     }
     Stereo process(Stereo input) noexcept {
@@ -585,7 +666,7 @@ public:
         channels[0].input.set(write, input.l); channels[1].input.set(write, input.r);
         const double shift = correction.process(input, manualSemitones);
         targetRatio = shift == 0 ? manualRatio : std::pow(2.0, (manualSemitones + shift) / 12);
-        targetMix = manualActive || correction.hasPitch() ? processedMix : 0;
+        targetMix = manualActive || correction.hasCorrection() ? processedMix : 0;
         ratio += ratioStep * (targetRatio - ratio); mix += mixStep * (targetMix - mix);
         if (std::abs(ratio - targetRatio) < 1e-12) ratio = targetRatio;
         if (std::abs(mix - targetMix) < 1e-7) mix = targetMix;
@@ -743,6 +824,7 @@ struct Bank {
     void parameters(double bpm, bool initial = false) noexcept { for (int i = 0; i < 2; ++i) chains[i].parameters(snapshot.values, i, snapshot.order, bpm, initial); }
     Stereo process(Stereo input) noexcept { morph = follow(morph, targetMorph(), morphCoefficient); const auto a = chains[0].process(input), b = chains[1].process(input); return a * (1 - morph) + b * morph; }
 };
+#include "VocalSpectrum.inc"
 } // namespace
 
 struct Engine::Impl {
@@ -868,5 +950,93 @@ PitchReading Engine::pitchReading(int side) const noexcept {
     if (!impl->prepared || side < 0 || side > 1) return {};
     return impl->banks[impl->active].chains[side].pitchReading();
 }
+
+struct VocalEngine::Impl {
+    VocalSpectrum spectrum;
+    int mode=0;
+    double clarity=.5;
+    PitchPedal pitch;
+    GuitarSynth synth;
+    Values values = defaultValues();
+    std::array<History, 2> dry;
+    std::size_t write = 0;
+    double rate = 48000, blend = 0, blendTarget = 0, gain = 1, gainTarget = 1, smoothing = 0;
+    double bypassMix = 0, bypassStep = 0;
+    double hardness = 0, holdSeconds = 0;
+    bool prepared = false;
+    void parameters(bool initial) noexcept {
+        pitch.setVocalHardness(hardness);
+        pitch.parameters(values, 0, initial);
+        synth.setVocalHold(holdSeconds);
+        synth.parameters(values, 0, false, initial);
+    }
+};
+
+VocalEngine::VocalEngine() : impl(new Impl) {}
+VocalEngine::~VocalEngine() = default;
+void VocalEngine::prepare(double sampleRate) {
+    impl->rate = std::isfinite(sampleRate) ? std::clamp(sampleRate, 8000.0, 192000.0) : 48000;
+    impl->pitch.prepare(impl->rate);
+    impl->pitch.setMonitorEnabled(true);
+    impl->synth.prepare(impl->rate, true);
+    impl->spectrum.prepare(impl->pitch.latency(),impl->rate);
+    for (auto& line : impl->dry) line.prepare(static_cast<std::size_t>(impl->pitch.latency()));
+    impl->smoothing = coefficient(.012, impl->rate);
+    impl->bypassStep = 1.0 / std::max(1.0, impl->rate * .012);
+    impl->prepared = true;
+    reset();
+}
+void VocalEngine::reset() noexcept {
+    if (!impl->prepared) return;
+    impl->parameters(true);
+    impl->pitch.reset(); impl->synth.reset(); impl->spectrum.reset();
+    for (auto& line : impl->dry) line.reset();
+    impl->write = 0; impl->bypassMix = 0;
+    impl->blend = impl->blendTarget; impl->gain = impl->gainTarget;
+}
+void VocalEngine::setParameters(const Values& values, float synthMix, float outputDb, float hardness, float holdSeconds) noexcept {
+    for (std::size_t i = 0; i < parameterCount; ++i) impl->values[i] = sanitizeValue(i, values[i]);
+    // The vocal signal path has one pitch stage, followed by a parallel synth.
+    // Keep its detector warm at zero blend so automation can fade it in.
+    impl->values[sideIndex(0, PitchEnabled)] = 0;
+    impl->values[sideIndex(0, PitchMix)] = 1;
+    impl->values[sideIndex(0, SynthEnabled)] = 1;
+    impl->values[sideIndex(0, SynthMix)] = 1;
+    impl->blendTarget = bound(synthMix, 0, 1);
+    impl->gainTarget = dbGain(bound(outputDb, -24, 6));
+    impl->hardness = bound(hardness, 0, 1);
+    impl->holdSeconds = bound(holdSeconds, 0, 1);
+}
+void VocalEngine::setStudio(int mode, double clarity, int anchor, double window) noexcept {
+    impl->mode=mode; impl->clarity=bound(clarity,0,1);
+    impl->pitch.setAnchor(anchor,window);
+}
+void VocalEngine::process(float* const* channels, int numChannels, int numSamples, bool bypass,
+                          const double* carrier, const double* gate) noexcept {
+    const double octave=std::exp2(impl->values[sideIndex(0,SynthOctave)]);
+    if (!impl->prepared || !channels || numChannels < 1 || !channels[0] || numSamples < 1) return;
+    impl->parameters(false);
+    for (int sample = 0; sample < numSamples; ++sample) {
+        const Stereo input { bound(channels[0][sample], -32, 32),
+            bound(numChannels > 1 && channels[1] ? channels[1][sample] : channels[0][sample], -32, 32) };
+        Stereo dry { impl->dry[0].get(impl->write), impl->dry[1].get(impl->write) };
+        impl->dry[0].set(impl->write, input.l); impl->dry[1].set(impl->write, input.r);
+        auto tuned = impl->pitch.process(input);
+        auto generated = impl->synth.process(tuned, tuned);
+        impl->spectrum.process(impl->pitch,tuned,generated,dry,impl->mode,impl->clarity,
+                               impl->synth.voiceHz()*octave, carrier?carrier[sample]:0, gate?gate[sample]:0);
+        impl->write = (impl->write + 1) % static_cast<std::size_t>(impl->pitch.latency());
+        impl->blend = follow(impl->blend, impl->blendTarget, impl->smoothing);
+        impl->gain = follow(impl->gain, impl->gainTarget, impl->smoothing);
+        impl->bypassMix = bypass ? std::min(1.0, impl->bypassMix + impl->bypassStep) : std::max(0.0, impl->bypassMix - impl->bypassStep);
+        const auto wet = (tuned * (1 - impl->blend) + generated * impl->blend) * impl->gain;
+        const auto result = wet * (1 - impl->bypassMix) + dry * impl->bypassMix;
+        channels[0][sample] = static_cast<float>(finite(result.l));
+        if (numChannels > 1 && channels[1]) channels[1][sample] = static_cast<float>(finite(result.r));
+        for (int ch = 2; ch < numChannels; ++ch) if (channels[ch]) channels[ch][sample] = 0;
+    }
+}
+int VocalEngine::latencySamples() const noexcept { return impl->prepared ? impl->pitch.latency()*2 : 0; }
+PitchReading VocalEngine::pitchReading() const noexcept { return impl->prepared ? impl->pitch.reading() : PitchReading {}; }
 
 } // namespace amp

@@ -2,6 +2,7 @@
 // Cumulative-normalized difference analysis: de Cheveigne / Kawahara, YIN,
 // JASA 2002, https://doi.org/10.1121/1.1458024. It controls the existing spectral
 // shifter; it never replaces the input with an oscillator or adds an audio buffer.
+import { NoteAnchor } from './note-anchor.js';
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const follow = (value, target, coefficient) => target + coefficient * (value - target);
 
@@ -26,11 +27,14 @@ export class PitchCorrection {
     this.enabled = false;
     this.amount = 1;
     this.speed = 0.05;
+    this.hardness = 0;
+    this.heldSamples = 0;
     this.allowed = 4095;
     this.armed = false;
     this.monitorEnabled = false;
     this.tracking = false;
     this.shift = this.targetShift = this.previousTranspose = 0;
+    this.anchor = new NoteAnchor();
     this._resetDetector();
   }
 
@@ -45,16 +49,26 @@ export class PitchCorrection {
     this.energyLeft = this.energyRight = 0;
     this.trackingChannel = 0;
     this.targetDirty = true;
+    this.heldSamples = 0;
+    this.anchor.reset();
   }
 
-  setParameters(enabled, amount, speed, allowed) {
+  setParameters(enabled, amount, speed, allowed, hardness = 0, anchorMode = 0, anchorWindow = .1) {
+    this.anchor.configure(anchorMode, anchorWindow);
+    if (enabled !== this.enabled || allowed !== this.allowed || amount <= 1e-8) this.anchor.reset();
     if (enabled !== this.enabled || amount !== this.amount || allowed !== this.allowed) this.targetDirty = true;
     this.enabled = enabled;
     this.amount = amount;
-    if (speed !== this.speed) { this.speed = speed; this.retuneCoefficient = Math.exp(-1 / (speed * this.sampleRate)); }
+    hardness = Number.isFinite(hardness) ? clamp(hardness, 0, 1) : 0;
+    if (speed !== this.speed || hardness !== this.hardness) {
+      this.speed = speed; this.hardness = hardness;
+      const responseTime = speed * (1 - hardness) ** 2 + .0005 * hardness;
+      this.retuneCoefficient = Math.exp(-1 / (responseTime * this.sampleRate));
+      this.heldSamples = Math.min(this.heldSamples, Math.round(.035 * hardness * this.sampleRate));
+    }
     this.allowed = allowed;
     this.armed = enabled && amount > 1e-8 && allowed !== 0;
-    if (this.lockedNote >= 0 && !this._allowedNote(this.lockedNote)) this.lockedNote = -1;
+    if (!this.armed || (this.lockedNote >= 0 && !this._allowedNote(this.lockedNote))) { this.lockedNote = -1; this.heldSamples = 0; }
   }
 
   _fractionalError(lag) {
@@ -138,11 +152,12 @@ export class PitchCorrection {
       const candidate = Math.abs(midi - note);
       if (candidate < distance - 1e-9) { best = note; distance = candidate; }
     }
-    if (this.lockedNote >= 0 && this._allowedNote(this.lockedNote) && Math.abs(midi - this.lockedNote) <= distance + 0.08) return this.lockedNote;
+    if (this.lockedNote >= 0 && this._allowedNote(this.lockedNote) && Math.abs(midi - this.lockedNote) <= distance + 0.08 + .32 * this.hardness) return this.lockedNote;
     return best;
   }
 
   get hasPitch() { return this.armed && this.frequency > 0 && this.confidence >= 0.92; }
+  get hasCorrection() { return this.hasPitch || (this.armed && this.heldSamples > 0 && this.lockedNote >= 0); }
 
   setMonitorEnabled(enabled) {
     enabled = Boolean(enabled);
@@ -155,6 +170,7 @@ export class PitchCorrection {
     // An open note keyboard can observe the input without enabling correction,
     // changing its mix, or waking the spectral shifter.
     const analyze = this.armed || this.monitorEnabled;
+    if (this.previousTranspose !== transposeSemitones) this.anchor.reset();
     if (analyze && !this.tracking) this._resetDetector();
     this.tracking = analyze;
     if (!this.tracking) {
@@ -176,19 +192,25 @@ export class PitchCorrection {
       this.ring[this.write] = this.low3;
       this.write = (this.write + 1) & this.ringMask;
       this.collected = Math.min(this.analysisLength, this.collected + 1);
-      if (--this.hopRemaining <= 0 && this.collected >= this.analysisLength) { this.hopRemaining = 128; this._detect(); }
+      if (--this.hopRemaining <= 0 && this.collected >= this.analysisLength) {
+        this.hopRemaining = 128; this._detect();
+        if (this.armed && this.anchor.mode) this.anchor.observe(this.hasPitch ? this.detectedMidi + transposeSemitones : NaN,
+          this.allowed, Math.sqrt(Math.max(this.energyLeft, this.energyRight)), 128 / this.analysisRate);
+      }
     }
-    if (this.targetDirty || this.previousTranspose !== transposeSemitones) {
+    if (this.hasPitch) this.heldSamples = Math.round(.035 * this.hardness * this.sampleRate);
+    else if (this.heldSamples > 0) this.heldSamples--;
+    if (this.targetDirty || this.previousTranspose !== transposeSemitones || (!this.hasPitch && this.heldSamples === 0 && this.lockedNote >= 0)) {
       this.targetDirty = false;
+      if (this.previousTranspose !== transposeSemitones) this.heldSamples = 0;
       this.previousTranspose = transposeSemitones;
-      this.targetShift = 0;
       if (this.hasPitch) {
         const midi = this.detectedMidi + transposeSemitones;
-        this.lockedNote = this._nearestNote(midi);
-        this.targetShift = clamp(this.lockedNote - midi, -6.08, 6.08) * this.amount;
-      } else this.lockedNote = -1;
+        this.lockedNote = this.anchor.mode && this.anchor.note >= 0 ? this.anchor.note : this._nearestNote(midi);
+        this.targetShift = clamp(this.lockedNote - midi, -6.08 - .32 * this.hardness, 6.08 + .32 * this.hardness) * this.amount;
+      } else if (!this.hasCorrection) { this.lockedNote = -1; this.targetShift = 0; }
     }
-    this.shift = follow(this.shift, this.targetShift, this.hasPitch ? this.retuneCoefficient : this.releaseCoefficient);
+    this.shift = follow(this.shift, this.targetShift, this.hasCorrection ? this.retuneCoefficient : this.releaseCoefficient);
     if (Math.abs(this.shift - this.targetShift) < 1e-9) this.shift = this.targetShift;
     return this.shift;
   }

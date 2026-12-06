@@ -38,4 +38,27 @@ private:
     std::unique_ptr<Impl> impl;
 };
 
+// The vocal product shares the pitch/synth algorithms, but not the guitar rack,
+// input/output trims, filters, saturation, camera bridge, or A/B routing.
+// Only side A's correction/synth settings are used. The mix is a linear
+// crossfade between the tuned voice and a synth driven by that corrected signal.
+class VocalEngine {
+public:
+    VocalEngine();
+    ~VocalEngine();
+    VocalEngine(const VocalEngine&) = delete;
+    VocalEngine& operator=(const VocalEngine&) = delete;
+    void prepare(double sampleRate);
+    void reset() noexcept;
+    void setParameters(const Values&, float synthMix, float outputDb, float hardness = 0, float holdSeconds = 0) noexcept;
+    void setStudio(int mode, double clarity, int anchor, double window) noexcept;
+    void process(float* const* channels, int numChannels, int numSamples, bool bypass = false,
+                 const double* carrier = nullptr, const double* gate = nullptr) noexcept;
+    int latencySamples() const noexcept;
+    PitchReading pitchReading() const noexcept;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+
 } // namespace amp

@@ -1,0 +1,34 @@
+#roll { border-top:1px solid var(--line); padding:22px 0; min-width:0 }
+#roll p { font-size:12px; line-height:1.5; margin:10px 0; color:#5b5b50 }
+.roll-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0 }
+.roll-bar h3 { font-size:19px; margin:0 }
+.roll-bar > span { color:var(--muted); font:10px var(--mono); letter-spacing:.07em }
+.roll-bar button, .roll-bar select, .roll-bar input[type=number] { padding:7px 9px; background:var(--paper); color:inherit; border-radius:6px; border:1px solid var(--line); font-size:12px; min-height:34px }
+.roll-bar button:hover:enabled { border-color:var(--orange) }
+.roll-bar label { display:flex; gap:6px; align-items:center; font-size:12px }
+.roll-bar input[type=number] { width:90px }
+.edit-tools { align-items:flex-end }
+.edit-tools label { flex-direction:column; align-items:flex-start }
+#roll-play, #apply-note { background:#29342f; color:white }
+#roll-play { margin-left:auto }
+#trace, #chord { background:#fae7da; color:#863819 }
+#roll-message { font-weight:600 }
+#roll-scroll { position:relative; overflow:auto; height:358px; max-width:100%; background:#29342f; border-radius:9px; border:1px solid #29342f; overscroll-behavior:contain }
+#roll-world { position:relative; user-select:none; font:11px var(--mono) }
+#ruler { position:sticky; top:0; z-index:4; height:46px; background:#29342f; color:white; cursor:pointer; overflow:clip }
+#ruler canvas { position:absolute; top:0; height:46px; width:auto }
+#lanes > div { height:24px; background:#faf8f0; border-bottom:1px solid #e4e0d4 }
+#lanes > .accidental { background:#edece2 }
+#lanes span, #ruler span { display:inline-grid; place-items:center; position:sticky; left:0; z-index:3; width:48px; height:100%; background:white; border-right:1px solid #b9b9ac }
+#lanes .accidental span, #ruler span { color:white; background:#39443e }
+#blocks { position:absolute; inset:46px 0 0 48px; cursor:crosshair; touch-action:none;
+ background-image:linear-gradient(to right,#29342f44 1px,transparent 1px),linear-gradient(to right,#29342f17 1px,transparent 1px);
+ background-size:var(--beat) 100%,var(--division) 100% }
+#blocks.pan { touch-action:auto }
+#blocks > div { position:absolute; height:23px; background:#3a6964; color:white; border-radius:4px; box-shadow:inset 0 0 0 1px #294d48; line-height:23px; text-indent:5px; overflow:hidden; cursor:grab }
+#blocks > div::after { content:""; position:absolute; inset:5px 3px 5px auto; width:min(10px,30%); border-right:2px solid #ffffff91; cursor:ew-resize }
+#blocks > .chosen { background:#bb4b25; box-shadow:inset 0 0 0 1px #823315 }
+#cursor { position:absolute; top:0; bottom:0; width:2px; background:#e6602d; pointer-events:none; z-index:2 }
+#anchor-window-control { margin-top:16px }
+#plain-synth[hidden], #robot[hidden], #roll[hidden], #score-editor[hidden] { display:none }
+@media(max-width:600px){.roll-bar button,.roll-bar select,.roll-bar input[type=number]{min-height:40px}.roll-bar input[type=number]{font-size:16px;width:100px}}
