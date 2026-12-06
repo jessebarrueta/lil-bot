@@ -1,10 +1,12 @@
 import { PitchShifter } from '../playground/pitch-dsp.js';
 import { GuitarSynth } from '../playground/synth-dsp.js';
-import { dspSettings, MAX_SECONDS } from './settings.js';
+import { dspSettings, normalizeSettings, MAX_SECONDS } from './settings.js';
+import { validateScore } from './score.js';
+import { vocode } from './vocoder.js';
 
 // The worker renders a whole recorded phrase. Buffering is removed from the
 // result, so preview, original comparison and exported WAV share the timeline.
-export async function renderVocal(channels, sampleRate, settings, { cancelled = () => false,
+export async function renderVocal(channels, sampleRate, settings, { score = null, cancelled = () => false,
   progress = () => {}, yieldControl = () => new Promise(resolve => setTimeout(resolve, 0)) } = {}) {
   if (!Array.isArray(channels) || channels.length < 1 || channels.length > 2
       || !channels.every(c => c instanceof Float32Array && c.length === channels[0].length)
@@ -15,6 +17,10 @@ export async function renderVocal(channels, sampleRate, settings, { cancelled = 
   const synth = new GuitarSynth(sampleRate, { vocal: true });
   const params = dspSettings(settings);
   const length = channels[0].length, latency = pitch.latencyFrames, quantum = 128;
+  settings = normalizeSettings(settings);
+  const robot = settings.vocoder && params.blend > 0;
+  if (robot && score !== null) validateScore(score, length/sampleRate);
+  const frequencies = robot && !score ? new Float32Array(Math.ceil(length/quantum)) : null;
   const input = channels.map(() => new Float32Array(quantum));
   const tuned = channels.map(() => new Float32Array(quantum));
   const generated = channels.map(() => new Float32Array(quantum));
@@ -27,12 +33,13 @@ export async function renderVocal(channels, sampleRate, settings, { cancelled = 
     pitch.process(input, tuned, params.pitch);
     // Both audible branches begin at this one corrected buffer. The synth
     // follows its actual pitch and envelope, including any correction artifacts.
-    synth.process(tuned, generated, params.synth);
+    if (!robot || frequencies) synth.process(tuned, generated, params.synth);
+    if (frequencies && offset >= latency) frequencies[(offset-latency)/quantum] = synth.oscillatorFrequency;
     for (let i = 0; i < quantum; i++) {
       const destination = offset + i - latency;
       for (let ch = 0; ch < result.length; ch++) {
         if (destination >= 0 && destination < length) {
-          const value = (tuned[ch][i] * (1 - params.blend) + generated[ch][i] * params.blend) * params.gain;
+          const value = robot ? tuned[ch][i] : (tuned[ch][i] * (1 - params.blend) + generated[ch][i] * params.blend) * params.gain;
           result[ch][destination] = Number.isFinite(value) ? value : 0;
           peak = Math.max(peak, Math.abs(result[ch][destination]));
         }
@@ -43,7 +50,17 @@ export async function renderVocal(channels, sampleRate, settings, { cancelled = 
       readings.push({ time: Math.min(length, offset + quantum) / sampleRate, frequency: r.frequency, target: r.targetNote });
       nextReading += sampleRate / 20;
     }
-    if (offset % 16384 === 0) { progress(offset / (length + latency)); await yieldControl(); }
+    if (offset % 16384 === 0) { progress(offset / (length + latency) * (robot ? .6 : 1)); await yieldControl(); }
+  }
+  if (robot) {
+    const wet = await vocode(result, sampleRate, pitch, frequencies, score, settings,
+      { cancelled, yieldControl, progress: p => progress(.6 + .39*p) });
+    if (!wet || cancelled()) return null;
+    peak = 0;
+    for (const voice of result) for (let i=0;i<length;i++) {
+      voice[i] = (voice[i]*(1-params.blend) + wet[i]*params.blend)*params.gain;
+      peak = Math.max(peak, Math.abs(voice[i]));
+    }
   }
   if (cancelled()) return null;
   progress(1);

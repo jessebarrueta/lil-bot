@@ -10,6 +10,7 @@ import { DEFAULTS, PRESETS, normalizeSettings, applyPreset, noteMask, toggleNote
 import { isPlaybackShortcut } from '../dist/amps/vocals/keyboard.js';
 import { NoteAnchor } from '../dist/amps/playground/note-anchor.js';
 import { PitchCorrection } from '../dist/amps/playground/correction-dsp.js';
+import { hz, melody, validateScore } from '../dist/amps/vocals/score.js';
 
 const fast = { yieldControl: async () => {} };
 const tone = (rate, hz, seconds = 1) => Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => .2 * Math.sin(2 * Math.PI * hz * i / rate));
@@ -349,6 +350,67 @@ test('artist demo retains stereo, timing and metadata-free PCM framing', () => {
   assert.equal((demoBytes.length - 44) / 4 / 48000, DEMO.seconds);
 });
 const demoChannels = [0, 1].map(channel => Float32Array.from({ length: (demoBytes.length - 44) / 4 }, (_, frame) => demoBytes.readInt16LE(44 + frame * 4 + channel * 2) / 32768));
+
+test('the roll accepts adjacent notes and rejects excess polyphony, duplicates and invalid timing', () => {
+  const chord=Array.from({length:8},(_,i)=>({pitch:50+i,start:0,end:1}));
+  validateScore([...chord,{pitch:50,start:1,end:2}],2);
+  assert.throws(()=>validateScore([...chord,{pitch:60,start:.5,end:1}],2),/eight/);
+  assert.throws(()=>validateScore([...chord,chord[0]],2),/overlap/);
+  for(const invalid of [{end:NaN},{end:2.2},{start:-1},{pitch:0},{end:.001}])
+    assert.throws(()=>validateScore([{...chord[0],...invalid}],2));
+});
+
+function amplitude(x,rate,f) {
+  let re=0, im=0;
+  for(let i=0;i<x.length;i++){
+    const v=x[i]*(1-Math.cos(2*Math.PI*i/x.length)), a=2*Math.PI*i*f/rate;
+    re+=v*Math.cos(a); im+=v*Math.sin(a);
+  }
+  return 2*Math.hypot(re,im)/x.length;
+}
+const robot={vocoder:true,mix:100,tune:false};
+test('a roll chord replaces input pitch, rests are silent, and partial blend preserves stereo',async()=>{
+  const rate=44100, x=tone(rate,185), y=Float32Array.from(x,v=>-v);
+  const task={...fast,score:[48,55].map(pitch=>({pitch,start:.1,end:.9}))};
+  const wet=await renderVocal([x,y],rate,robot,task);
+  const w=wet.channels[0], mid=w.subarray(10000,30000);
+  assert.ok(amplitude(mid,rate,hz(48))>.04);
+  assert.ok(amplitude(mid,rate,hz(55))>.04);
+  assert.ok(amplitude(mid,rate,185)<.005);
+  assert.ok(w.subarray(0,4410).every(v=>v===0));
+  assert.ok(w.subarray(39690).every(v=>v===0));
+  const blend=await renderVocal([x,y],rate,{...robot,mix:40},task);
+  for(let i=0;i<x.length;i++)
+    assert.ok(Math.abs(blend.channels[1][i]-(.6*y[i]+.4*w[i]))<1e-6);
+});
+test('vowel changes move energy between carrier harmonics while the roll holds a single pitch',async()=>{
+  const rate=48000, x=tone(rate,200,1);
+  for(let i=0;i<x.length;i++) x[i]+=.2*Math.sin(2*Math.PI*(i<24000?600:1600)*i/rate);
+  const result=await renderVocal([x],rate,robot,{...fast,score:[{pitch:50,start:0,end:1}]});
+  const a=result.channels[0].slice(4000,20000), b=result.channels[0].slice(28000,44000);
+  assert.ok(amplitude(a,rate,4*hz(50))>4*amplitude(b,rate,4*hz(50)));
+  assert.ok(amplitude(b,rate,11*hz(50))>4*amplitude(a,rate,11*hz(50)));
+});
+test('automatic vocoder follows the corrected voice, stays silent without input and cancels mid-pass',async()=>{
+  const rate=48000, x=tone(rate,232);
+  const r=await renderVocal([x],rate,{...robot,tune:true,amount:100,scale:5,notes:1<<9},fast);
+  assert.ok(Math.abs(fundamental(r.channels[0].subarray(20000,40000),rate,215,235)-220)<1);
+  assert.equal((await renderVocal([new Float32Array(rate)],rate,robot,fast)).peak,0);
+  assert.equal((await renderVocal([x],rate,robot,{...fast,score:[]})).peak,0);
+  let stop=false;
+  assert.equal(await renderVocal([x],rate,robot,{...fast,progress:p=>{stop=p>.6;},cancelled:()=>stop}),null);
+});
+test('the artist take can be traced, vocoded and exported on its original timeline',async()=>{
+  const settings={...robot,tune:true,anchor:2};
+  const vocal=await renderVocal(demoChannels,48000,settings,fast);
+  const score=melody(vocal.readings,DEMO.seconds);
+  assert.ok(score.length>10);
+  const played=await renderVocal(demoChannels,48000,settings,{...fast,score});
+  for(const r of [vocal,played]){
+    assert.ok(r.peak>.02 && r.peak<=1, `Vocoder peak ${r.peak}`);
+    assert.equal(encodeWav(r.channels,48000).byteLength,demoBytes.length);
+  }
+});
 for (let preset = 0; preset < PRESETS.length; preset++) test(`real vocal renders safely with ${PRESETS[preset].name}`, async () => {
   const result = await renderVocal(demoChannels, 48000, applyPreset(DEFAULTS, preset), fast);
   assert.equal(result.channels.length, 2); assert.equal(result.channels[0].length, 1452521);

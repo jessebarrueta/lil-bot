@@ -40,7 +40,36 @@ messages reject obsolete results, including when another file is imported.
 The worker yields periodically so cancellation can be delivered. Playback
 crossfades between renders/original at the current timeline position.
 
-## Audio path
+## Vocoder and piano roll (browser)
+
+Turn on Vocoder in Synth. If blend was zero it jumps to 100% so you can
+hear the effect. Blend mixes the tuned voice with the vocoder. At 100%
+there's no parallel dry voice. Consonant clarity adds resynthesized treble
+noise on bright consonants. The vocoder has a dedicated harmonic carrier
+and follows the vocal envelope. Character, brightness and the plain synth
+hold/release are inactive. Factory presets return to the plain synth.
+
+Tuned voice uses pitch measured from the corrected audio, with the optional
+synth octave shift. Piano roll uses the written pitches exactly, including
+chords outside the scale. The key and anchor still affect the sung voice
+that shapes the vocoder. Without roll notes the vocoder rests. The wet
+branch is mono, using the stronger vocal channel, and the voice blend
+retains the original channel layout.
+
+Trace melody estimates notes using the current correction targets or, with
+tuning bypassed, rounded input pitches. It skips brief detections and
+extends notes slightly to cover consonants. Edit the result or draw notes
+from scratch. Try a chord writes a sustained C major triad as an example,
+without inferring a song key. The waveform ruler is in seconds. Tempo and
+snap affect grid editing only. Numeric entry permits off-grid placement.
+Up to eight simultaneous pitches, C2–C6, 2,048 notes per take.
+
+Save notes and Open notes exchange a local JSON score in seconds. Notes
+stay with the open take across preset changes but are cleared on reload or
+replacement. Audio and scores are processed locally. WAV export includes
+the selected mix. No live MIDI input or native vocoder in this version.
+
+## Plain synth audio path
 
 One corrected audio buffer feeds both the audible voice and the synth detector:
 `input → pitch correction → { tuned voice, synth(tuned voice) } → blend → output`.

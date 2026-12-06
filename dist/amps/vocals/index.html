@@ -7,6 +7,7 @@
   <meta name="description" content="A small studio for a bigger vocal sound. Tune your voice, blend in a synth, and export a WAV — all in your browser.">
   <title>Vocal Playground Studio · Enormous Brain</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./roll.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -17,12 +18,12 @@
   <main>
     <div class="intro">
       <div><p class="eyebrow">A SMALL STUDIO FOR A BIGGER SOUND</p><h1>Your voice. <em>A little otherworldly.</em></h1></div>
-      <p>Find a sound, make it yours. <br>Pitch correction + voice-driven synth.</p>
+      <p>Find a sound, make it yours. <br>Tuning, synth &amp; vocoder.</p>
     </div>
     <section class="console" aria-label="Vocal Playground Studio">
       <div class="console-header">
         <div class="product-name"><span class="orange-dot" aria-hidden="true"></span><h2>Vocal Playground <span>Studio</span></h2></div>
-        <span class="edition">BROWSER ALPHA · 01</span>
+        <span class="edition">BROWSER ALPHA · 02</span>
       </div>
       <div class="source-section">
         <div class="source-info">
@@ -71,16 +72,52 @@
             <p id="anchor-hint" class="control-hint">Follow pitch throughout the take, including slides and runs.</p>
           </section>
           <section class="module synthesis">
-            <div class="module-title"><h3><span class="module-icon" aria-hidden="true">∿</span> Synth</h3><span class="small-label">FOLLOWS TUNED VOICE</span></div>
-            <div class="control"><div class="control-label"><label for="mix">Synth blend</label><output for="mix" id="mix-value">0%</output></div><input type="range" id="mix" min="0" max="100" step="1" value="0"><div class="range-captions"><span>Tuned voice</span><span>Pure synth</span></div></div>
+            <div class="module-title"><h3><span class="module-icon" aria-hidden="true">∿</span> Synth</h3><label class="check"><input type="checkbox" id="vocoder"> Vocoder</label></div>
+            <div class="control"><div class="control-label"><label for="mix" id="blend-label">Synth blend</label><output for="mix" id="mix-value">0%</output></div><input type="range" id="mix" min="0" max="100" step="1" value="0"><div class="range-captions"><span>Tuned voice</span><span id="blend-end">Pure synth</span></div></div>
+            <div id="plain-synth">
             <fieldset class="characters"><legend>Character</legend><div id="characters"></div></fieldset>
             <div class="envelope-controls">
               <div class="control"><div class="control-label"><label for="hold">Note hold</label><output for="hold" id="hold-value">80 ms</output></div><input id="hold" type="range" min="0" max="1000" step="10" value="80"></div>
               <div class="control"><div class="control-label"><label for="release">Release</label><output for="release" id="release-value">160 ms</output></div><input id="release" type="range" min="20" max="1200" step="5" value="160"></div>
             </div>
-            <p class="control-hint">Hold bridges gaps; release lets the last note fade. The tuned voice also drives the synth.</p>
+            <p class="control-hint">Hold bridges gaps. Release lets the last note fade. Turn on Vocoder to shape the synth into words and open the piano roll.</p>
+            </div>
+            <div id="robot" hidden>
+              <div class="anchor-control"><label for="carrier">Play notes from</label><select id="carrier"><option value="voice">Tuned voice</option><option value="roll">Piano roll</option></select></div>
+              <div class="control"><div class="control-label"><label for="consonants">Consonant clarity</label><output id="consonants-value" for="consonants">70%</output></div><input id="consonants" type="range" min="0" max="100" value="70"></div>
+              <p class="control-hint">Your vocal shapes the vowels and consonants. At 100% blend you hear only the vocoder. Raise clarity to bring out sounds like S and T.</p>
+            </div>
           </section>
         </div>
+        <section id="roll" hidden aria-labelledby="roll-title">
+          <div class="roll-bar"><h3 id="roll-title">Piano roll</h3><span>VOCODER NOTES</span><button id="roll-play" type="button">Play take</button></div>
+          <p id="roll-intro">Load a vocal to start writing notes.</p>
+          <div id="score-editor" hidden>
+            <div class="roll-bar">
+              <button id="trace">Trace melody</button><button id="chord">Try a chord</button><button id="undo">Undo</button><button id="clear-roll">Clear</button>
+              <button id="save-roll">Save notes</button><button id="open-roll">Open notes</button><input id="score-file" type="file" accept=".json" hidden>
+            </div>
+            <div class="roll-bar grid-tools">
+              <label>BPM <input id="bpm" type="number" min="30" max="300" value="120"></label>
+              <label>Snap <select id="snap"><option value="0">Free</option><option value="1">¼</option><option value="2" selected>⅛</option><option value="4">1/16</option></select></label>
+              <label>Zoom <select id="zoom"><option value="40">Wide</option><option value="100" selected>Normal</option><option value="240">Close</option></select></label>
+              <label><input id="pan" type="checkbox"> Scroll by touch</label>
+            </div>
+            <div id="roll-scroll" tabindex="0" aria-label="Piano roll grid. Use the note editor below for keyboard entry.">
+              <div id="roll-world"><div id="ruler"><span>SEC</span><canvas></canvas></div><div id="lanes"></div><div id="blocks"></div><div id="cursor"></div></div>
+            </div>
+            <div class="roll-bar edit-tools">
+              <label>Note <select id="selected"></select></label>
+              <label>Pitch <select id="roll-pitch"></select></label>
+              <label>Start (s) <input id="roll-start" type="number" min="0" step=".01"></label>
+              <label>Length (s) <input id="roll-length" type="number" min=".02" step=".01"></label>
+              <button id="apply-note">Add note</button><button id="delete-note">Delete</button>
+            </div>
+            <p id="roll-message" role="status" aria-live="polite"></p>
+            <p>Drag to draw or move. Drag the right edge to resize. Stack up to eight pitches. Click the waveform to seek. The grid starts at zero. BPM changes the grid only.</p>
+            <p>Save notes to keep them when you reload or replace the take. Trace melody and Try a chord replace the notes. Undo brings them back.</p>
+          </div>
+        </section>
         <section class="notes-section" aria-labelledby="notes-heading">
           <div class="notes-heading"><h3 id="notes-heading">Keep it in key</h3><div class="key-selectors"><label for="root">Key</label><select id="root"></select><label class="sr-only" for="scale">Scale</label><select id="scale"></select></div></div>
           <div class="keyboard" id="keyboard" aria-label="Allowed notes"></div>

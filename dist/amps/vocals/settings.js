@@ -4,7 +4,7 @@ export const CHARACTERS = ['Soft', 'Reed', 'Glass', 'Deep'];
 export const ANCHOR_MODES = ['Follow pitch', 'Anchor early note', 'Anchor + allow runs'];
 export const MAX_SECONDS = 180;
 export const MAX_BYTES = 64 * 1024 * 1024;
-export const DEFAULTS = Object.freeze({ tune: true, amount: 16.25, retune: 90, mix: 0, character: 0,
+export const DEFAULTS = Object.freeze({ tune: true, amount: 16.25, retune: 90, mix: 0, character: 0, vocoder: false, consonants: 70,
   brightness: 45, octave: 0, hold: 80, release: 160, output: 0, root: 0, scale: 0, notes: 4095, anchor: 0, anchorWindow: 100 });
 export const PRESETS = [
   { name: 'Soft focus', description: 'Gentle correction. Your voice stays in front.', tone: [true, 16.25, 90, 0, 0, 45, 0, 80, 160] },
@@ -14,12 +14,13 @@ export const PRESETS = [
   { name: 'Low orbit', description: 'A rounded synth one octave below your voice.', tone: [true, 65, 40, 48, 3, 38, -1, 180, 320] },
 ];
 const keys = ['tune', 'amount', 'retune', 'mix', 'character', 'brightness', 'octave', 'hold', 'release'];
-const ranges = { amount: [0, 100], retune: [5, 300], mix: [0, 100], character: [0, 3], brightness: [0, 100],
+const ranges = { consonants: [0,100], amount: [0, 100], retune: [5, 300], mix: [0, 100], character: [0, 3], brightness: [0, 100],
   octave: [-1, 1], hold: [0, 1000], release: [20, 1200], output: [-24, 6], root: [0, 11], scale: [0, 5], notes: [0, 4095], anchor: [0, 2], anchorWindow: [40, 300] };
 export function normalizeSettings(source = {}) {
   const s = { ...DEFAULTS };
   if (!source || typeof source !== 'object') return s;
   s.tune = source.tune === undefined ? DEFAULTS.tune : source.tune === true;
+  s.vocoder = source.vocoder === true;
   for (const [key, [low, high]] of Object.entries(ranges)) {
     if (typeof source[key] !== 'number' || !Number.isFinite(source[key])) continue;
     s[key] = Math.max(low, Math.min(high, source[key]));
@@ -30,6 +31,7 @@ export function normalizeSettings(source = {}) {
 export function applyPreset(settings, index) {
   const next = normalizeSettings(settings), preset = PRESETS[index];
   if (preset) keys.forEach((key, i) => { next[key] = preset.tone[i]; });
+  if (preset) next.vocoder = false;
   return next;
 }
 export function migrateLegacySettings(source) {
@@ -43,6 +45,7 @@ export function tuningResponse(settings) {
     speed: s.retune / 1000 * (1 - hardness) ** 2 + .0005 * hardness };
 }
 export function matchingPreset(settings) {
+  if (settings.vocoder) return -1;
   return PRESETS.findIndex(preset => keys.every((key, i) => settings[key] === preset.tone[i]));
 }
 export function noteMask(settings) {
