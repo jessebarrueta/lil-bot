@@ -1,6 +1,6 @@
 {
   "buildCommand": "node scripts/prepare-amp-runtime.mjs",
-  "installCommand": "",
+  "installCommand": "npm ci --ignore-scripts",
   "outputDirectory": "dist",
   "headers": [
     {
@@ -16,5 +16,10 @@
         }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/quad-interest.js": {
+      "maxDuration": 30
+    }
+  }
 }

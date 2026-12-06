@@ -14,3 +14,31 @@ main{max-width:1600px;margin:auto}.intro{padding:70px 5vw 45px;display:grid;grid
 .family + .next-studio{margin-top:55px;margin-bottom:0}
 @media(max-width:760px){.family + .next-studio{margin-top:32px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* A small expression of interest, before any commitment to production. */
+.quad-interest-link{margin-top:15px;gap:12px}
+.quad-interest{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:40px 70px;margin:48px 3vw 55px;padding:42px 3vw;background:#efeee6;border:1px solid var(--line);border-radius:5px}
+.interest-copy,.interest-signup{min-width:0}
+.interest-copy .eyebrow{margin-bottom:15px}
+.interest-copy h2{font-size:clamp(36px,4vw,56px);font-weight:550;line-height:1.1;letter-spacing:-2px;margin-bottom:20px}
+.interest-copy h2 span{color:var(--orange)}
+.interest-copy>p:not(.eyebrow){max-width:530px;font-size:16px;color:var(--quiet)}
+.interest-copy .interest-signature{margin-top:12px;font-size:13px;font-weight:650;color:var(--ink)}
+.interest-invitation{font-size:18px;line-height:1.6;max-width:470px;margin-bottom:23px}
+.interest-form label{display:block;font-size:13px;font-weight:650;margin-bottom:9px}
+.interest-fields{display:flex;align-items:stretch;flex-wrap:wrap;gap:12px}
+.interest-fields input{min-width:0;flex:1 1 200px;width:100%;min-height:50px;border:1px solid #bac2b2;border-radius:7px;padding:12px 14px;background:#fffefa;color:var(--ink);font:inherit;font-size:16px}
+.interest-fields input::placeholder{color:#72786e;opacity:1}
+.interest-fields input:focus-visible,.interest-fields button:focus-visible{outline:3px solid var(--orange);outline-offset:3px}
+.interest-fields input[aria-invalid="true"]{border-color:#a8351a}
+.interest-fields .button{margin:0;justify-content:center;flex:0 0 auto;border:0;cursor:pointer;font-family:inherit;line-height:1.4;min-height:50px;padding:13px 23px}
+.interest-fields .button:disabled{cursor:wait;opacity:.62}
+.interest-fields input:read-only{opacity:.7}
+.interest-consent{font-size:12px;line-height:1.65;color:var(--quiet);margin-top:14px;max-width:540px}
+.interest-status{font-size:14px;line-height:1.55;margin-top:14px;min-height:1.55em;overflow-wrap:anywhere}
+.interest-status[data-state="success"]{color:#345f43;font-weight:650}
+.interest-status[data-state="error"]{color:#a8351a}
+.interest-honeypot{position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
+.quad-interest + .next-studio{margin-bottom:0}
+@media(max-width:1000px){.quad-interest{column-gap:32px}.interest-fields .button{flex-grow:1}}
+@media(max-width:760px){.quad-interest{grid-template-columns:1fr;gap:28px;margin:32px 12px;padding:30px 23px}.interest-copy h2{font-size:40px;letter-spacing:-1.5px}.interest-invitation{font-size:17px;margin-bottom:18px}.interest-fields{gap:10px}.interest-fields input{flex-basis:100%}.interest-fields .button{width:100%}.interest-consent{font-size:12px}.interest-status{margin-top:12px}}

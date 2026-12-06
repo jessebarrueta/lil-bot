@@ -8,6 +8,7 @@
   <title>The amp collection — Enormous Brain</title>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./interest.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to collection</a>
@@ -27,9 +28,35 @@
     </figure>
 
     <section id="family" class="family" aria-label="Meet the amp family">
-      <article><div class="model-heading"><span class="index">01</span><h2>QUAD</h2><span class="model-mark quad" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><p class="model-tag">Small box. Four little voices.</p><p>The compact four-speaker idea that started the family. A carry handle, a big tactile knob, and an orange slider for moving between two sounds.</p></article>
+      <article><div class="model-heading"><span class="index">01</span><h2>QUAD</h2><span class="model-mark quad" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><p class="model-tag">Small box. Four little voices.</p><p>The compact four-speaker idea that started the family. A carry handle, a big tactile knob, and an orange slider for moving between two sounds.</p><a class="text-link quad-interest-link" href="#quad-interest">Express interest <span aria-hidden="true">↓</span></a></article>
       <article><div class="model-heading"><span class="index">02</span><h2>DUO</h2><span class="model-mark duo" aria-hidden="true"><i></i><i></i></span></div><p class="model-tag">Two speakers. Same strange charm.</p><p>A two-speaker variation with an offset grille arrangement and the same playful control panel. Another way to give a little amp a face.</p></article>
       <article><div class="model-heading"><span class="index">03</span><h2>SUB</h2><span class="model-mark sub" aria-hidden="true"><i></i></span></div><p class="model-tag">The low end of the family.</p><p>A larger bass companion carrying the same rounded shell and slotted grille onto orange legs. Driver layout and enclosure details are still being explored.</p></article>
+    </section>
+
+    <section id="quad-interest" class="quad-interest" aria-labelledby="interest-title">
+      <div class="interest-copy">
+        <p class="eyebrow">QUAD / INTEREST LIST</p>
+        <h2 id="interest-title">Would you play<br>a QUAD<span>?</span></h2>
+        <p>I’m gauging interest in making QUAD an amp you can buy. There’s no guaranteed plan to build or sell any amps yet, but enough interest could change that.</p>
+        <p class="interest-signature">— Jesse, Enormous Brain</p>
+      </div>
+      <div class="interest-signup">
+        <p class="interest-invitation">Leave your email and I’ll let you know if QUAD becomes available to buy.</p>
+        <form id="quad-interest-form" class="interest-form" novalidate>
+          <label for="quad-interest-email">Email address</label>
+          <div class="interest-fields">
+            <input id="quad-interest-email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="you@example.com" aria-describedby="interest-consent interest-status" required>
+            <button class="button" type="submit" disabled>Express interest</button>
+          </div>
+          <div class="interest-honeypot" aria-hidden="true" inert>
+            <label for="quad-interest-website">Website</label>
+            <input id="quad-interest-website" name="website" type="text" autocomplete="off" tabindex="-1">
+          </div>
+          <p id="interest-consent" class="interest-consent">By selecting Express interest, you agree to receive email about QUAD becoming available to buy. This is an interest list only, with no preorder, payment, or reservation.</p>
+          <p id="interest-status" class="interest-status" role="status" aria-live="polite" aria-atomic="true"></p>
+          <noscript><p class="interest-status" data-state="error">Please enable JavaScript to join the QUAD interest list.</p></noscript>
+        </form>
+      </div>
     </section>
 
     <section class="next-studio" aria-labelledby="studio-title">
