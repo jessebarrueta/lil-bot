@@ -205,6 +205,11 @@ Hold a complete, visible pose until its progress indicator fills. A stable
 pose triggers once; show a different pose or lower your hand before repeating
 it. Missing or uncertain hand landmarks do not count as a fist. Commands take
 effect immediately after recognition, without waiting for a musical bar.
+Alpha.7 accepts loosely curled unused fingers and a thumb resting across or
+beside the palm, so numbered gestures do not require a tight grip. Any
+combination of raised fingers counts, including the thumb. A numbered pose
+needs a steady 520 ms hold; Clean still requires a deliberate closed fist for
+650 ms. Keep your palm facing the camera and your whole hand visible.
 The keyboard controls are local to the focused plug-in editor; they are not
 system-wide shortcuts, and a DAW may reserve or intercept a key.
 

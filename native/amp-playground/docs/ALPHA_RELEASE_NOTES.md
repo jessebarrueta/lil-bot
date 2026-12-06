@@ -4,6 +4,15 @@
 
 ## New in alpha.7
 
+- **More natural camera gestures.** Numbered poses accept loosely curled
+  unused fingers and a thumb resting across or beside the palm. Raised
+  fingers are counted regardless of their combination, including alternate
+  three-finger poses. Keep your whole palm visible and hold steady; there is
+  no need to squeeze the other fingers tightly. Clean still requires a
+  deliberate closed fist. The stable-hold timing is unchanged: 520 ms for
+  numbered poses and 650 ms for a fist, with ambiguous frames breaking a hold.
+  Close older companion tabs and reopen from the updated plug-in to use the
+  new embedded controller.
 - **Pitch correction in Studio.** The Pitch page has a Correction view with
   an enable switch, Amount, Retune speed, and a small 12-note keyboard.
   All notes begin enabled; click a key to include or exclude that pitch
@@ -29,11 +38,11 @@
   indices, and AU hints are preserved; 30 correction parameters are appended
   with AU hint 3.
 
-This is an alpha candidate. See **docs/VALIDATION.md** for the matching
-checks and pending gates; earlier releases' results do not validate the new
-correction processor or editor. Pitch acquisition and retune response are
-separate from Studio's fixed delay, and listening quality on actual source
-material still needs evaluation.
+This remains alpha software. See **docs/VALIDATION.md** for measured behavior
+and the release's linked CI run for the exact published revision's gates.
+Earlier releases' results do not validate the new correction processor or
+editor. Pitch acquisition and retune response are separate from Studio's fixed
+delay, and listening quality on actual source material still needs evaluation.
 
 ## Controls and camera fixes retained from alpha.6
 

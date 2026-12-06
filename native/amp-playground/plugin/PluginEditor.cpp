@@ -509,7 +509,7 @@ public:
         g.setColour(allowed ? orange : (black ? paper.withAlpha(0.45f) : muted.withAlpha(0.5f)));
         if (allowed) g.fillRoundedRectangle(marker, 2.f);
         else g.drawRoundedRectangle(marker.reduced(0.5f), 1.5f, 1.f);
-        g.setColour(black ? (allowed ? paper : paper.withAlpha(0.65f)) : (allowed ? ink : muted));
+        g.setColour(black ? paper : (allowed ? ink : muted));
         g.setFont(font(black ? 10.5f : 11.5f, true));
         g.drawText(getButtonText(), getLocalBounds().removeFromBottom(23), juce::Justification::centred);
     }

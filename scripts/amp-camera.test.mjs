@@ -38,6 +38,50 @@ function hand(count, { thumb = count === 5, fingers } = {}) {
   return points;
 }
 
+// Articulated 3-D bones model a naturally raised finger and a loose curl, not
+// the perfectly straight / tightly doubled-back 2-D extremes above. The thumb
+// rests beside the index base instead of being squeezed across the palm.
+function relaxedHand(count, { thumb = count === 5, fingers, curl = [50, 60], raised = [12, 8], thumbAtSide = false } = {}) {
+  const points = hand(count, { thumb, fingers });
+  const extended = fingers ?? Array.from({ length: count - Number(thumb) }, (_, index) => index);
+  for (let finger = 0; finger < 4; finger++) {
+    const start = 5 + finger * 4, base = points[start];
+    const bends = extended.includes(finger) ? raised : curl;
+    const scale = [0.92, 1, 0.92, 0.76][finger], splay = [-0.17, 0, 0.08, 0.2][finger];
+    const lengths = [0.12, 0.085, 0.065].map(length => length * scale);
+    const angles = [0, bends[0], bends[0] + bends[1]].map(degrees => degrees * Math.PI / 180);
+    let previous = base;
+    for (let bone = 0; bone < 3; bone++) {
+      const forward = lengths[bone] * Math.cos(angles[bone]);
+      previous = {
+        x: previous.x + forward * Math.sin(splay),
+        y: previous.y - forward * Math.cos(splay),
+        z: previous.z - lengths[bone] * Math.sin(angles[bone]),
+      };
+      points[start + bone + 1] = previous;
+    }
+  }
+  if (!thumb) {
+    [[0.39, 0.78, 0], [0.33, 0.76, -0.02], [0.32, 0.73, -0.07], thumbAtSide ? [0.31, 0.75, -0.06] : [0.35, 0.72, -0.10]]
+      .forEach(([x, y, z], index) => { points[index + 1] = { x, y, z }; });
+  }
+  return points;
+}
+
+function rotatedPose(points, { yaw = 0, pitch = 0, roll = 0, mirror = false } = {}) {
+  const world = points.map(point => {
+    let x = point.x - 0.5, y = point.y - 0.68, z = point.z;
+    [x, z] = [x * Math.cos(yaw) + z * Math.sin(yaw), -x * Math.sin(yaw) + z * Math.cos(yaw)];
+    [y, z] = [y * Math.cos(pitch) - z * Math.sin(pitch), y * Math.sin(pitch) + z * Math.cos(pitch)];
+    [x, y] = [x * Math.cos(roll) - y * Math.sin(roll), x * Math.sin(roll) + y * Math.cos(roll)];
+    return { x: mirror ? -x : x, y, z };
+  });
+  return {
+    world,
+    image: world.map(point => ({ x: 0.5 + point.x / (4 / 3), y: 0.6 + point.y, z: point.z / (4 / 3) })),
+  };
+}
+
 function deferred() {
   let resolve;
   const promise = new Promise(done => { resolve = done; });
@@ -50,6 +94,16 @@ function fakeStream() {
     stop() { this.stopped++; },
   });
   return { track, stream: { getTracks: () => [track], getVideoTracks: () => [track] } };
+}
+
+function fakeOverlay() {
+  let clearCount = 0;
+  const point = (x, y) => assert.ok(Number.isFinite(x) && Number.isFinite(y), 'overlay must only draw finite coordinates');
+  const context = {
+    setTransform() {}, clearRect() { clearCount++; }, beginPath() {}, stroke() {}, fill() {},
+    moveTo: point, lineTo: point, arc: point,
+  };
+  return { style: {}, width: 320, height: 240, clientWidth: 320, clientHeight: 240, getContext: () => context, get clearCount() { return clearCount; } };
 }
 
 async function flushUntil(predicate) {
@@ -68,6 +122,7 @@ async function withEnvironment(callback) {
     frames: new Map(),
     nextFrame: 0,
     currentHand: null,
+    currentWorld: null,
     detectors: [],
     controllers: [],
     defaultStream: fakeStream(),
@@ -82,7 +137,7 @@ async function withEnvironment(callback) {
           detectForVideo() {
             return {
               landmarks: environment.currentHand ? [environment.currentHand] : [],
-              worldLandmarks: environment.currentHand ? [environment.currentHand] : [],
+              worldLandmarks: environment.currentWorld ? [environment.currentWorld] : [],
             };
           },
         };
@@ -143,8 +198,9 @@ async function withEnvironment(callback) {
       environment.controllers.push(camera);
       return { camera, video };
     };
-    environment.tick = (video, timestamp, points) => {
+    environment.tick = (video, timestamp, points, world = points) => {
       environment.currentHand = points;
+      environment.currentWorld = world;
       video.currentTime += 0.08;
       const next = environment.frames.entries().next().value;
       assert.ok(next, 'An inference frame should be scheduled.');
@@ -193,6 +249,77 @@ test('finger count survives rotated and mirrored hand poses', async () => {
       assert.equal(classifyGesture(mirrored, mirrored, 4 / 3), count);
     }
   }
+});
+
+test('numbered poses accept loosely curled fingers and a relaxed thumb without requiring a fist', async () => {
+  const { classifyGesture } = await loadController();
+  for (const count of [1, 2, 3, 4, 5]) for (const curl of [[45, 65], [50, 60], [65, 50]]) {
+    for (const thumbAtSide of [false, true]) {
+      const points = relaxedHand(count, { curl, thumbAtSide });
+      assert.equal(classifyGesture(points, points, 4 / 3), count, `${count} fingers, curl ${curl}, side thumb ${thumbAtSide}`);
+    }
+  }
+  assert.equal(classifyGesture(relaxedHand(0), relaxedHand(0), 4 / 3), null,
+    'a loosely cupped hand must not be mistaken for the deliberate Clean fist');
+});
+
+test('all ten ways of raising three fingers work with the remaining fingers relaxed', async () => {
+  const { classifyGesture } = await loadController();
+  let combinations = 0;
+  for (let mask = 1; mask < 32; mask++) {
+    if (mask.toString(2).replaceAll('0', '').length !== 3) continue;
+    const fingers = [0, 1, 2, 3].filter(finger => mask & (1 << (finger + 1)));
+    const points = relaxedHand(3, { thumb: Boolean(mask & 1), fingers });
+    assert.equal(classifyGesture(points, points, 4 / 3), 3, `Three-finger mask ${mask.toString(2)}`);
+    combinations++;
+  }
+  assert.equal(combinations, 10);
+});
+
+test('relaxed geometry survives 3-D palm tilt, screen rotation, mirror, and normalized-landmark fallback', async () => {
+  const { classifyGesture } = await loadController();
+  for (const count of [1, 2, 3, 4, 5]) {
+    for (const options of [
+      { yaw: 0.5, pitch: -0.3, roll: 0.4 }, { yaw: -0.5, pitch: 0.3, roll: -0.7 },
+      { roll: Math.PI / 2 }, { roll: -Math.PI / 2 }, { roll: Math.PI },
+    ]) for (const mirror of [false, true]) {
+      const { image, world } = rotatedPose(relaxedHand(count), { ...options, mirror });
+      assert.equal(classifyGesture(image, world, 4 / 3), count, `world: ${count} / ${JSON.stringify({ ...options, mirror })}`);
+      assert.equal(classifyGesture(image, undefined, 4 / 3), count, `normalized: ${count} / ${JSON.stringify({ ...options, mirror })}`);
+    }
+  }
+});
+
+test('projection can resolve modest depth uncertainty while foreshortening never becomes a fist', async () => {
+  const { classifyGesture } = await loadController();
+  const { image, world } = rotatedPose(relaxedHand(1, { raised: [55, 15] }));
+  assert.equal(classifyGesture(image, world, 4 / 3), 1, 'visible raised finger remains raised with modest depth-estimate bend');
+  const pointing = hand(0);
+  for (let joint = 1; joint <= 3; joint++) pointing[5 + joint] = { ...pointing[5], z: -joint * 0.1 };
+  const pose = rotatedPose(pointing);
+  assert.notEqual(classifyGesture(pose.image, pose.world, 4 / 3), 0, 'a straight finger facing the lens cannot trigger Clean');
+  const collapsedProjection = pose.image.map(point => ({ ...point, z: 0 }));
+  assert.equal(classifyGesture(collapsedProjection, undefined, 4 / 3), null,
+    'missing depth with a collapsed finger must remain uncertain');
+});
+
+test('a half-spread thumb, dangling points, invalid depth, and edge-on palms stay uncertain', async () => {
+  const { classifyGesture } = await loadController();
+  const thumbBetween = hand(4);
+  [[0.39, 0.78], [0.34, 0.73], [0.30, 0.70], [0.29, 0.68]]
+    .forEach(([x, y], index) => { thumbBetween[index + 1] = { x, y, z: 0 }; });
+  const missingPoint = hand(0); missingPoint[11] = null;
+  const sparse = hand(0); delete sparse[11];
+  const missingBone = hand(0); missingBone[8] = { ...missingBone[7] };
+  const badDepth = hand(0); badDepth[7].z = NaN;
+  const infiniteDepth = hand(2); infiniteDepth[4].z = Infinity;
+  const tiny = hand(0).map(point => ({ x: 0.5 + (point.x - 0.5) * 0.08, y: 0.5 + (point.y - 0.5) * 0.08, z: 0 }));
+  const edgeOn = hand(0).map(point => ({ ...point, x: 0.5 + (point.x - 0.5) * 0.1 }));
+  for (const points of [thumbBetween, missingPoint, sparse, missingBone, badDepth, infiniteDepth, tiny, edgeOn])
+    assert.equal(classifyGesture(points, points, 4 / 3), null);
+  assert.equal(classifyGesture(hand(0), badDepth, 4 / 3), null, 'invalid world depth cannot be interpreted as a valid fist');
+  for (const world of [sparse, missingPoint, hand(0).slice(0, 20)])
+    assert.equal(classifyGesture(hand(0), world, 4 / 3), null, 'incomplete world coordinates cannot trigger a normalized-landmark fallback');
 });
 
 test('missing, clipped, partial, uncertain or invalid hands return null and never bypass effects', async () => {
@@ -272,6 +399,96 @@ test('slots require 520 ms of stable frames and fist requires the longer 650 ms 
     assert.deepEqual(cues, [5], 'A 640 ms fist hold must not bypass effects.');
     environment.tick(video, 1360, hand(0));
     assert.deepEqual(cues, [5, 0]);
+  });
+});
+
+test('a relaxed three-finger pose with small landmark jitter completes the ordinary stable hold', async () => {
+  await withEnvironment(async environment => {
+    const cues = [];
+    const { camera, video } = environment.create({ onGesture: gesture => cues.push(gesture) });
+    assert.equal(await camera.start(), true);
+    for (let frame = 0; frame <= 12; frame++) {
+      const points = relaxedHand(3).map((point, index) => ({
+        x: point.x + 0.0015 * Math.sin(frame * 1.7 + index),
+        y: point.y + 0.0015 * Math.cos(frame * 1.3 + index * 0.7),
+        z: point.z + 0.0015 * Math.sin(frame * 1.1 + index * 0.3),
+      }));
+      environment.tick(video, frame * 80, points);
+      assert.deepEqual(cues, frame < 7 ? [] : [3]);
+    }
+  });
+});
+
+test('uncertain or clipped frames break holds and a loose hand never fires Clean', async () => {
+  await withEnvironment(async environment => {
+    const cues = [];
+    const { camera, video } = environment.create({ onGesture: gesture => cues.push(gesture) });
+    assert.equal(await camera.start(), true);
+    const clipped = hand(0); clipped[20].x = 1.01;
+    for (let frame = 0; frame < 20; frame++) environment.tick(video, frame * 80, relaxedHand(0));
+    assert.deepEqual(cues, [], 'a long relaxed closed-looking hand is not an intentional fist');
+    for (let frame = 20; frame < 26; frame++) environment.tick(video, frame * 80, hand(0));
+    environment.tick(video, 26 * 80, clipped);
+    for (let frame = 27; frame < 35; frame++) environment.tick(video, frame * 80, hand(0));
+    assert.deepEqual(cues, [], 'a clipped frame cannot count toward the longer fist hold');
+    environment.tick(video, 35 * 80, null);
+    for (let frame = 36; frame < 43; frame++) environment.tick(video, frame * 80, relaxedHand(2));
+    assert.deepEqual(cues, [], 'missing-hand time cannot complete a numbered hold');
+    environment.tick(video, 43 * 80, relaxedHand(2));
+    assert.deepEqual(cues, [2]);
+  });
+});
+
+test('malformed frames clear the overlay and hold without terminating the camera', async () => {
+  await withEnvironment(async environment => {
+    const cues = [], statuses = [];
+    const overlay = fakeOverlay();
+    const { camera, video } = environment.create({ canvas: overlay, onGesture: gesture => cues.push(gesture), onStatus: status => statuses.push(status) });
+    assert.equal(await camera.start(), true);
+    const missing = hand(0); missing[11] = null;
+    const sparse = hand(0); delete sparse[11];
+    const badXY = hand(0); badXY[8].x = NaN;
+    const badZ = hand(0); badZ[4].z = Infinity;
+    let timestamp = 0;
+    const partialHold = () => {
+      for (let frame = 0; frame < 6; frame++) environment.tick(video, timestamp += 80, relaxedHand(3));
+    };
+    for (const points of [null, [], hand(0).slice(0, 20), missing, sparse, badXY, badZ]) {
+      partialHold();
+      const beforeClear = overlay.clearCount;
+      environment.tick(video, timestamp += 80, points);
+      assert.equal(overlay.clearCount, beforeClear + 1, 'an invalid frame must clear the previous hand overlay');
+      assert.equal(camera.active, true, 'an invalid observation is not a capture failure');
+      assert.deepEqual(cues, [], 'malformed observations must break a numbered hold');
+    }
+    for (const world of [hand(0).slice(0, 20), missing, sparse, badZ]) {
+      partialHold();
+      environment.tick(video, timestamp += 80, hand(0), world);
+      assert.equal(camera.active, true);
+      assert.deepEqual(cues, [], 'invalid world observations cannot cue a number or Clean');
+    }
+    assert.equal(environment.defaultStream.track.stopped, 0);
+    assert.equal(environment.detectors[0].closed, 0);
+    assert.equal(statuses.some(status => status.state === 'error'), false);
+    for (let frame = 0; frame < 8; frame++) {
+      environment.tick(video, timestamp += 80, relaxedHand(3));
+      assert.deepEqual(cues, frame < 7 ? [] : [3], 'recovery needs a new complete stable hold');
+    }
+  });
+});
+
+test('a genuine detector exception still stops capture and reports an error', async () => {
+  await withEnvironment(async environment => {
+    const statuses = [], cues = [];
+    const { camera, video } = environment.create({ canvas: fakeOverlay(), onStatus: status => statuses.push(status), onGesture: gesture => cues.push(gesture) });
+    assert.equal(await camera.start(), true);
+    environment.detectors[0].detectForVideo = () => { throw new Error('GPU device lost'); };
+    environment.tick(video, 0, hand(3));
+    assert.equal(camera.active, false);
+    assert.equal(statuses.at(-1).state, 'error');
+    assert.equal(environment.defaultStream.track.stopped, 1);
+    assert.equal(environment.detectors[0].closed, 1);
+    assert.deepEqual(cues, []);
   });
 });
 

@@ -79,7 +79,7 @@
         </div>
         <div id="pitch-mix-controls" hidden>
           <div class="parameter"><div><label for="effect-pitchMix">Pitch blend</label><output id="effect-pitchMix-value" for="effect-pitchMix"></output></div><input id="effect-pitchMix" data-effect="pitchMix" type="range" min="0" max="100" step="1" value="100" data-scale="100" aria-describedby="pitch-mix-help"></div>
-          <p id="pitch-mix-help" class="editor-help">Blends both correction and transposition with the original sound. Keep at 100% for fully corrected pitch.</p>
+          <p id="pitch-mix-help" class="editor-help">Blends both correction and transposition with the original sound. At 100%, you hear only the processed Pitch stage; Amount controls correction depth.</p>
         </div>
       </section>
       <section class="synth-section" aria-labelledby="synth-title">
@@ -171,7 +171,7 @@
           <label class="field-label" for="library-preset">Explore the library</label>
           <div class="library-picker"><div class="select-wrap"><select id="library-preset"></select></div><button id="load-preset" class="small-button">Load tone</button></div>
           <p id="library-description" class="panel-hint"></p>
-          <div class="save-preset"><label class="field-label" for="preset-name">Save the current tone</label><div class="save-preset-row"><input id="preset-name" type="text" maxlength="80" placeholder="Name your sound" autocomplete="off" aria-describedby="preset-name-help"><button id="save-preset" class="small-button">Save</button></div><p id="preset-name-help" class="panel-hint">Use up to 40 characters. Save keeps Single or Blend mode, both tones, effect settings, dynamics, and signal order in this browser’s library.</p><button id="export-tone" class="small-button">Download current tone</button><p class="panel-hint">Use the name above, or keep the current sound’s name. The file opens in Amp Playground Live and Studio alpha.4 or later. Older sound files still import.</p></div>
+          <div class="save-preset"><label class="field-label" for="preset-name">Save the current tone</label><div class="save-preset-row"><input id="preset-name" type="text" maxlength="80" placeholder="Name your sound" autocomplete="off" aria-describedby="preset-name-help"><button id="save-preset" class="small-button">Save</button></div><p id="preset-name-help" class="panel-hint">Use up to 40 characters. Save keeps Single or Blend mode, both tones, effect settings, dynamics, and signal order in this browser’s library.</p><button id="export-tone" class="small-button">Download current tone</button><p class="panel-hint">Use the name above, or keep the current sound’s name. The file includes your correction notes and opens in Amp Playground Live and Studio alpha.7 or later. Older sound files still import.</p></div>
           <div class="section-heading slot-heading"><h2>Your gesture bank</h2><button id="reset-slots" class="text-button">Reset slots</button></div>
           <div class="slot-assignments">
             <label for="slot-1"><b>1</b><span class="visually-hidden">Preset for one finger</span><span class="select-wrap"><select id="slot-1" data-assign-slot="1"></select></span></label>
@@ -225,8 +225,8 @@
           <div class="camera-preview" id="camera-preview"><video id="camera-video" autoplay playsinline muted aria-label="Your camera preview"></video><canvas id="camera-overlay" aria-hidden="true"></canvas><div class="camera-placeholder" id="camera-placeholder"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="14" width="34" height="25" rx="6"/><path d="m17 14 3-5h8l3 5"/><circle cx="24" cy="26" r="7"/></svg><span>Camera is off</span></div><span class="gesture-badge" id="gesture-badge" hidden></span><div class="gesture-progress" aria-hidden="true"><i id="gesture-progress"></i></div></div>
           <button id="camera-toggle" class="primary-button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="3"/><path d="m15 10 6-3v10l-6-3"/></svg><span>Enable camera</span></button>
           <p id="camera-status" class="camera-status" role="status">Optional. Frames are processed on your device. No recording or uploads.</p>
-          <div class="gesture-guide"><div><b>1–5</b><span>Raised fingers<br><strong>Your assigned slot</strong></span></div><div><b>✊</b><span>Closed fist<br><strong>Effects off, immediately</strong></span></div></div>
-          <p class="panel-hint">Keyboard 1–5 and the five slot buttons do the same thing. Press 0 for effects off. Camera works best with your whole palm facing forward in good light.</p>
+          <div class="gesture-guide"><div><b>1–5</b><span>Raised fingers<br><strong>Your assigned slot</strong></span></div><div><b>✊</b><span>Closed fist<br><strong>Hold for effects off</strong></span></div></div>
+          <p class="panel-hint">Keyboard 1–5 and the five slot buttons do the same thing. Press 0 for effects off. Face your whole palm forward in good light, raise your fingers, and let the others curl naturally. Hold steady until the indicator fills.</p>
         </section>
         <p id="app-status" class="app-status" role="status"></p>
         <div class="control-footer"><span>MADE FOR CURIOUS HANDS.</span><a class="robot-link" href="../../">Lil Bot Studio</a></div>

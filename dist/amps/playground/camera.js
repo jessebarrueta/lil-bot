@@ -15,6 +15,17 @@ const CONNECTIONS = [
 // when a visitor quickly turns tracking off and on while assets are loading.
 let detectorInitialization = Promise.resolve();
 
+function completeLandmarks(points) {
+  if (!Array.isArray(points) || points.length !== 21) return false;
+  // An indexed loop also rejects sparse arrays; Array.some/every skip holes.
+  for (let index = 0; index < 21; index++) {
+    const point = points[index];
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)
+      || (point.z !== undefined && !Number.isFinite(point.z))) return false;
+  }
+  return true;
+}
+
 function distance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
 }
@@ -28,55 +39,105 @@ function jointCosine(a, b, c) {
     : 1;
 }
 
-// Count all five fingers, including the thumb. Every finger must be explicitly
-// extended or folded: missing/uncertain landmarks are null, NEVER a closed fist.
-// Distances, joint angles and palm-relative positions tolerate hand rotation.
-function classifyGesture(landmarks, worldLandmarks, aspect) {
-  if (!landmarks || landmarks.length !== 21) return null;
-  if (landmarks.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y)
-    || point.x < 0.01 || point.x > 0.99 || point.y < 0.01 || point.y > 0.99)) return null;
-  // Tiny, edge-on or clipped hands cannot safely trigger effects bypass.
-  if (Math.hypot(landmarks[0].x - landmarks[9].x, landmarks[0].y - landmarks[9].y) < 0.055
-    || Math.hypot(landmarks[5].x - landmarks[17].x, landmarks[5].y - landmarks[17].y) < 0.045) return null;
-  const points = worldLandmarks?.length === 21
-    ? worldLandmarks
-    : landmarks.map(point => ({ x: point.x * aspect, y: point.y, z: (point.z || 0) * aspect }));
-  if (points.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return null;
-  const palmWidth = distance(points[5], points[17]);
-  const palmLength = distance(points[0], points[9]);
-  if (palmWidth < 0.00001 || palmLength < 0.00001
-    || palmWidth / palmLength < 0.45 || palmWidth / palmLength > 2.2) return null;
-  const fingers = FINGERS.map(([mcp, pip, dip, tip]) => {
-    const bend = jointCosine(points[mcp], points[pip], points[dip]);
-    const straight = bend < -0.72
-      && jointCosine(points[pip], points[dip], points[tip]) < -0.64;
-    const reachesOut = distance(points[0], points[tip]) > distance(points[0], points[pip]) * 1.1;
-    if (straight && reachesOut) return 1;
-    const explicitlyFolded = bend > -0.35
-      && distance(points[0], points[tip]) < distance(points[0], points[pip]) * 1.08
-      && distance(points[tip], points[mcp]) < distance(points[mcp], points[pip]) * 1.8;
-    return explicitlyFolded ? 0 : null;
-  });
-  if (fingers.includes(null)) return null;
+function fingerPose(points, [mcp, pip, dip, tip], palmLength) {
+  const proximal = distance(points[mcp], points[pip]);
+  const middle = distance(points[pip], points[dip]);
+  const distal = distance(points[dip], points[tip]);
+  if (Math.min(proximal, middle, distal) < palmLength * 0.025
+    || Math.max(proximal, middle, distal) > palmLength * 1.2) return null;
+  const bend = jointCosine(points[mcp], points[pip], points[dip]);
+  const tipBend = jointCosine(points[pip], points[dip], points[tip]);
+  const reach = distance(points[mcp], points[tip]) / (proximal + middle + distal);
+  // How far the two distal bones continue along the first bone. This detects
+  // a relaxed curl even when its fingertip does not touch the palm.
+  const advance = ((points[tip].x - points[pip].x) * (points[pip].x - points[mcp].x)
+    + (points[tip].y - points[pip].y) * (points[pip].y - points[mcp].y)
+    + ((points[tip].z || 0) - (points[pip].z || 0)) * ((points[pip].z || 0) - (points[mcp].z || 0)))
+    / (proximal * (middle + distal));
+  const raised = bend < -0.63 && tipBend < -0.45 && reach > 0.82 && advance > 0.45
+    && distance(points[0], points[tip]) > distance(points[0], points[pip]) * 1.04;
+  const curled = (reach < 0.82 && advance < 0.35 && bend > -0.8)
+    || (reach < 0.75 && tipBend > -0.65);
+  // A relaxed finger may count as not raised in a numbered pose. Clean still
+  // requires the original, tighter closed-fist evidence for every finger.
+  const closed = bend > -0.35
+    && distance(points[0], points[tip]) < distance(points[0], points[pip]) * 1.08
+    && distance(points[tip], points[mcp]) < proximal * 1.8;
+  return { state: raised ? 1 : curled || closed ? 0 : null, closed, reach, bend };
+}
 
-  // A thumb extends sideways relative to the palm, not always upward on screen.
-  // This works for either hand without depending on mirrored handedness labels.
+function thumbPose(points, palmWidth, palmLength) {
   const radial = {
     x: (points[5].x - points[17].x) / palmWidth,
     y: (points[5].y - points[17].y) / palmWidth,
     z: ((points[5].z || 0) - (points[17].z || 0)) / palmWidth,
   };
-  const thumbSide = (points[4].x - points[5].x) * radial.x
+  const side = (points[4].x - points[5].x) * radial.x
     + (points[4].y - points[5].y) * radial.y
     + ((points[4].z || 0) - (points[5].z || 0)) * radial.z;
-  const thumbStraight = jointCosine(points[2], points[3], points[4]) < -0.64
-    && jointCosine(points[1], points[2], points[3]) < -0.2;
-  const thumbExtended = thumbStraight && thumbSide > palmWidth * 0.25
-    && distance(points[4], points[9]) > palmWidth * 0.75;
-  const thumbFolded = distance(points[4], points[9]) < palmWidth * 0.7
-    && (jointCosine(points[2], points[3], points[4]) > -0.55 || thumbSide < palmWidth * 0.1);
-  if (!thumbExtended && !thumbFolded) return null;
-  return fingers.reduce((count, finger) => count + finger, thumbExtended ? 1 : 0);
+  const height = ((points[4].x - points[5].x) * (points[9].x - points[0].x)
+    + (points[4].y - points[5].y) * (points[9].y - points[0].y)
+    + ((points[4].z || 0) - (points[5].z || 0)) * ((points[9].z || 0) - (points[0].z || 0))) / palmLength;
+  const lengths = [distance(points[1], points[2]), distance(points[2], points[3]), distance(points[3], points[4])];
+  if (lengths.some(length => length < palmLength * 0.025 || length > palmLength * 1.2)) return null;
+  const reach = distance(points[1], points[4]) / lengths.reduce((total, length) => total + length, 0);
+  const bend = jointCosine(points[2], points[3], points[4]);
+  const fromMiddle = distance(points[4], points[9]) / palmWidth;
+  const raised = bend < -0.45 && jointCosine(points[1], points[2], points[3]) < 0.25
+    && reach > 0.75 && side > palmWidth * 0.25 && fromMiddle > 0.75;
+  // A thumb resting across the palm or folded beside the index knuckle is not
+  // a fifth finger. It need not be squeezed into the center of the hand.
+  const resting = (side < palmWidth * 0.2 && fromMiddle < 1.1 && height < palmLength * 0.4)
+    || (side < palmWidth * 0.42 && height < palmLength * 0.05 && bend > -0.45 && reach < 0.8);
+  const closed = fromMiddle < 0.7 && (bend > -0.55 || side < palmWidth * 0.1);
+  return { state: raised ? 1 : resting || closed ? 0 : null, closed, fromMiddle };
+}
+
+// Count all five fingers, including the thumb. Raised/resting classifications
+// use finger geometry, not screen-up or handedness. Ambiguous or incomplete
+// landmarks remain null; only a separate deliberate-fist test can return zero.
+function classifyGesture(landmarks, worldLandmarks, aspect) {
+  if (!completeLandmarks(landmarks)) return null;
+  if (landmarks.some(point => point.x < 0.01 || point.x > 0.99 || point.y < 0.01 || point.y > 0.99)) return null;
+  // Tiny, edge-on or clipped hands cannot safely trigger effects bypass.
+  if (Math.hypot(landmarks[0].x - landmarks[9].x, landmarks[0].y - landmarks[9].y) < 0.055
+    || Math.hypot(landmarks[5].x - landmarks[17].x, landmarks[5].y - landmarks[17].y) < 0.045) return null;
+  const ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+  const projected = landmarks.map(point => ({ x: point.x * ratio, y: point.y, z: 0 }));
+  const projectedWidth = distance(projected[5], projected[17]), projectedLength = distance(projected[0], projected[9]);
+  if (projectedWidth / projectedLength < 0.35 || projectedWidth / projectedLength > 2.8) return null;
+  const hasWorld = worldLandmarks != null;
+  // Missing world coordinates may use normalized landmarks. A supplied but
+  // incomplete/invalid world pose must not be mistaken for a valid fallback.
+  if (hasWorld && !completeLandmarks(worldLandmarks)) return null;
+  const points = hasWorld
+    ? worldLandmarks
+    : landmarks.map(point => ({ x: point.x * ratio, y: point.y, z: (point.z || 0) * ratio }));
+  const palmWidth = distance(points[5], points[17]);
+  const palmLength = distance(points[0], points[9]);
+  if (palmWidth < 0.00001 || palmLength < 0.00001
+    || palmWidth / palmLength < 0.45 || palmWidth / palmLength > 2.2) return null;
+  const fingers = FINGERS.map(indices => {
+    const pose = fingerPose(points, indices, palmLength);
+    if (!pose || pose.state !== null || !hasWorld) return pose;
+    // Depth estimates for partly hidden curled fingers can be noisy. A clear
+    // image-space pose may resolve uncertainty only when 3-D reach agrees;
+    // projection alone cannot turn a foreshortened pointing finger into a fist.
+    const imagePose = fingerPose(projected, indices, projectedLength);
+    if (imagePose?.state === 0 && pose.reach < 0.86) return { ...pose, state: 0 };
+    if (imagePose?.state === 1 && pose.reach > 0.8 && pose.bend < -0.45) return { ...pose, state: 1 };
+    return pose;
+  });
+  if (fingers.some(pose => !pose || pose.state === null)) return null;
+  let thumb = thumbPose(points, palmWidth, palmLength);
+  if (!thumb) return null;
+  if (thumb.state === null && hasWorld && thumb.fromMiddle < 1.25) {
+    const imageThumb = thumbPose(projected, projectedWidth, projectedLength);
+    if (imageThumb?.state === 0) thumb = { ...thumb, state: 0 };
+  }
+  if (thumb.state === null) return null;
+  const count = fingers.reduce((total, pose) => total + pose.state, thumb.state);
+  return count > 0 || (thumb.closed && fingers.every(pose => pose.closed)) ? count : null;
 }
 
 function hasWebGL() {
@@ -203,7 +264,7 @@ export function createGestureCamera({ video, canvas, onGesture, onStatus, onProg
     }
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     context.clearRect(0, 0, width, height);
-    if (!landmarks) return;
+    if (!completeLandmarks(landmarks)) return;
     // Match object-fit: cover on the preview, including its mirrored image.
     const sourceWidth = video.videoWidth || 640;
     const sourceHeight = video.videoHeight || 480;
@@ -246,7 +307,7 @@ export function createGestureCamera({ video, canvas, onGesture, onStatus, onProg
       if (timestamp - releaseSince >= RELEASE_MS) latched = null;
       onProgress?.({ gesture: null, progress: 0 });
       status(hasHand ? 'tracking' : 'ready', hasHand
-        ? 'Keep your whole hand visible. Hold 1–5 fingers or a closed fist.'
+        ? 'Face your palm forward. Hold your raised fingers steady; the others can curl naturally.'
         : 'Camera ready. Hold 1–5 fingers for a slot; close your fist for effects off.');
       return 0;
     }
@@ -285,8 +346,8 @@ export function createGestureCamera({ video, canvas, onGesture, onStatus, onProg
       lastVideoTime = video.currentTime;
       try {
         const result = detector.detectForVideo(video, timestamp);
-        const hand = result.landmarks[0];
-        const gesture = classifyGesture(hand, result.worldLandmarks?.[0], (video.videoWidth || 640) / (video.videoHeight || 480));
+        const hand = result?.landmarks?.[0];
+        const gesture = classifyGesture(hand, result?.worldLandmarks?.[0], (video.videoWidth || 640) / (video.videoHeight || 480));
         const progress = trackGesture(gesture, Boolean(hand), timestamp);
         drawHand(hand, progress);
       } catch (error) {

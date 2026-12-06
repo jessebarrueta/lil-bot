@@ -59,9 +59,33 @@ void connect(const Endpoint& endpoint) {
 juce::String event(int seq, int command) {
     return "{\"seq\":" + juce::String(seq) + ",\"kind\":\"gesture\",\"gesture\":" + juce::String(command) + "}";
 }
+class TimerDispatchBarrier final : private juce::Timer {
+public:
+    TimerDispatchBarrier() { startTimer(50); }
+    ~TimerDispatchBarrier() override { stopTimer(); }
+    bool reached = false;
+private:
+    void timerCallback() override { stopTimer(); reached = true; }
+};
+
 void pump() {
-    juce::Thread::sleep(45);
-    juce::Timer::callPendingTimersSynchronously();
+    check(juce::MessageManager::getInstance()->isThisTheMessageThread(),
+          "Companion test attempted timer delivery outside the message thread");
+    // Pinned JUCE advances countdowns on TimerThread, not in this synchronous
+    // dispatch call. A fixed sleep followed by one call can therefore dispatch
+    // nothing, particularly while TimerThread starts on a busy runner. Observe
+    // a timer firing instead: this barrier's 50 ms period follows the already
+    // registered companion's 33 ms period, so queued commands have had a real
+    // dispatch opportunity before either positive or negative assertions run.
+    // This does not resend requests or retry failed assertions. The bounded
+    // deadline remains shorter than the service's 1500 ms stale-command limit.
+    TimerDispatchBarrier barrier;
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000.0;
+    while (!barrier.reached && juce::Time::getMillisecondCounterHiRes() < deadline) {
+        juce::Timer::callPendingTimersSynchronously();
+        if (!barrier.reached) juce::Thread::sleep(1);
+    }
+    check(barrier.reached, "JUCE timer dispatch barrier timed out before TimerThread advanced its countdown");
 }
 
 void protocolAndIsolation() {
@@ -107,8 +131,14 @@ void protocolAndIsolation() {
         check(request(first, "POST", "/api/event", event(value + 1, value)).status == 200, "Slot command rejected");
     check(commands.empty(), "Worker invoked audio/host control instead of message thread");
     pump();
-    check(commands == std::vector<int>({0, 1, 2, 3, 4, 5}) && onMessageThread,
-          "Control mapping/order or message-thread delivery failed");
+    check(onMessageThread, "Companion control callback ran outside the message thread");
+    if (commands != std::vector<int>({0, 1, 2, 3, 4, 5})) {
+        std::cerr << "Expected companion commands [0,1,2,3,4,5]; received [";
+        for (std::size_t i = 0; i < commands.size(); ++i)
+            std::cerr << (i == 0 ? "" : ",") << commands[i];
+        std::cerr << "]\n";
+        check(false, "Companion control mapping/order failed after confirmed timer dispatch");
+    }
     check(service.getState().lastCommand == 5 && service.getState().commandSerial == 6,
           "Accepted-command feedback missing");
 
@@ -241,8 +271,13 @@ void backgroundDestruction() {
     // JUCE's TimerThread advances their countdown separately. Keep pumping
     // until the callback actually enters instead of joining after one tick.
     const auto dispatchDeadline = juce::Time::getMillisecondCounterHiRes() + 1000.0;
-    while (!callbackStarted.load() && juce::Time::getMillisecondCounterHiRes() < dispatchDeadline)
-        pump();
+    try {
+        while (!callbackStarted.load() && juce::Time::getMillisecondCounterHiRes() < dispatchDeadline)
+            pump();
+    } catch (...) {
+        remover.join(); // A failed scheduler barrier must also drain ownership.
+        throw;
+    }
     const bool enteredBeforeJoin = callbackStarted.load();
     remover.join(); // Join on timeout too, so every failure cleans up safely.
     check(enteredBeforeJoin, "Message-thread dispatch did not enter the teardown callback before timeout");

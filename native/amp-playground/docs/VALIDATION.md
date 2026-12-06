@@ -4,20 +4,25 @@ This record separates measured DSP behavior from host validation and real
 monitoring performance. A passing result applies to the tested source revision;
 a workflow definition or an earlier development run is not final-release proof.
 
-## Alpha.7 candidate: pitch correction validation in progress
+## Alpha.7 candidate: correction and relaxed gesture validation
 
 Alpha.7 adds Studio-only monophonic correction, independent A/B allowed-note
 keyboards, and portable format 3. Correction shares the existing Pitch stage,
 Pitch blend control, and Studio alignment buffer. Live's fixed buffering is
 unchanged. The 65 released host parameters keep their IDs, indices and AU
 hints; 30 appended controls use hint 3. Existing format 1/2 files and DAW
-states migrate with correction off and all 12 notes enabled.
+states migrate with correction off and all 12 notes enabled. The camera
+classifier now separates naturally curled unused fingers from the stricter
+closed-fist test, while retaining the existing hold and release timing.
 
-- **Passed locally:** all 189 browser/companion tests, including 17 rendered
+- **Passed locally:** all 204 browser/companion tests, including 17 rendered
   pitch-correction signal tests and 49 preset/portable-file tests. Coverage includes
   the 93-parameter native/browser range contract, all factory defaults,
   independent A/B and slot keyboards, empty-note sets, value-based tone
   identity, nested-array ownership, and atomic malformed-note rejection.
+  Six DOM-fixture tests run the real browser editor and preset storage,
+  including keyboard clicks, reset, A/B and tab recall, empty note choices,
+  and focus navigation. These fixtures do not measure browser layout.
   `Parameters.cpp` also passed a C++17 syntax check with warnings as errors.
 - **Passed locally:** all 30 native core tests compiled with C++17, including
   11 correction cases. Rendered fixtures cover allowed-note and octave-wrap
@@ -26,20 +31,48 @@ states migrate with correction off and all 12 notes enabled.
   44.1/48/96 kHz, odd blocks, and Pitch-before-Synth routing. Tested steady
   tones landed within 0.5 cent at the scan's 0.5-cent resolution. The render,
   automation, routing, and recall heap-allocation checks also passed.
-- **Added, pending native execution:** wrapper tests for the original host
-  indices and AU hints, factory defaults, independent keyboards and tabs,
-  automation isolation, DAW state restore, and both 64/65-parameter legacy
-  states. The portable codec tests cover format 1/2 migration and strict
-  format 3 validation; the interoperability script exercises 12 round trips
-  and 29 shared rejection cases against the actual native executable.
-- **Pending:** the matching revision's CI native DSP/editor/host tests,
-  three-platform builds, extracted-package checks, and Mac signing and
-  notarization gates. An added test or an earlier alpha's pass is not evidence
-  that these checks passed for alpha.7.
+- **Passed on the first candidate:** [run 47610825410](https://github.com/jessebarrueta/lil-bot/actions/runs/47610825410)
+  tested source `0244821c065229883171e4193b668232c6db39ab`. Both products
+  compiled on all three platforms. Windows and Linux passed all their gates,
+  including the actual native/browser codec's 12 round trips and 29 shared
+  rejection cases. Native tests checked the old host indices and AU hints,
+  independent keyboards and tabs, automation isolation, DAW state restore,
+  and 64/65-parameter legacy migration. Linux's actual Live/Studio editor
+  tests passed 1,016/1,020 assertions, including 537/541 correction checks;
+  normal and minimum-size screenshots were inspected. Linux pluginval passed.
+- **First candidate's Mac failure:** audio, state, and preset tests passed,
+  but the companion test failed its ordered message-thread delivery assertion
+  after a single 45 ms timer wait. Signing, notarization, and installed-AU
+  gates did not run. This candidate was not published. Its evidence does not
+  validate the follow-up gesture changes or the final Mac package.
+  The follow-up replaces the sleep assumption with an observed timer-dispatch
+  barrier: the pinned JUCE TimerThread advances timer countdowns separately
+  from `callPendingTimersSynchronously()`. The test now gives both delivery
+  and no-delivery assertions a confirmed timer-dispatch opportunity, with a
+  bounded deadline below the stale-command limit. Exact command ordering,
+  message-thread checks, revocation assertions, and production delivery code
+  remain intact; this is a test synchronization fix.
+- **Passed locally for relaxed gestures:** 20 camera tests cover natural
+  curled fingers and resting thumbs, all ten three-finger combinations,
+  rotations/mirroring, moderate depth uncertainty, and jittered stable holds.
+  Loose cups, ambiguous thumbs, invalid or clipped landmarks, and edge-on
+  hands do not become Clean. The 520 ms numbered and 650 ms fist holds, and
+  the requirement for uninterrupted accepted frames, remain unchanged.
+  The actual controller also runs with an overlay fixture: null, sparse,
+  incomplete, or nonfinite landmark frames clear the overlay and break the
+  hold without closing the camera. Genuine detector failures still stop
+  capture and report an error.
+- **Pending:** the final source revision's three-platform tests, extracted
+  package checks, and Mac signing/notarization/installed-AU gates. The public
+  release is blocked unless that exact revision passes all these gates.
 - **Not established:** perceptual quality on Jesse's recordings, reliable
   correction of arbitrary polyphonic material, or physical input-to-output
   monitoring latency. Correction is intended for one pitched note at a time;
-  retune speed does not describe note-detection or device latency.
+  retune speed does not describe note-detection or device latency. Jesse's
+  supplied screenshots establish camera connection and landmark capture in
+  the older build, and difficult recognition of natural 1–4 poses. The new
+  classifier's articulated synthetic fixtures are not a live-hand retest;
+  recognition on the updated plug-in still needs that real-camera check.
 
 The following sections preserve earlier-version evidence and diagnoses.
 
