@@ -8,6 +8,8 @@ import { DEMO, decodeDemo } from '../dist/amps/vocals/demo.js';
 import { renderVocal, encodeWav, testPhrase } from '../dist/amps/vocals/render.js';
 import { DEFAULTS, PRESETS, normalizeSettings, applyPreset, noteMask, toggleNote, tuningResponse, migrateLegacySettings } from '../dist/amps/vocals/settings.js';
 import { isPlaybackShortcut } from '../dist/amps/vocals/keyboard.js';
+import { NoteAnchor } from '../dist/amps/playground/note-anchor.js';
+import { PitchCorrection } from '../dist/amps/playground/correction-dsp.js';
 
 const fast = { yieldControl: async () => {} };
 const tone = (rate, hz, seconds = 1) => Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => .2 * Math.sin(2 * Math.PI * hz * i / rate));
@@ -27,11 +29,11 @@ function fundamental(samples, rate, minimum, maximum) {
   return frequency;
 }
 
-test('sound presets preserve song key, scale, custom notes and output', () => {
-  const settings = { ...DEFAULTS, root: 7, scale: 5, notes: 0x095, output: -7 };
+test('sound presets preserve song key, scale, custom notes, anchoring and output', () => {
+  const settings = { ...DEFAULTS, root: 7, scale: 5, notes: 0x095, output: -7, anchor: 1, anchorWindow: 140 };
   for (let i = 0; i < PRESETS.length; i++) {
     const next = applyPreset(settings, i);
-    for (const key of ['root', 'scale', 'notes', 'output']) assert.equal(next[key], settings[key]);
+    for (const key of ['root', 'scale', 'notes', 'output', 'anchor', 'anchorWindow']) assert.equal(next[key], settings[key]);
     assert.notEqual(next, settings);
   }
 });
@@ -47,6 +49,101 @@ test('saved settings reject nonnumeric, nonfinite and out-of-range values', () =
   const settings = normalizeSettings({ mix: 300, output: NaN, character: 1.8, root: -1, notes: Infinity, amount: '75' });
   assert.equal(settings.mix, 100); assert.equal(settings.output, 0); assert.equal(settings.character, 2);
   assert.equal(settings.root, 0); assert.equal(settings.notes, 4095); assert.equal(settings.amount, DEFAULTS.amount);
+  assert.equal(normalizeSettings({}).anchor, 0, 'Old saved sounds must remain unchanged');
+  assert.equal(normalizeSettings({ anchor: 50, anchorWindow: 1 }).anchor, 2);
+  assert.equal(normalizeSettings({ anchorWindow: 1 }).anchorWindow, 40);
+  assert.equal(normalizeSettings({ anchorWindow: Infinity }).anchorWindow, 100);
+});
+
+test('early-note anchoring rejects a brief opening glitch and ignores a long drifting tail', () => {
+  const anchor = new NoteAnchor(); anchor.configure(1, .1);
+  anchor.observe(59, 4095, .2, .01);
+  for (let n = 0; n < 11; n++) anchor.observe(57.1, 4095, .2, .01);
+  assert.equal(anchor.note, 57, 'The opening median must reject a short pitch error');
+  for (let n = 0; n < 100; n++) anchor.observe(57.1 - n / 50, 4095, .2, .01);
+  assert.equal(anchor.note, 57, 'A long tail must not choose a new destination');
+  for (let n = 0; n < 3; n++) anchor.observe(NaN, 4095, 0, .01);
+  assert.equal(anchor.note, 57, 'A short tracker dropout must not discard the anchor');
+  for (let n = 0; n < 4; n++) anchor.observe(NaN, 4095, 0, .01);
+  assert.equal(anchor.note, -1, 'A vocal break must release the anchor');
+  for (let n = 0; n < 12; n++) anchor.observe(60.1, 4095, .2, .01);
+  assert.equal(anchor.note, 60, 'The next phrase must acquire its own note');
+});
+
+test('the runs option accepts a stable new note but ignores a brief or fading scoop', () => {
+  const anchor = new NoteAnchor(); anchor.configure(2, .1);
+  const sing = (midi, frames, level = .2) => { for (let n = 0; n < frames; n++) anchor.observe(midi, 4095, level, .01); };
+  sing(57.1, 12); sing(59.1, 8); sing(57.1, 10);
+  assert.equal(anchor.note, 57);
+  sing(59.1, 50, .03);
+  assert.equal(anchor.note, 57, 'A low-energy tail must not turn into a new note');
+  sing(60.1, 20);
+  assert.equal(anchor.note, 60, 'A steady legato note must be followed in runs mode');
+  anchor.configure(0, .1);
+  assert.equal(anchor.observe(57, 4095, .2, .01), -1);
+});
+
+test('changing the note mask or bypass clears an obsolete anchor immediately', () => {
+  const detector = new PitchCorrection(48000);
+  const sing = (settings, samples = 16000) => {
+    detector.setParameters(...settings);
+    for (let n = 0; n < samples; n++) detector.process(.2 * Math.sin(2 * Math.PI * 220 * n / 48000), 0, 0);
+  };
+  sing([true, 1, .005, 4095, 1, 1, .1]);
+  assert.equal(detector.lockedNote, 57);
+  sing([true, 1, .005, 1 << 11, 1, 1, .1]);
+  assert.equal(detector.lockedNote, 59);
+  sing([false, 1, .005, 4095, 1, 1, .1], 1);
+  assert.equal(detector.anchor.note, -1);
+  assert.equal(detector.hasCorrection, false);
+});
+
+const sungCurve = (rate, seconds, noteAt, levelAt = () => .2) => {
+  let phase = 0;
+  return Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => {
+    const time = i / rate;
+    phase += 2 * Math.PI * 440 * 2 ** ((noteAt(time) - 69) / 12) / rate;
+    return levelAt(time) * Math.sin(phase);
+  });
+};
+
+for (const rate of [44100, 48000, 96000]) test(`anchoring corrects the actual tail to the opening note at ${rate} Hz`, async () => {
+  const input = sungCurve(rate, 1.4, t => 57.1 - Math.min(1.1, Math.max(0, t - .35) * 3));
+  const settings = { ...DEFAULTS, amount: 100, anchor: 1, anchorWindow: 100 };
+  const anchored = await renderVocal([input], rate, settings, fast);
+  const free = await renderVocal([input], rate, { ...settings, anchor: 0 }, fast);
+  const tail = result => result.channels[0].subarray(Math.round(rate * .85), Math.round(rate * 1.2));
+  const heldHz = fundamental(tail(anchored), rate, 201, 226);
+  const freeHz = fundamental(tail(free), rate, 201, 226);
+  assert.ok(Math.abs(heldHz - 220) < 1, `Held tail should be A3: ${heldHz} Hz`);
+  assert.ok(Math.abs(freeHz - 207.65) < 1, `Free tail should have followed G#3: ${freeHz} Hz`);
+  assert.ok(anchored.readings.filter(r => r.time > .8).every(r => r.target === 57));
+  assert.ok(anchored.readings.filter(r => r.time > .8).every(r => r.frequency < 211), 'Input reading must keep tracking the drift');
+  assert.equal(anchored.channels[0].length, input.length);
+  assert.ok(anchored.channels[0].every(Number.isFinite));
+});
+
+test('anchored rendering reacquires after a consonant gap and supports optional legato runs', async () => {
+  const rate = 48000;
+  const input = sungCurve(rate, 2, t => t < .8 ? 57.1 : 60.1, t => t >= .65 && t < .8 ? 0 : .2);
+  const anchored = await renderVocal([input], rate, { ...DEFAULTS, amount: 100, anchor: 1 }, fast);
+  assert.ok(anchored.readings.filter(r => r.time > .35 && r.time < .6).every(r => r.target === 57));
+  assert.ok(anchored.readings.filter(r => r.time > 1.2).every(r => r.target === 60));
+  const legato = sungCurve(rate, 1.4, t => t < .5 ? 57.1 : 60.1);
+  const runs = await renderVocal([legato], rate, { ...DEFAULTS, amount: 100, anchor: 2 }, fast);
+  assert.ok(runs.readings.filter(r => r.time > 1).every(r => r.target === 60));
+});
+
+test('the synth follows an anchored voice rather than the drifting raw pitch', async () => {
+  const rate = 48000;
+  const input = sungCurve(rate, 1.4, t => 57.1 - Math.min(1.1, Math.max(0, t - .35) * 3));
+  const result = await renderVocal([input], rate, { ...DEFAULTS, amount: 100, anchor: 1, mix: 100, character: 3 }, fast);
+  const hz = fundamental(result.channels[0].subarray(45000, 60000), rate, 201, 226);
+  assert.ok(Math.abs(hz - 220) < 1, `Synth should follow anchored A3, got ${hz} Hz`);
+  const dry = await renderVocal([input], rate, { ...DEFAULTS, anchor: 1, tune: false }, fast);
+  assert.deepEqual(dry.channels[0], input);
+  const emptyMask = await renderVocal([input], rate, { ...DEFAULTS, anchor: 1, scale: 5, notes: 0 }, fast);
+  assert.deepEqual(emptyMask.channels[0], input);
 });
 test('the old intensity range occupies 0–25%, and hard lock removes retune smoothing', () => {
   assert.deepEqual(tuningResponse({ ...DEFAULTS, amount: 25, retune: 90 }), { depth: 1, hardness: 0, speed: .09 });
@@ -260,4 +357,12 @@ for (let preset = 0; preset < PRESETS.length; preset++) test(`real vocal renders
   const voiced = result.readings.filter(reading => reading.frequency > 0);
   assert.ok(voiced.length > 150 && voiced.length < result.readings.length);
   assert.equal(result.readings.at(-1).frequency, 0, 'Trailing silence must not retain a stale note');
+});
+
+for (const anchor of [1, 2]) test(`the real stem renders safely with note anchoring mode ${anchor}`, async () => {
+  const result = await renderVocal(demoChannels, 48000, { ...applyPreset(DEFAULTS, 3), anchor }, fast);
+  assert.equal(result.channels[0].length, 1452521);
+  assert.ok(result.peak > .02 && result.peak <= 1, `Unexpected peak: ${result.peak}`);
+  for (const channel of result.channels) assert.ok(channel.every(Number.isFinite));
+  assert.equal(result.readings.at(-1).target, -1);
 });

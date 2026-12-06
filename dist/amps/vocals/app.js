@@ -1,4 +1,4 @@
-import { NOTES, SCALES, CHARACTERS, PRESETS, DEFAULTS, MAX_BYTES, MAX_SECONDS,
+import { NOTES, SCALES, CHARACTERS, ANCHOR_MODES, PRESETS, DEFAULTS, MAX_BYTES, MAX_SECONDS,
   normalizeSettings, migrateLegacySettings, tuningResponse, applyPreset, matchingPreset, noteMask, toggleNote, noteName } from './settings.js';
 import { encodeWav } from './render.js';
 import { DEMO, decodeDemo } from './demo.js';
@@ -17,7 +17,7 @@ let loading = false, busy = false, stale = true, readings = [], peak = 0, wave =
 let playing = false, node, nodeGain, position = 0, startedAt = 0, playId = 0, looping = true;
 let lastInput = -1, lastTarget = -1;
 const noteButtons = [], presetButtons = [], characterButtons = [];
-const rangeIds = ['amount', 'retune', 'mix', 'hold', 'release', 'brightness', 'output'];
+const rangeIds = ['amount', 'retune', 'anchorWindow', 'mix', 'hold', 'release', 'brightness', 'output'];
 
 const clock = seconds => `${Math.floor(Math.max(0, seconds) / 60)}:${String(Math.floor(Math.max(0, seconds) % 60)).padStart(2, '0')}`;
 const sliderFill = element => element.style.setProperty('--fill', `${100 * (Number(element.value) - Number(element.min)) / (Number(element.max) - Number(element.min))}%`);
@@ -93,10 +93,10 @@ function changed() {
 function updateSettings() {
   for (const id of rangeIds) {
     $(id).value = settings[id]; sliderFill($(id));
-    $(`${id}-value`).textContent = `${settings[id]}${['retune', 'hold', 'release'].includes(id) ? ' ms' : id === 'output' ? ' dB' : '%'}`;
+    $(`${id}-value`).textContent = `${settings[id]}${['retune', 'hold', 'release', 'anchorWindow'].includes(id) ? ' ms' : id === 'output' ? ' dB' : '%'}`;
   }
   $('tune').checked = settings.tune;
-  for (const id of ['root', 'scale', 'octave']) $(id).value = settings[id];
+  for (const id of ['root', 'scale', 'octave', 'anchor']) $(id).value = settings[id];
   const mask = noteMask(settings);
   noteButtons.forEach((button, note) => button.setAttribute('aria-pressed', String(Boolean(mask & (1 << note)))));
   $('no-notes').hidden = mask !== 0;
@@ -113,6 +113,12 @@ function updateSettings() {
     : settings.amount > 25 ? 'Full correction · faster response and a firmer note lock.' : 'Natural range · 25% reaches full gentle correction.';
   $('amount').disabled = !settings.tune;
   $('retune').disabled = !settings.tune || settings.amount >= 100;
+  $('anchor').disabled = !settings.tune;
+  $('anchor-window-control').hidden = settings.anchor === 0;
+  $('anchorWindow').disabled = !settings.tune || settings.anchor === 0;
+  $('anchor-hint').textContent = settings.anchor === 0 ? 'Follow pitch throughout the take, including slides and runs.'
+    : settings.anchor === 1 ? 'Choose from the opening vowel, then hold that target through scoops and fading tails. A vocal break starts a new note.'
+    : 'Anchor the opening vowel, but follow a new pitch when it stays steady. Short or fading slides keep the previous target.';
 }
 function updateAvailability() {
   $('play').disabled = !source || loading || (!processed && !$('original').checked);
@@ -280,7 +286,7 @@ CHARACTERS.forEach((name, n) => {
   button.addEventListener('click', () => { settings.character = n; changed(); });
   $('characters').append(button); characterButtons.push(button);
 });
-for (const [id, options] of [['root', NOTES], ['scale', SCALES]]) options.forEach((name, n) => { const option = document.createElement('option'); option.value = n; option.textContent = name; $(id).append(option); });
+for (const [id, options] of [['root', NOTES], ['scale', SCALES], ['anchor', ANCHOR_MODES]]) options.forEach((name, n) => { const option = document.createElement('option'); option.value = n; option.textContent = name; $(id).append(option); });
 NOTES.forEach((name, note) => {
   const button = document.createElement('button'); button.type = 'button'; button.className = `note${name.includes('#') ? ' black' : ''}`; button.textContent = name;
   button.setAttribute('aria-label', `Allow ${name.replace('#', ' sharp')}`);
@@ -288,7 +294,7 @@ NOTES.forEach((name, note) => {
   $('keyboard').append(button); noteButtons.push(button);
 });
 rangeIds.forEach(id => $(id).addEventListener('input', () => { settings[id] = Number($(id).value); changed(); }));
-['root', 'scale', 'octave'].forEach(id => $(id).addEventListener('change', () => {
+['root', 'scale', 'octave', 'anchor'].forEach(id => $(id).addEventListener('change', () => {
   if (id === 'scale' && Number($('scale').value) === 5 && settings.scale !== 5) settings.notes = noteMask(settings);
   settings[id] = Number($(id).value); changed();
 }));

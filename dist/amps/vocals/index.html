@@ -66,6 +66,9 @@
             <div class="control"><div class="control-label"><label for="amount">Tune intensity</label><output for="amount" id="amount-value">16.25%</output></div><input type="range" id="amount" min="0" max="100" step="0.25" value="16.25"><div class="range-captions"><span>Natural (0–25%)</span><span>Hard lock</span></div></div>
             <div class="control"><div class="control-label"><label for="retune">Retune speed</label><output for="retune" id="retune-value">90 ms</output></div><input type="range" id="retune" min="5" max="300" step="1" value="90"><div class="range-captions"><span>Hard snap</span><span>Gentle drift</span></div></div>
             <p id="tune-response" class="control-hint">Natural range · 25% reaches full gentle correction.</p>
+            <div class="anchor-control"><label for="anchor">Pitch target</label><select id="anchor" aria-describedby="anchor-hint"></select></div>
+            <div id="anchor-window-control" class="control" hidden><div class="control-label"><label for="anchorWindow">Opening window</label><output for="anchorWindow" id="anchorWindow-value">100 ms</output></div><input type="range" id="anchorWindow" min="40" max="300" step="10" value="100" aria-describedby="anchor-window-hint"><p id="anchor-window-hint" class="control-hint">How much of the opening vowel chooses the note. Longer windows can include an early scoop.</p></div>
+            <p id="anchor-hint" class="control-hint">Follow pitch throughout the take, including slides and runs.</p>
           </section>
           <section class="module synthesis">
             <div class="module-title"><h3><span class="module-icon" aria-hidden="true">∿</span> Synth</h3><span class="small-label">FOLLOWS TUNED VOICE</span></div>

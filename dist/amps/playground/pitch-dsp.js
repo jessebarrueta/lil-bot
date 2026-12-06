@@ -181,7 +181,8 @@ export class PitchShifter {
       this.blendStep = 1 - Math.exp(-1 / ((.008 * (1 - hardness) + .002 * hardness) * this.sampleRate));
     }
     this.correction.setParameters(parameter(parameters, 'correctionEnabled', 0, 0, 0, 1) >= 0.5,
-      parameter(parameters, 'correctionAmount', 0, 1, 0, 1), parameter(parameters, 'correctionSpeed', 0, 0.05, 0.005, 0.3), allowed, hardness);
+      parameter(parameters, 'correctionAmount', 0, 1, 0, 1), parameter(parameters, 'correctionSpeed', 0, 0.05, 0.005, 0.3), allowed, hardness,
+      parameter(parameters, 'correctionAnchor', 0, 0, 0, 2), parameter(parameters, 'correctionAnchorWindow', 0, .1, .04, .3));
     if (!this.initialized) {
       const enabled = parameter(parameters, 'enabled', 0, 0, 0, 1) >= 0.5;
       this.ratio = enabled ? manualRatio : 1;

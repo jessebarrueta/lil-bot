@@ -1,10 +1,11 @@
 export const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const SCALES = ['Chromatic', 'Major', 'Minor', 'Major pentatonic', 'Minor pentatonic', 'Custom'];
 export const CHARACTERS = ['Soft', 'Reed', 'Glass', 'Deep'];
+export const ANCHOR_MODES = ['Follow pitch', 'Anchor early note', 'Anchor + allow runs'];
 export const MAX_SECONDS = 180;
 export const MAX_BYTES = 64 * 1024 * 1024;
 export const DEFAULTS = Object.freeze({ tune: true, amount: 16.25, retune: 90, mix: 0, character: 0,
-  brightness: 45, octave: 0, hold: 80, release: 160, output: 0, root: 0, scale: 0, notes: 4095 });
+  brightness: 45, octave: 0, hold: 80, release: 160, output: 0, root: 0, scale: 0, notes: 4095, anchor: 0, anchorWindow: 100 });
 export const PRESETS = [
   { name: 'Soft focus', description: 'Gentle correction. Your voice stays in front.', tone: [true, 16.25, 90, 0, 0, 45, 0, 80, 160] },
   { name: 'Hard line', description: 'Hard note lock for deliberate, stepped tuning.', tone: [true, 100, 5, 0, 1, 65, 0, 80, 160] },
@@ -14,7 +15,7 @@ export const PRESETS = [
 ];
 const keys = ['tune', 'amount', 'retune', 'mix', 'character', 'brightness', 'octave', 'hold', 'release'];
 const ranges = { amount: [0, 100], retune: [5, 300], mix: [0, 100], character: [0, 3], brightness: [0, 100],
-  octave: [-1, 1], hold: [0, 1000], release: [20, 1200], output: [-24, 6], root: [0, 11], scale: [0, 5], notes: [0, 4095] };
+  octave: [-1, 1], hold: [0, 1000], release: [20, 1200], output: [-24, 6], root: [0, 11], scale: [0, 5], notes: [0, 4095], anchor: [0, 2], anchorWindow: [40, 300] };
 export function normalizeSettings(source = {}) {
   const s = { ...DEFAULTS };
   if (!source || typeof source !== 'object') return s;
@@ -22,7 +23,7 @@ export function normalizeSettings(source = {}) {
   for (const [key, [low, high]] of Object.entries(ranges)) {
     if (typeof source[key] !== 'number' || !Number.isFinite(source[key])) continue;
     s[key] = Math.max(low, Math.min(high, source[key]));
-    if (['character', 'octave', 'root', 'scale', 'notes'].includes(key)) s[key] = Math.round(s[key]);
+    if (['character', 'octave', 'root', 'scale', 'notes', 'anchor'].includes(key)) s[key] = Math.round(s[key]);
   }
   return s;
 }
@@ -61,6 +62,7 @@ export function dspSettings(settings) {
   const pitch = { enabled: 0, semitones: 0, cents: 0, mix: 1,
     correctionEnabled: Number(s.tune), correctionAmount: response.depth, correctionSpeed: s.retune / 1000,
     correctionHardness: response.hardness,
+    correctionAnchor: s.anchor, correctionAnchorWindow: s.anchorWindow / 1000,
     ...Object.fromEntries(NOTES.map((_, n) => [`correctionNote${n}`, Number(Boolean(mask & (1 << n)))])) };
   const synth = { enabled: 1, mix: 1, wave: [2, 0, 3, 3][s.character], wave2: [3, 1, 2, 2][s.character],
     octave: s.octave, octave2: s.octave, detune: [4, 6, 9, 0][s.character], oscMix: [.35, .3, .25, .2][s.character],

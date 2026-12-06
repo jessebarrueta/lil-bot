@@ -18,6 +18,10 @@ localStorage. No microphone, account, API, or paid service is needed.
 - Tune intensity: 0–25% spans the old 0–100% correction depth; 25–100% adds
   faster retuning and a firmer note lock. At 100%, the control response is
   0.5 ms (not the total analysis/render latency). Key/scale and custom notes remain available.
+- Browser pitch target modes: Follow pitch (the existing behavior), Anchor early
+  note, and Anchor + allow runs. An adjustable Opening window (40–300 ms,
+  initially 100 ms) selects a target from the median opening voiced pitch.
+  Anchoring settings survive preset changes and default off for saved sounds.
 - Two oscillators with Soft/Reed/Glass/Deep characters, synth/voice blend,
   brightness, octave, Note hold (0–1,000 ms), Release (20–1,200 ms) and output level.
 - Input/target note display, waveform, seek, loop and original comparison.
@@ -58,12 +62,34 @@ Tuning at high intensity also holds correction briefly through detector gaps.
 Synth release outside the source duration is trimmed; leave silence at the end
 of the source if you want the full tail retained.
 
+## Anchoring a drifting vocal
+
+In Tune, select **Pitch target → Anchor early note** and start with the 100 ms
+Opening window. The input detector continues following the actual vocal, but
+the correction destination stays on the opening note. This corrects a falling
+or rising tail instead of snapping that tail to another scale note; the synth
+receives that same corrected voice. Shorten the window if your scoop happens
+early; lengthen it if the initial pitch is unstable.
+
+This is sound-based phrase detection, not recognition of words or their literal
+first half. A 60 ms unvoiced detector gap reacquires the next opening; shorter
+dropouts retain the anchor. A jump more than six semitones from the target
+reacquires too, keeping correction within the existing shifter range. Connected
+syllables without a break can share one anchor. **Anchor + allow runs** accepts
+a new note after about 180 ms of stable pitch, unless it is a quiet tail.
+Intent cannot be inferred perfectly: strict anchoring can flatten intended
+melody changes, while runs mode may follow a long, steady unintended slide.
+Use Follow pitch for expressive runs that should remain free.
+
+This new target-selection control is currently in the browser Studio. The
+native plug-in still has the previous target-selection behavior.
+
 Saved v1 settings migrate to v2 with amount divided by four and the original
 0 ms hold / 45 ms release. Existing settings therefore retain their previous
 intensity; selecting a new factory preset loads the expanded controls.
 
-The browser JS and native C++ engines are separate implementations with matched
-controls, not bit-identical audio. Formants are not preserved. Large tuning
+The browser JS and native C++ engines are separate implementations, not
+bit-identical audio. Formants are not preserved. Large tuning
 shifts can change vowel timbre; consonants and expressive/noisy singing still
 need listening evaluation on real recordings. Use one dry voice, not a full
 mix, harmonies, or reverb-heavy stems. This alpha does not offer live mic
@@ -78,6 +104,9 @@ release, dry stereo alignment at 44.1/48/96 kHz, key-preserving presets, custom
 notes, sample-accurate duration, PCM layout, clipping indication, cancellation
 and replacement of an in-flight worker source. `npm run test:amp` covers the
 shared guitar engines and their existing browser integration.
+Anchoring tests include actual rendered downward drift at 44.1/48/96 kHz,
+initial pitch errors, silence and brief dropouts, deliberate legato changes,
+scale/bypass resets, downstream synth pitch, and both modes on the real demo.
 
 For UI checks, load the featured vocal; play, compare, seek, loop, switch presets,
 edit notes while rendering, then download. Re-import that WAV to exercise the

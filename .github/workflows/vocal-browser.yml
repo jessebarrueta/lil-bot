@@ -4,12 +4,14 @@ on:
     paths:
       - 'dist/amps/vocals/**'
       - 'dist/amps/playground/*-dsp.js'
+      - 'dist/amps/playground/note-anchor.js'
       - 'scripts/vocal-studio.test.mjs'
       - '.github/workflows/vocal-browser.yml'
   pull_request:
     paths:
       - 'dist/amps/vocals/**'
       - 'dist/amps/playground/*-dsp.js'
+      - 'dist/amps/playground/note-anchor.js'
       - 'scripts/vocal-studio.test.mjs'
       - '.github/workflows/vocal-browser.yml'
   workflow_dispatch:
