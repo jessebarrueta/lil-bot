@@ -237,6 +237,40 @@ export class AmpAudio {
     this._sourceAbort = null;
     this._loadingSource = false;
     this._sourceError = null;
+    // UI telemetry is transient; it never enters getState(), presets, or files.
+    this._pitchMonitorSide = null;
+  }
+
+  setPitchMonitorSide(side) {
+    this._pitchMonitorSide = side === 'a' || side === 'b' ? side : null;
+    this._syncPitchMonitors();
+  }
+
+  _syncPitchMonitors() {
+    const running = !this._disposed && this.playing && !this.bypass && this.context?.state === 'running';
+    for (const bank of this._banks) for (const side of ['a', 'b']) {
+      const chain = bank[side];
+      if (!chain.pitch) continue;
+      const enabled = Boolean(running && bank === this._bank && !bank.disposed
+        && this._pitchMonitorSide === side && (side === 'a' || this.mode !== 'single'));
+      if (enabled === Boolean(chain.pitchMonitorEnabled)) continue;
+      chain.pitchMonitorEnabled = enabled;
+      chain.pitchReading = null;
+      chain.pitchMonitorEpoch = (chain.pitchMonitorEpoch || 0) + 1;
+      chain.pitch.port.postMessage({ type: 'pitch-monitor', enabled, epoch: chain.pitchMonitorEpoch });
+    }
+  }
+
+  getPitchReading(side) {
+    const chain = this._bank?.[side === 'b' ? 'b' : 'a'];
+    const reading = chain?.pitchReading;
+    if (!chain?.pitchMonitorEnabled || !reading || !this.playing || this.bypass
+      || this.context?.state !== 'running' || performance.now() - reading.receivedAt > 250
+      || this.context.currentTime - reading.audioTime > 0.25) return null;
+    const settings = chain.settings;
+    const targetNote = correctionActive(settings) && settings.pitchMix > 1e-7
+      && settings.correctionNotes[reading.targetNote % 12] ? reading.targetNote : -1;
+    return { frequency: reading.frequency, confidence: reading.confidence, targetNote };
   }
 
   _ensureContext() {
@@ -335,6 +369,19 @@ export class AmpAudio {
         bank.nodes.push(processor);
         for (const parameter of processor.parameters.values()) bank.parameters.add(parameter);
         chain[id] = processor;
+        if (id === 'pitch') processor.port.onmessage = event => {
+          const value = event.data;
+          if (bank.disposed || bank !== this._bank || !chain.pitchMonitorEnabled
+            || value?.type !== 'pitch-reading' || value.epoch !== chain.pitchMonitorEpoch) return;
+          const valid = Number.isFinite(value.frequency) && value.frequency >= 65 && value.frequency <= 1400
+            && Number.isFinite(value.confidence) && value.confidence >= 0.92 && value.confidence <= 1
+            && Number.isFinite(value.audioTime);
+          chain.pitchReading = valid ? {
+            frequency: value.frequency, confidence: value.confidence, audioTime: value.audioTime,
+            targetNote: Number.isInteger(value.targetNote) && value.targetNote >= 0 && value.targetNote <= 127 ? value.targetNote : -1,
+            receivedAt: performance.now(),
+          } : null;
+        };
         chain.stages[id].input.connect(processor);
         // A separate analysis-only input never rejoins the audible signal path.
         // Taking it at the bank input also avoids a feedback cycle on reorders.
@@ -439,6 +486,7 @@ export class AmpAudio {
     this._gate = this._chainA.gate;
     this._compressor = this._chainA.compressor;
     this._compressorMakeup = this._chainA.compressorMakeup;
+    this._syncPitchMonitors();
   }
 
   _discardBank(bank) {
@@ -451,6 +499,7 @@ export class AmpAudio {
       // Returning true keeps an AudioWorklet alive even after disconnect. Tell
       // each retired processor to terminate before releasing its message port.
       node.port?.postMessage({ type: 'dispose' });
+      if (node.port) node.port.onmessage = null;
       node.port?.close();
       try { node.disconnect(); } catch { /* Already detached. */ }
     }
@@ -797,6 +846,7 @@ export class AmpAudio {
     source.start(now, this._offset);
     this._node = { source, gate };
     this.playing = true;
+    this._syncPitchMonitors();
     smooth(this._transport.gain, 1, now, 0.012);
     return true;
   }
@@ -813,6 +863,7 @@ export class AmpAudio {
     const now = this.context.currentTime;
     if (this.playing) this._offset = this._position();
     this.playing = false;
+    this._syncPitchMonitors();
     if (this._node) {
       const { source, gate } = this._node;
       hold(gate.gain, now);
@@ -1019,6 +1070,7 @@ export class AmpAudio {
     this.cancelQueued();
     this.bypass = Boolean(value);
     if (this.context) this._applyBypass(this.bypass);
+    this._syncPitchMonitors();
   }
 
   setVolume(value) {

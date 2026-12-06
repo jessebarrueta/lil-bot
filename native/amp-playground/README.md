@@ -1,6 +1,6 @@
 # Amp Playground — native plug-ins
 
-**Version 0.1.0-alpha.7 · ALPHA / PRE-RELEASE**
+**Version 0.1.0-alpha.8 · ALPHA / PRE-RELEASE**
 
 The native instrument from Enormous Brain's Amp Playground: two independent
 guitar effect chains, five editable presets with Single/Blend modes, a
@@ -106,6 +106,18 @@ selects allowed pitch classes from C through B in every octave; its keys
 change the allowed notes rather than play an instrument. All 12 notes start
 enabled, and correction itself starts off so existing sounds stay intact.
 Each side has independent settings in Blend; Single uses A and retains B.
+
+While audio plays, a **blue circle and key highlight** show the nearest
+incoming note; an **orange diamond** shows the allowed correction target.
+Input and target can share a key. The input marker stays visible when that
+key is excluded, and works with correction off, Amount at zero, or no notes
+allowed, so you can choose notes while listening. The readout includes the
+octave and follows audio entering that side's Pitch stage, including any
+effects before it. Target includes manual transposition; partial Amount may
+leave the actual result between the input and target. Silence, Clean, or
+stopped playback clears the markers. Monitoring runs only for a visible
+Studio Correction keyboard and changes no preset, automation, audio, or
+latency. The browser playground has the same input/target display.
 
 **Amount** sets how far the note moves toward the nearest allowed target.
 **Retune speed** ranges from 5 to 300 ms, with a 50 ms default; shorter times

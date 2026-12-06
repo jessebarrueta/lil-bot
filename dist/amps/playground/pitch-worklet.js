@@ -19,8 +19,19 @@ class AmpPitchShiftProcessor extends AudioWorkletProcessor {
     this.shifter = new PitchShifter(sampleRate);
     this.empty = [];
     this.disposed = false;
+    this.monitorEnabled = false;
+    this.monitorEpoch = 0;
+    this.monitorFrames = 0;
     this.port.onmessage = event => {
-      if (event.data?.type !== 'dispose' || this.disposed) return;
+      if (this.disposed) return;
+      if (event.data?.type === 'pitch-monitor') {
+        this.monitorEnabled = event.data.enabled === true;
+        this.monitorEpoch = event.data.epoch;
+        this.monitorFrames = 0;
+        this.shifter.setMonitorEnabled(this.monitorEnabled);
+        return;
+      }
+      if (event.data?.type !== 'dispose') return;
       this.disposed = true;
       this.port.onmessage = null;
       this.port.close();
@@ -33,6 +44,16 @@ class AmpPitchShiftProcessor extends AudioWorkletProcessor {
       return false;
     }
     this.shifter.process(inputs[0] || this.empty, outputs[0] || this.empty, parameters);
+    if (this.monitorEnabled) {
+      const frames = outputs[0]?.[0]?.length || 0;
+      this.monitorFrames += frames;
+      // Read-only telemetry stays outside the per-sample loop, at most 20 Hz.
+      if (this.monitorFrames >= sampleRate / 20) {
+        this.monitorFrames %= sampleRate / 20;
+        this.port.postMessage({ type: 'pitch-reading', epoch: this.monitorEpoch,
+          audioTime: currentTime + frames / sampleRate, ...this.shifter.pitchReading() });
+      }
+    }
     return true;
   }
 }

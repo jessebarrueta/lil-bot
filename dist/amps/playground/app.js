@@ -316,6 +316,7 @@ async function boot() {
 
   editor = createEffectEditor({
     getState: () => engine.getState(), onChange: changeEffect, onModel: changeModel,
+    onPitchMonitor: side => engine.setPitchMonitorSide(side), getPitchReading: side => engine.getPitchReading(side),
     onReset: side => { settleEditingSlot(); engine.resetEffectParameters(side); engine.setBypass(false); rememberEdits(); syncControls(); saveSettings(); setStatus(`Tone ${side.toUpperCase()} restored to its starting settings.`); },
     onPlay: togglePlayback,
     onSave: () => { selectPanel($('tab-presets')); $('preset-name').focus(); },
@@ -750,6 +751,7 @@ async function boot() {
       $(`panel-${tab.dataset.panel}`).hidden = !selected;
     });
     document.querySelector('.panel-scroll').scrollTop = 0;
+    editor.sync();
     if (focus) button.focus();
   }
   $('arrange-presets').addEventListener('click', () => selectPanel($('tab-presets'), true));
@@ -783,7 +785,7 @@ async function boot() {
   window.addEventListener('pagehide', event => {
     ++presetImportRequest; closeImportPreview(); $('import-preset-file').disabled = false;
     engine.pause(); cameraRequested = false; camera.stop();
-    if (!event.persisted) { disposed = true; cancelAnimationFrame(frameId); waveObserver.disconnect(); camera.dispose(); scene?.dispose(); engine.dispose(); }
+    if (!event.persisted) { disposed = true; cancelAnimationFrame(frameId); waveObserver.disconnect(); camera.dispose(); editor.dispose(); scene?.dispose(); engine.dispose(); }
   });
   window.addEventListener('pageshow', event => {
     if (event.persisted && !disposed) {

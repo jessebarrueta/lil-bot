@@ -6,10 +6,12 @@ const percent = value => `${Math.round(value * 100)}%`;
 const frequency = value => value >= 1000 ? `${Number((value / 1000).toFixed(2))} kHz` : `${Math.round(value)} Hz`;
 
 // One inline editor follows the selected preset tab; no detached sound state.
-export function createEffectEditor({ getState, onChange, onModel, onReset, onMorph, onPlay, onSave, onOrder }) {
+export function createEffectEditor({ getState, onChange, onModel, onReset, onMorph, onPlay, onSave, onOrder,
+  onPitchMonitor = () => {}, getPitchReading = () => null }) {
   const drawer = $('effect-editor');
   let side = 'a';
   let lastSignature = '';
+  let disposed = false;
   const sides = [...drawer.querySelectorAll('[data-editor-side]')];
   const inputs = [...drawer.querySelectorAll('[data-effect]')];
   const choices = [...drawer.querySelectorAll('[data-effect-choice]')];
@@ -27,6 +29,12 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
     button.textContent = name;
     button.setAttribute('aria-label', name.replace('♯', ' sharp'));
     button.setAttribute('aria-pressed', 'true');
+    for (const kind of ['input', 'target']) {
+      const marker = document.createElement('i');
+      marker.className = `pitch-${kind}-marker`;
+      marker.setAttribute('aria-hidden', 'true');
+      button.append(marker);
+    }
     button.addEventListener('click', () => {
       const notes = [...values(getState()).correctionNotes];
       notes[note] = !notes[note];
@@ -110,6 +118,27 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
     }
     text($('editor-play'), state.loadingSource ? 'Loading…' : state.playing ? 'Pause riff' : 'Play riff');
     $('editor-play').disabled = state.loadingSource || $('play-toggle').disabled;
+    let visible = !disposed && !document.hidden;
+    for (let parent = drawer; parent; parent = parent.parentElement) if (parent.hidden) visible = false;
+    const listening = visible && state.playing && !state.bypass;
+    onPitchMonitor(listening ? side : null);
+    const reading = listening ? getPitchReading(side) : null;
+    const input = reading && Number.isFinite(reading.frequency) && reading.frequency >= 65
+      && reading.frequency <= 1400 && reading.confidence >= 0.92
+      ? Math.round(69 + 12 * Math.log2(reading.frequency / 440)) : -1;
+    const target = input >= 0 && Number.isInteger(reading.targetNote) && reading.targetNote >= 0
+      && reading.targetNote <= 127 && effect.correctionEnabled && effect.correctionAmount > 0
+      && effect.pitchMix > 0 && effect.correctionNotes[reading.targetNote % 12] ? reading.targetNote : -1;
+    const noteName = note => note < 0 ? '—' : `${CORRECTION_NOTES[note % 12]}${Math.floor(note / 12) - 1}`;
+    noteKeys.forEach((button, note) => {
+      button.dataset.input = String(input >= 0 && input % 12 === note);
+      button.dataset.target = String(target >= 0 && target % 12 === note);
+    });
+    text($('correction-input-note'), `Input ${noteName(input)}`);
+    text($('correction-target-note'), `Target ${noteName(target)}`);
+    text($('correction-monitor-state'), input >= 0 ? 'Input is the nearest note entering this Pitch stage.'
+      : state.bypass ? 'Leave Clean comparison to follow the Pitch stage.'
+      : listening ? 'Listening for a clear single note…' : 'Play audio to see its nearest note. Correction can stay off.');
   }
 
   function open(nextSide) {
@@ -160,5 +189,5 @@ export function createEffectEditor({ getState, onChange, onModel, onReset, onMor
     });
     knob.addEventListener('dblclick', () => onChange(side, { [key]: effectDefaults(model(getState()))[key] }));
   }
-  return { open, sync };
+  return { open, sync, dispose() { disposed = true; onPitchMonitor(null); } };
 }

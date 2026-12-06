@@ -328,7 +328,7 @@ class PitchCorrection {
     double frequency = 0, confidence = 0, candidateFrequency = 0, previousFrequency = 0, detectedMidi = 0;
     double amount = 1, speed = .05, retuneCoefficient = 0, releaseCoefficient = 0, shift = 0, targetShift = 0, previousTranspose = 0;
     unsigned allowed = 4095;
-    bool enabled = false, tracking = false, targetDirty = true;
+    bool enabled = false, monitorEnabled = false, tracking = false, targetDirty = true;
 
     void resetDetector() noexcept {
         ring.reset(); write = collected = decimationIndex = 0; hopRemaining = 128;
@@ -426,7 +426,13 @@ public:
         energyCoefficient = coefficient(.018, rate); releaseCoefficient = coefficient(.012, rate);
         retuneCoefficient = coefficient(speed, rate); reset();
     }
-    void reset() noexcept { resetDetector(); shift = targetShift = 0; tracking = armed(); }
+    void reset() noexcept { resetDetector(); shift = targetShift = 0; tracking = armed() || monitorEnabled; }
+    void setMonitorEnabled(bool value) noexcept {
+        if (monitorEnabled == value) return;
+        monitorEnabled = value;
+        // Closing the keyboard must not disturb correction that is still audible.
+        if (!armed() && !monitorEnabled) { resetDetector(); tracking = false; targetShift = 0; }
+    }
     void parameters(const Values& values, int side, bool initial) noexcept {
         const bool previousEnabled = enabled; const double previousAmount = amount; const unsigned previousAllowed = allowed;
         enabled = values[correctionIndex(side, CorrectionEnabled)] >= .5f;
@@ -441,9 +447,13 @@ public:
     }
     bool armed() const noexcept { return enabled && amount > 1e-8 && allowed != 0; }
     bool hasPitch() const noexcept { return armed() && frequency > 0 && confidence >= .92; }
+    PitchReading reading() const noexcept {
+        if (!tracking || frequency <= 0 || confidence < .92) return {};
+        return { static_cast<float>(frequency), static_cast<float>(confidence), hasPitch() ? lockedNote : -1 };
+    }
     double process(Stereo input, double transposeSemitones) noexcept {
-        const bool nowTracking = armed();
-        if (nowTracking && !tracking) resetDetector();
+        const bool nowTracking = armed() || monitorEnabled;
+        if (nowTracking != tracking) resetDetector();
         tracking = nowTracking;
         if (!tracking) { shift = follow(shift, 0, releaseCoefficient); if (std::abs(shift) < 1e-9) shift = 0; return shift; }
         channelEnergy[0] = follow(channelEnergy[0], input.l * input.l, energyCoefficient);
@@ -553,6 +563,12 @@ public:
     void reset() noexcept { for (auto& c : channels) c.reset(); correction.reset(); write = read = 0; hopRemaining = hop; warmRemaining = 0; activation = 0; active = initialized = false; mix = targetMix; ratio = targetRatio; }
     int latency() const noexcept { return size; }
     bool correctionArmed() const noexcept { return correction.armed(); }
+    void setMonitorEnabled(bool enabled) noexcept { correction.setMonitorEnabled(enabled); }
+    PitchReading reading() const noexcept {
+        auto result = correction.reading();
+        if (processedMix <= 1e-7) result.targetNote = -1;
+        return result;
+    }
     double soundingRatio() const noexcept { return ratio; }
     void parameters(const Values& v, int side, bool initial) noexcept {
         correction.parameters(v, side, initial);
@@ -713,6 +729,8 @@ public:
     int latency() const noexcept { return mode == Mode::Studio ? pitch.latency() : 0; }
     float frequency() const noexcept { return synth.getFrequency(); }
     float confidence() const noexcept { return synth.getConfidence(); }
+    void setPitchMonitorEnabled(bool enabled) noexcept { pitch.setMonitorEnabled(mode == Mode::Studio && enabled); }
+    PitchReading pitchReading() const noexcept { return mode == Mode::Studio ? pitch.reading() : PitchReading {}; }
 };
 
 struct Bank {
@@ -732,6 +750,7 @@ struct Engine::Impl {
     Mode mode = Mode::Live;
     bool prepared = false, firstProcess = true;
     std::array<Bank, 2> banks;
+    std::array<bool, 2> pitchMonitorEnabled {};
     int active = 0, fadeRemaining = 0, fadeLength = 576, warmRemaining = 0;
     Snapshot pendingSnapshot;
     bool hasPendingSnapshot = false;
@@ -763,7 +782,10 @@ void Engine::prepare(double sr, int maximumBlockSize, Mode mode) {
     (void) maximumBlockSize; // Processing is sample-streaming; no block-size assumption.
     impl->rate = std::isfinite(sr) ? std::clamp(sr, 8000.0, 192000.0) : 48000;
     impl->mode = mode;
-    for (auto& bank : impl->banks) bank.prepare(impl->rate, mode);
+    for (auto& bank : impl->banks) {
+        bank.prepare(impl->rate, mode);
+        for (int side = 0; side < 2; ++side) bank.chains[side].setPitchMonitorEnabled(impl->pitchMonitorEnabled[side]);
+    }
     impl->latency = impl->banks[0].chains[0].latency();
     for (auto& d : impl->dryDelay) d.prepare(static_cast<std::size_t>(std::max(1, impl->latency)));
     impl->fadeLength = std::max(1, static_cast<int>(std::round(.012 * impl->rate)));
@@ -837,5 +859,14 @@ void Engine::process(float* const* channels, int numChannels, int numSamples, do
 int Engine::latencySamples() const noexcept { return impl->latency; }
 float Engine::trackingFrequency(int side) const noexcept { return impl->banks[impl->active].chains[static_cast<std::size_t>(std::clamp(side, 0, 1))].frequency(); }
 float Engine::trackingConfidence(int side) const noexcept { return impl->banks[impl->active].chains[static_cast<std::size_t>(std::clamp(side, 0, 1))].confidence(); }
+void Engine::setPitchMonitorEnabled(int side, bool enabled) noexcept {
+    if (side < 0 || side > 1) return;
+    impl->pitchMonitorEnabled[side] = enabled;
+    for (auto& bank : impl->banks) bank.chains[side].setPitchMonitorEnabled(enabled);
+}
+PitchReading Engine::pitchReading(int side) const noexcept {
+    if (!impl->prepared || side < 0 || side > 1) return {};
+    return impl->banks[impl->active].chains[side].pitchReading();
+}
 
 } // namespace amp

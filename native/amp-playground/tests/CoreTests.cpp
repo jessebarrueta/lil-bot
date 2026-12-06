@@ -52,6 +52,13 @@ Audio tones(double sr, double seconds, double first, double second = 0, double a
     for (std::size_t i = 0; i < n; ++i) { const double t = static_cast<double>(i) / sr; const auto value = static_cast<float>(amplitude * (std::sin(2*pi*first*t) + (second > 0 ? .7 * std::sin(2*pi*second*t) : 0))); x[0][i] = x[1][i] = value; }
     return x;
 }
+void processAudio(Engine& engine, Audio& input, int block = 64) {
+    for (std::size_t at = 0; at < input[0].size(); at += static_cast<std::size_t>(block)) {
+        const int n = static_cast<int>(std::min(static_cast<std::size_t>(block), input[0].size() - at));
+        float* channels[] {input[0].data() + at, input[1].data() + at};
+        engine.process(channels, 2, n, 120);
+    }
+}
 Audio render(Audio input, const Values& values, Mode mode = Mode::Live, double sr = 48000, int block = 64, Order order = defaultOrder) {
     Engine engine; engine.prepare(sr, block, mode); engine.setParameters(values); engine.setOrder(order); engine.reset();
     for (std::size_t at = 0; at < input[0].size(); at += static_cast<std::size_t>(block)) {
@@ -425,6 +432,152 @@ int main(int argc, char** argv) {
         const auto low = render(tones(48000, 1.5, midiFrequency(40.3)), values, Mode::Studio, 48000, 64, order);
         requireTuned(low, 48000, midiFrequency(28), "corrected low-E octave synth");
     });
+    test("Studio pitch monitoring observes bypassed correction without changing audio", [] {
+        const double inputFrequency = midiFrequency(69.3);
+        const auto source = tones(48000, .35, inputFrequency);
+        for (int bypass = 0; bypass < 4; ++bypass) for (bool manual : { false, true }) {
+            auto values = correctionValues();
+            for (int side = 0; side < 2; ++side) {
+                values[sideIndex(side, PitchEnabled)] = manual ? 1.f : 0.f;
+                values[sideIndex(side, PitchSemitones)] = 7;
+                if (bypass == 0) values[correctionIndex(side, CorrectionEnabled)] = 0;
+                if (bypass == 1) values[correctionIndex(side, CorrectionAmount)] = 0;
+                if (bypass == 2) allowNotes(values, side, 0);
+                if (bypass == 3) values[sideIndex(side, PitchMix)] = 0;
+            }
+            const auto expected = render(source, values, Mode::Studio);
+            Engine engine; engine.prepare(48000, 64, Mode::Studio); engine.setParameters(values); engine.reset();
+            auto actual = source;
+            const auto allocations = renderingAllocations.load(); rendering = true;
+            engine.setPitchMonitorEnabled(0, true); engine.setPitchMonitorEnabled(1, true);
+            processAudio(engine, actual); rendering = false;
+            require(renderingAllocations.load() == allocations, "monitor-only analysis allocated on the audio thread");
+            for (int side = 0; side < 2; ++side) {
+                const auto reading = engine.pitchReading(side);
+                require(reading.frequency > 0 && std::abs(cents(reading.frequency, inputFrequency)) < 5,
+                        "monitor could not report input with bypassed correction");
+                require(reading.confidence >= .92f && reading.targetNote == -1,
+                        "bypassed correction published a target or unqualified input");
+                require(delta(actual[side], expected[side]) == 0,
+                        "monitoring changed the bypassed or manually transposed waveform");
+            }
+            require(engine.latencySamples() == 2048, "monitoring changed Studio latency");
+        }
+    });
+    test("pitch readings separate actual input from independent allowed MIDI targets", [] {
+        const double inputFrequency = midiFrequency(69.3);
+        auto values = correctionValues(); values[sideIndex(0, PitchEnabled)] = 1;
+        values[sideIndex(0, PitchSemitones)] = 12; allowNotes(values, 1, 1u << 0);
+        Engine engine; engine.prepare(48000, 64, Mode::Studio); engine.setParameters(values); engine.reset();
+        auto source = tones(48000, .35, inputFrequency); processAudio(engine, source);
+        // Correction must still publish its own qualified detector result when
+        // the UI monitor has never been enabled.
+        for (int side = 0; side < 2; ++side) {
+            const auto reading = engine.pitchReading(side);
+            require(reading.frequency > 0 && std::abs(cents(reading.frequency, inputFrequency)) < 5,
+                    "reading reported output pitch rather than Pitch-stage input");
+            require(reading.targetNote == (side == 0 ? 81 : 72), "A/B target or manual-transpose target was incorrect");
+        }
+        allowNotes(values, 0, 4095u & ~(1u << 9)); engine.setParameters(values);
+        source = tones(48000, .08, inputFrequency); processAudio(engine, source);
+        require(engine.pitchReading(0).targetNote == 82 && engine.pitchReading(1).targetNote == 72,
+                "excluding A failed to move its target to A# independently of the other side");
+        engine.setPitchMonitorEnabled(0, true); allowNotes(values, 0, 0); engine.setParameters(values);
+        source = tones(48000, .08, inputFrequency); processAudio(engine, source);
+        require(engine.pitchReading(0).frequency > 0 && engine.pitchReading(0).targetNote == -1,
+                "empty keyboard lost the detected input or retained a correction target");
+        require(engine.pitchReading(1).targetNote == 72, "monitor-only side altered the other target");
+    });
+    test("opening and closing the pitch monitor leaves active correction unchanged", [] {
+        const auto values = correctionValues(); const auto source = tones(48000, .6, midiFrequency(57.34));
+        const auto expected = render(source, values, Mode::Studio);
+        auto actual = source; Engine engine; engine.prepare(48000, 64, Mode::Studio); engine.setParameters(values); engine.reset();
+        for (std::size_t at = 0; at < actual[0].size(); at += 64) {
+            const bool visible = (at / 4096) % 2 == 0;
+            engine.setPitchMonitorEnabled(0, visible); engine.setPitchMonitorEnabled(1, !visible);
+            float* channels[] { actual[0].data() + at, actual[1].data() + at };
+            engine.process(channels, 2, static_cast<int>(std::min<std::size_t>(64, actual[0].size() - at)), 120);
+        }
+        require(delta(actual[0], expected[0]) == 0 && delta(actual[1], expected[1]) == 0,
+                "monitor visibility disturbed correction tracking or audio");
+        require(engine.pitchReading(0).targetNote == 57 && engine.pitchReading(1).targetNote == 57,
+                "monitor visibility reset active correction");
+    });
+    test("pitch monitors survive resets and both recall banks but remain Studio-only", [] {
+        Engine engine; engine.setPitchMonitorEnabled(0, true);
+        require(engine.pitchReading(0).frequency == 0 && engine.pitchReading(-1).targetNote == -1,
+                "unprepared or invalid monitor returned a reading");
+        const auto values = cleanValues();
+        const auto play = [&] {
+            auto source = tones(48000, .2, 440); processAudio(engine, source);
+            require(engine.pitchReading(0).frequency > 0 && std::abs(cents(engine.pitchReading(0).frequency, 440)) < 5,
+                    "enabled monitor was lost across lifecycle or recall");
+            require(engine.pitchReading(1).frequency == 0, "disabled side started monitoring");
+        };
+        engine.prepare(48000, 64, Mode::Studio); engine.setParameters(values); engine.reset(); play();
+        engine.setPitchMonitorEnabled(0, false);
+        require(engine.pitchReading(0).frequency == 0, "closing inactive correction left a stale input");
+        engine.setPitchMonitorEnabled(0, true); play();
+        engine.reset(); require(engine.pitchReading(0).frequency == 0, "reset left a stale pitch reading"); play();
+        engine.applySnapshot({ values, defaultOrder });
+        require(engine.pitchReading(0).frequency == 0, "new recall exposed an old bank's reading");
+        auto another = values; another[sideIndex(0, ToneCutoff)] = 5000;
+        engine.applySnapshot({ another, defaultOrder }); play();
+        engine.applySnapshot({ values, defaultOrder }); play();
+        engine.setPitchMonitorEnabled(-1, false); engine.setPitchMonitorEnabled(2, true);
+        require(engine.pitchReading(2).frequency == 0, "invalid side returned another side's data");
+        engine.prepare(48000, 64, Mode::Live); engine.setParameters(values); engine.reset();
+        auto live = tones(48000, .2, 440); const auto expected = render(live, values, Mode::Live); processAudio(engine, live);
+        require(engine.latencySamples() == 0 && engine.pitchReading(0).frequency == 0 && engine.pitchReading(0).targetNote == -1,
+                "monitoring enabled analysis or latency in Live");
+        require(delta(live[0], expected[0]) == 0 && delta(live[1], expected[1]) == 0, "monitoring changed Live audio");
+        engine.prepare(48000, 64, Mode::Studio); engine.setParameters(values); engine.reset(); play();
+    });
+    test("pitch monitor clears silence and rejects noise or nonfinite input", [] {
+        Engine engine; engine.prepare(48000, 64, Mode::Studio); engine.setParameters(cleanValues()); engine.reset();
+        engine.setPitchMonitorEnabled(0, true);
+        const auto requireEmpty = [&] {
+            const auto reading = engine.pitchReading(0);
+            require(reading.frequency == 0 && reading.confidence == 0 && reading.targetNote == -1,
+                    "unqualified audio left a highlighted input or target");
+        };
+        auto voiced = tones(48000, .2, 440); processAudio(engine, voiced);
+        require(engine.pitchReading(0).frequency > 0, "voiced precondition did not acquire");
+        Audio silence { std::vector<float>(9600), std::vector<float>(9600) }; processAudio(engine, silence); requireEmpty();
+        auto quiet = tones(48000, .2, 440, 0, .0001); processAudio(engine, quiet); requireEmpty();
+        unsigned random = 12345; Audio noise { std::vector<float>(9600), std::vector<float>(9600) };
+        for (std::size_t i = 0; i < noise[0].size(); ++i) {
+            random = random * 1664525u + 1013904223u;
+            noise[0][i] = noise[1][i] = static_cast<float>((static_cast<double>(random) / 4294967296.0 - .5) * .3);
+        }
+        processAudio(engine, noise); requireEmpty();
+        Audio invalid { std::vector<float>(9600, std::numeric_limits<float>::quiet_NaN()),
+                        std::vector<float>(9600, std::numeric_limits<float>::infinity()) };
+        processAudio(engine, invalid); requireEmpty();
+    });
+    test("pitch monitor follows each Pitch-stage input and handles stereo rates and block sizes", [] {
+        auto values = synthValues(); values[sideIndex(0, SynthOctave)] = 1; values[sideIndex(1, SynthOctave)] = 0;
+        Engine synth; synth.prepare(48000, 64, Mode::Studio); synth.setParameters(values); synth.reset();
+        synth.setPitchMonitorEnabled(0, true); synth.setPitchMonitorEnabled(1, true);
+        auto source = tones(48000, .5, 220); processAudio(synth, source);
+        require(std::abs(cents(synth.pitchReading(0).frequency, 440)) < 5
+                && std::abs(cents(synth.pitchReading(1).frequency, 220)) < 5,
+                "A/B monitors read the raw plugin input instead of their own Pitch-stage audio");
+        for (double rate : { 44100., 48000., 96000. }) for (int block : { 33, 137 }) for (bool rightOnly : { false, true }) {
+            Engine engine; engine.prepare(rate, block, Mode::Studio); engine.setParameters(cleanValues()); engine.reset();
+            engine.setPitchMonitorEnabled(0, true);
+            auto audio = tones(rate, .2, midiFrequency(64.27));
+            for (std::size_t i = 0; i < audio[0].size(); ++i) {
+                if (rightOnly) audio[0][i] = 0;
+                else audio[1][i] = -audio[0][i];
+            }
+            processAudio(engine, audio, block);
+            const auto reading = engine.pitchReading(0);
+            require(reading.frequency > 0 && std::abs(cents(reading.frequency, midiFrequency(64.27))) < 5,
+                    "right-only or anti-phase input lost its pitch at a supported rate/block size");
+            require(reading.confidence >= .92f && reading.targetNote == -1, "monitor-only stereo input published a target");
+        }
+    });
     test("arbitrary stereo input and invalid values remain finite and bounded", [] {
         auto v=defaultValues(); for(std::size_t i=0;i<v.size();++i) v[i]=i%3==0?std::numeric_limits<float>::quiet_NaN():(i%3==1?1e20f:-1e20f);
         auto x=tones(48000,.3,70,4000,100); for(std::size_t i=0;i<x[0].size();i+=997) x[0][i]=std::numeric_limits<float>::infinity();
@@ -438,9 +591,10 @@ int main(int argc, char** argv) {
         for(int block=0;block<600;++block) {
             for(int i=0;i<128;++i) left[static_cast<std::size_t>(i)]=right[static_cast<std::size_t>(i)]=static_cast<float>(.1*std::sin(2*pi*220*(block*128+i)/96000));
             rendering=true; if(block%7==0) { v[Morph]=static_cast<float>((block%100)/100.0); allowNotes(v, 0, block % 14 == 0 ? 4095u : 1u << 9); v[correctionIndex(1, CorrectionSpeed)] = block % 14 == 0 ? .005f : .3f; e.setParameters(v); }
+            e.setPitchMonitorEnabled(0, block % 31 < 16); e.setPitchMonitorEnabled(1, block % 17 < 9);
             if(block%13==0) { auto o=defaultOrder; std::rotate(o.begin(),o.begin()+((block/13)%8),o.end()); e.setOrder(o); }
             if(block%29==0) { Snapshot s{v,defaultOrder}; e.applySnapshot(s); }
-            e.process(p,2,128); rendering=false;
+            e.process(p,2,128); const auto reading = e.pitchReading(block % 2); (void) reading; rendering=false;
         }
         require(renderingAllocations.load()==initial,"audio path allocated memory");
     });

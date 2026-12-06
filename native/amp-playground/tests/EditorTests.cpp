@@ -209,7 +209,7 @@ static void verifyPresets(AmpAudioProcessor& processor, juce::AudioProcessorEdit
               "Rename current changed an audio parameter");
     diagnostic->onClick();
     const auto report = juce::SystemClipboard::getTextFromClipboard();
-    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.7")
+    check(report.contains("Amp Playground diagnostic report") && report.contains("0.1.0-alpha.8")
         && report.contains("Maximum block: 64 samples"), "Diagnostic action did not copy the native report");
     check(!report.contains("Stage 123") && !report.contains("http://") && !report.contains("token"),
           "Diagnostic clipboard report exposed sound or session details");
@@ -495,6 +495,11 @@ static void verifyPitchCorrection(AmpAudioProcessor& processor, juce::AudioProce
                 auto* resetNotes = find<juce::TextButton>(editor, side == 0 ? "A All notes" : "B All notes");
                 check(noteStatus && resetNotes && keyboard->getLocalBounds().contains(noteStatus->getBounds())
                     && keyboard->getLocalBounds().contains(resetNotes->getBounds()), "Allowed-note help or reset button is clipped");
+                auto* readout = find<juce::Component>(editor, side == 0 ? "A Live pitch readout" : "B Live pitch readout");
+                check(readout && readout->isShowing() == processor.isStudio(), "Pitch readout has the wrong product availability");
+                if (processor.isStudio())
+                    check(keyboard->getLocalBounds().contains(readout->getBounds()) && !readout->getBounds().intersects(noteStatus->getBounds()),
+                          "Live pitch readout overlaps the allowed-note status or leaves the keyboard");
                 for (int pitchClass = 0; pitchClass < 12; ++pitchClass) {
                     auto* key = note(side, pitchClass);
                     check(keyboard->getLocalBounds().contains(key->getBounds()) && key->getWidth() >= 21 && key->getHeight() >= 36,
@@ -503,7 +508,9 @@ static void verifyPitchCorrection(AmpAudioProcessor& processor, juce::AudioProce
                     const auto target = editor.getLocalPoint(key, juce::Point<int>(key->getWidth() / 2,
                         white ? key->getHeight() - 9 : key->getHeight() / 2));
                     check(editor.getComponentAt(target) == key && !key->getBounds().intersects(noteStatus->getBounds())
-                        && !key->getBounds().intersects(resetNotes->getBounds()), "A note hitbox overlaps status, reset or another control");
+                        && !key->getBounds().intersects(resetNotes->getBounds())
+                        && (!processor.isStudio() || !key->getBounds().intersects(readout->getBounds())),
+                          "A note hitbox overlaps status, reset, readout or another control");
                 }
                 for (auto parameter : { amp::CorrectionEnabled, amp::CorrectionAmount, amp::CorrectionSpeed }) {
                     const auto& spec = amp::parameterSpecs()[amp::correctionIndex(side, parameter)];
@@ -532,6 +539,218 @@ static void verifyPitchCorrection(AmpAudioProcessor& processor, juce::AudioProce
     selectPage(editor, "Effects");
     check(!keyboardA->isShowing() && !keyboardB->isShowing() && !correctionView->isShowing(), "Pitch controls remained on another effects page");
     std::cout << "PASS: native white/black note clicks, host gestures, A/B and tab isolation, automation, All notes, empty selection, DAW restore, shared mix, Studio availability, number entry and minimum keyboard layouts ("
+              << checkCount - firstCheck << " assertions)\n";
+}
+
+static void verifyPitchMonitoring(AmpAudioProcessor& processor, juce::AudioProcessorEditor& editor) {
+    const auto firstCheck = checkCount;
+    processor.recallFactoryPreset(0);
+    processor.storeSlot(0);
+    slotButton(editor, 1)->onClick();
+    textButton(editor, "Blend")->onClick();
+    selectPage(editor, "Pitch / tune");
+    auto* correctionA = find<juce::TextButton>(editor, "A Correction controls");
+    auto* transposeA = find<juce::TextButton>(editor, "A Transpose controls");
+    correctionA->onClick();
+    auto* input = find<juce::Label>(editor, "A Pitch input");
+    auto* target = find<juce::Label>(editor, "A Pitch target");
+    auto* inputB = find<juce::Label>(editor, "B Pitch input");
+    check(input && target && inputB, "Live pitch labels are missing");
+    auto set = [&](const char* id, float v) {
+        auto* parameter = processor.parameters.getParameter(id);
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(v));
+    };
+    auto note = [&](int side, int pc) {
+        return find<juce::ToggleButton>(editor, amp::parameterSpecs()[amp::correctionNoteIndex(side, pc)].name);
+    };
+    auto refreshUi = [] {
+        // TimerThread advances JUCE countdowns separately from synchronous
+        // dispatch. Observe a newly registered 50 ms timer, which follows the
+        // already registered 20 Hz editor, rather than assuming one sleep did
+        // the work. Keep the one real event loop for native keyboard dispatch.
+        class DispatchBarrier final : private juce::Timer {
+        public:
+            DispatchBarrier() { startTimer(50); }
+            ~DispatchBarrier() override { stopTimer(); }
+            bool reached = false;
+        private:
+            void timerCallback() override { stopTimer(); reached = true; }
+        } barrier;
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 1000.0;
+        while (!barrier.reached && juce::Time::getMillisecondCounterHiRes() < deadline) {
+            juce::Timer::callPendingTimersSynchronously();
+            if (!barrier.reached) juce::Thread::sleep(2);
+        }
+        check(barrier.reached, "Pitch editor timer dispatch barrier timed out");
+    };
+    struct HostChanges final : juce::AudioProcessorListener {
+        explicit HostChanges(AmpAudioProcessor& owner) : processor(owner) { processor.addListener(this); }
+        ~HostChanges() override { processor.removeListener(this); }
+        void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override { ++parameters; }
+        void audioProcessorChanged(juce::AudioProcessor*, const ChangeDetails& details) override {
+            if (details.nonParameterStateChanged) ++state;
+        }
+        AmpAudioProcessor& processor;
+        int parameters = 0, state = 0;
+    } changes(processor);
+    juce::AudioBuffer<float> audio(2, 64);
+    juce::MidiBuffer midi;
+    double phase = 0.0;
+    auto render = [&](double frequency, bool hostBypass = false) {
+        const auto parameterChanges = changes.parameters, stateChanges = changes.state;
+        juce::MemoryBlock before, after;
+        processor.getStateInformation(before);
+        refreshUi(); // Apply visibility/Clean requests before audio starts.
+        for (int block = 0; block < 512; ++block) {
+            for (int sample = 0; sample < audio.getNumSamples(); ++sample) {
+                const float value = frequency > 0.0 ? 0.2f * (float)std::sin(phase) : 0.f;
+                phase += juce::MathConstants<double>::twoPi * frequency / 48000.0;
+                if (phase > juce::MathConstants<double>::twoPi) phase -= juce::MathConstants<double>::twoPi;
+                for (int channel = 0; channel < audio.getNumChannels(); ++channel) audio.setSample(channel, sample, value);
+            }
+            if (hostBypass) processor.processBlockBypassed(audio, midi);
+            else processor.processBlock(audio, midi);
+        }
+        refreshUi();
+        processor.getStateInformation(after);
+        check(changes.parameters == parameterChanges && changes.state == stateChanges && before == after,
+              "Pitch telemetry edited a host parameter or the saved preset/state");
+    };
+    auto expectRoles = [&](int incoming, int destination) {
+        // Inspect actual painted key pixels, rather than a duplicate role flag.
+        // White markers sit beside the label; black markers have their own
+        // top row. Both are separate from allowed bars and focus outlines.
+        for (int pc = 0; pc < 12; ++pc) {
+            auto* key = note(0, pc);
+            check(key != nullptr, "Pitch monitor could not find a note key");
+            const auto image = key->createComponentSnapshot(key->getLocalBounds());
+            const bool black = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+            const int y = black ? 6 : key->getHeight() - 12;
+            check((image.getPixelAt(6, y) == juce::Colour(0xff328a98)) == (pc == incoming),
+                  "Input marker was missing, stale, or painted on the wrong note");
+            check((image.getPixelAt(key->getWidth() - 6, y) == juce::Colour(0xffd6512c)) == (pc == destination),
+                  "Target marker was missing, stale, or confused with note eligibility");
+        }
+    };
+
+    set("effects.bypass", 0.f);
+    set("gate.enabled", 0.f);
+    set("compressor.enabled", 0.f);
+    for (int side = 0; side < 2; ++side) {
+        const juce::String prefix(side == 0 ? "a." : "b.");
+        for (auto id : { "synth.enabled", "pitch.enabled", "pitch.semitones", "pitch.cents" }) set((prefix + id).toRawUTF8(), 0.f);
+        for (auto id : { "correction.enabled", "correction.amount", "pitch.mix" }) set((prefix + id).toRawUTF8(), 1.f);
+        for (int pc = 0; pc < 12; ++pc)
+            set(amp::parameterSpecs()[amp::correctionNoteIndex(side, pc)].id, side == 0 ? (pc == 8 || pc == 9 ? 1.f : 0.f) : 1.f);
+    }
+    refreshUi();
+    check(input->getText().contains("Listening"), "A newly opened monitor reused a cached reading");
+    render(440.0);
+    if (!processor.isStudio()) {
+        check(!input->isShowing() && processor.getPitchReading(0).frequency == 0.f && processor.getPitchReading(1).frequency == 0.f,
+              "Live enabled pitch analysis or exposed a Studio-only readout");
+        expectRoles(-1, -1);
+        selectPage(editor, "Effects");
+        std::cout << "PASS: Live keeps pitch monitoring disabled (" << checkCount - firstCheck << " assertions)\n";
+        return;
+    }
+    check(input->getText() == "Input A4" && target->getText() == "Target A4" && inputB->getText() == "Input A4",
+          "Rendered 440 Hz audio did not reach the independent A/B pitch readouts");
+    expectRoles(9, 9);
+    saveEditorImage(processor, editor, "pitch-monitor-same-note");
+
+    auto* a = note(0, 9);
+    a->setToggleState(false, juce::dontSendNotification);
+    a->onClick();
+    render(440.0);
+    check(!a->getToggleState() && input->getText() == "Input A4" && target->getText() == "Target G#4",
+          "Excluding the played note erased its input reading or failed to move the target");
+    expectRoles(9, 8);
+    saveEditorImage(processor, editor, "pitch-monitor");
+    editor.setSize(880, 680);
+    expectRoles(9, 8);
+    saveEditorImage(processor, editor, "pitch-monitor-blend-minimum");
+    textButton(editor, "Single")->onClick();
+    check(processor.getPitchReading(1).frequency == 0.f && inputB->getText().contains("Listening"),
+          "Single mode left the hidden B monitor active");
+    render(440.0);
+    expectRoles(9, 8);
+    saveEditorImage(processor, editor, "pitch-monitor-single-minimum");
+    textButton(editor, "Blend")->onClick();
+    check(inputB->getText().contains("Listening"), "Revealing B immediately reused a stale note");
+
+    // Small sharp keys need their own two-role row, separate from the label.
+    set("a.correction.note.g", 1.f);
+    render(415.3046976);
+    expectRoles(8, 8);
+    saveEditorImage(processor, editor, "pitch-monitor-sharp-same-minimum");
+    auto* gs = note(0, 8);
+    gs->setToggleState(false, juce::dontSendNotification);
+    gs->onClick();
+    gs->grabKeyboardFocus();
+    render(415.3046976);
+    check(!gs->getToggleState() && input->getText() == "Input G#4" && target->getText() == "Target G4",
+          "An excluded sharp key hid the input or overlapped its target reading");
+    expectRoles(8, 7);
+    saveEditorImage(processor, editor, "pitch-monitor-sharp-excluded-minimum");
+    set("a.correction.note.g", 0.f);
+    set("a.correction.note.gs", 1.f);
+    editor.setSize(1000, 760);
+
+    for (const char* id : { "a.correction.enabled", "a.correction.amount", "a.pitch.mix" }) {
+        set(id, 0.f);
+        render(440.0);
+        check(input->getText() == "Input A4" && !target->getText().contains("G#"),
+              "Inactive correction lost its useful input monitor or advertised an active target");
+        expectRoles(9, -1);
+        set(id, 1.f);
+    }
+    set("a.correction.note.gs", 0.f);
+    render(440.0);
+    expectRoles(9, -1);
+    set("a.correction.note.gs", 1.f);
+    set("effects.bypass", 1.f);
+    render(440.0);
+    check(input->getText() == "Clean comparison" && processor.getPitchReading(0).frequency == 0.f
+        && processor.getPitchReading(1).frequency == 0.f, "Clean comparison kept pitch monitoring active");
+    expectRoles(-1, -1);
+    set("effects.bypass", 0.f);
+    render(523.2511306);
+    check(input->getText() == "Input C5", "Incoming highlight did not follow a newly played pitch");
+    expectRoles(0, 8);
+
+    render(0.0);
+    check(input->getText().contains("Listening"), "Silence left a detected note in the readout");
+    expectRoles(-1, -1);
+    render(440.0);
+    expectRoles(9, 8);
+    juce::Thread::sleep(280);
+    refreshUi();
+    check(input->getText().contains("Listening"), "Stopped audio callbacks left a stale pitch lit");
+    expectRoles(-1, -1);
+    render(440.0, true);
+    expectRoles(-1, -1);
+
+    render(440.0);
+    transposeA->onClick();
+    check(processor.getPitchReading(0).frequency == 0.f && input->getText().contains("Listening")
+        && processor.getPitchReading(1).frequency > 0.f, "Transpose view did not independently stop A monitoring");
+    correctionA->onClick();
+    refreshUi();
+    check(input->getText().contains("Listening"), "Returning to Correction displayed a pre-activation reading");
+    render(440.0);
+    selectPage(editor, "Effects");
+    check(processor.getPitchReading(0).frequency == 0.f && processor.getPitchReading(1).frequency == 0.f,
+          "Leaving Pitch / tune kept hidden monitors active");
+    selectPage(editor, "Pitch / tune");
+    render(440.0);
+    editor.setVisible(false);
+    check(processor.getPitchReading(0).frequency == 0.f && processor.getPitchReading(1).frequency == 0.f,
+          "Hiding the editor kept pitch analysis active");
+    editor.setVisible(true);
+    check(input->getText().contains("Listening"), "Showing the editor revived a stale pitch");
+    selectPage(editor, "Effects");
+    std::cout << "PASS: real-audio input/target readouts, excluded-key and same-note markers, independent visibility, silence, stopped callbacks, inactive correction, saved-state isolation and minimum layouts ("
               << checkCount - firstCheck << " assertions)\n";
 }
 
@@ -867,6 +1086,7 @@ int main() {
         verifyPresets(processor, *editor);
         verifyPresetTabs(processor, *editor);
         verifyPitchCorrection(processor, *editor);
+        verifyPitchMonitoring(processor, *editor);
         verifyStageReordering(processor, *editor);
         processor.releaseResources();
         std::cout << "PASS: editor construction/showing preserves host focus (" << checkCount << " total assertions)\n";

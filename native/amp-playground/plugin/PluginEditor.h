@@ -13,6 +13,7 @@ public:
     ~AmpAudioProcessorEditor() override;
     void paint(juce::Graphics&) override;
     void resized() override;
+    void visibilityChanged() override;
 
 private:
     struct Impl;

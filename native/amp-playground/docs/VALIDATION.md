@@ -4,6 +4,44 @@ This record separates measured DSP behavior from host validation and real
 monitoring performance. A passing result applies to the tested source revision;
 a workflow definition or an earlier development run is not final-release proof.
 
+## Alpha.8 candidate: live input and target notes
+
+Alpha.8 adds transient pitch telemetry to Studio and the browser Correction
+keyboard. Input is the nearest qualified note entering each Pitch stage;
+target is the selected allowed destination, including manual transposition.
+The display is independent of the allowed-note mask and still works with
+correction off, zero Amount, or an empty mask. Target is hidden when
+correction cannot contribute. No parameters, portable fields, latency, or
+persistent state were added; Live's audio path is unchanged.
+
+- **Passed locally:** 211 browser/companion tests, including 20 rendered
+  correction tests, 8 production-editor DOM-fixture tests, and opt-in
+  worklet telemetry at no more than 20 Hz. Tests cover excluded input keys,
+  moving targets, same-note markers, independent sides, focus/slot isolation,
+  monitor-only exact waveform equality, stopped/silent/hidden clearing,
+  timestamp expiry, epoch changes, and retired-bank rejection.
+- **Passed locally:** all 36 native core tests compiled with C++17. New
+  monitor tests compare exact rendered waveforms with monitoring on/off,
+  check per-side Pitch-stage frequencies and target exclusion, cover both
+  recall banks/reset/reprepare, preserve Live's zero latency, and exercise
+  rates/blocks/stereo/noise/silence. The allocation guard covers monitoring
+  changes, readings, rendering, routing, and recall.
+- **Pending:** the exact final source revision's JUCE wrapper/editor tests,
+  three-platform build/host checks, packaged archive verification, and Mac
+  Developer ID/notarization/stapled-ticket/installed-AU checks. Added tests
+  and the previous release's successful run are not evidence for this new
+  revision. CI publication remains gated on every required result.
+- **Not established:** detection reliability on every real recording, or
+  correction of chords. The display intentionally clears unqualified notes
+  and reports an intended target rather than measuring the output pitch.
+
+Alpha.7's final source `79e2a48ebc8e59f68d0edcd961571063dba305a2` passed
+[run 47612092053](https://github.com/jessebarrueta/lil-bot/actions/runs/47612092053)
+on all three platforms and shipped with verified public packages. That
+completed the pending final gates recorded in the historical section below.
+Full alpha.7 release evidence is in the repository's
+`deployment/amp-alpha7-release-validation.md`.
+
 ## Alpha.7 candidate: correction and relaxed gesture validation
 
 Alpha.7 adds Studio-only monophonic correction, independent A/B allowed-note

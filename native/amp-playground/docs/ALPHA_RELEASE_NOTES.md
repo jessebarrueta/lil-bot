@@ -1,8 +1,38 @@
-# Amp Playground 0.1.0-alpha.7
+# Amp Playground 0.1.0-alpha.8
 
 **ALPHA / PRE-RELEASE**
 
-## New in alpha.7
+## New in alpha.8
+
+- **See the note you are hearing.** In Studio's Correction keyboard, a blue
+  circle and key highlight follow the nearest detected incoming note while
+  audio plays. An orange diamond marks the allowed target. The readout names
+  both notes and their octaves; both markers can appear on the same key.
+- **Make informed note choices.** Excluding a key leaves its input highlight
+  visible while the target moves to an allowed note. Input monitoring also
+  works with correction off, Amount at zero, or all notes excluded. Allowed
+  note bars, keyboard focus, and per-preset note choices remain independent.
+- **Independent readings for A and B.** Each visible Studio Correction
+  keyboard observes the audio entering its Pitch stage. Earlier effects can
+  change that input; the target includes manual transposition. The browser
+  playground has the same display for the selected side.
+- **Transient, read-only monitoring.** Silence or an unqualified pitch clears
+  the display, as do Clean, hidden Correction views, and stopped audio
+  callbacks. The monitor reuses the existing detector, runs only for the
+  visible keyboard, and does not turn correction on or alter audio. Live's
+  processing and zero added fixed latency remain unchanged.
+- **Existing sessions and files stay compatible.** No host parameters or
+  portable fields were added. Format 3 files remain compatible with alpha.7
+  and later; meter readings are never saved or automated.
+
+The display is for one pitched note at a time. It identifies the nearest
+input note and intended destination, not a guarantee that a partial Amount
+or a slow retune has already reached that destination. Studio's fixed delay
+is unchanged. Release publication requires the exact source revision to
+pass all platform and macOS distribution gates; see the linked workflow
+on the release and **docs/VALIDATION.md**.
+
+## Pitch correction and gestures retained from alpha.7
 
 - **More natural camera gestures.** Numbered poses accept loosely curled
   unused fingers and a thumb resting across or beside the palm. Raised

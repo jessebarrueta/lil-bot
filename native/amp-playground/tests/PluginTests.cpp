@@ -611,7 +611,7 @@ void portablePresetFiles() {
 
     target.prepareToPlay(48000.0, 64);
     const auto report = target.getDiagnosticReport();
-    check(report.contains("Version: 0.1.0-alpha.7") && report.contains("Sample rate: 48000 Hz")
+    check(report.contains("Version: 0.1.0-alpha.8") && report.contains("Sample rate: 48000 Hz")
         && report.contains("Maximum block: 64 samples") && report.contains("Host: ") && report.contains(target.getName()),
           "Diagnostic report omitted useful version, host or audio data");
     check(!report.contains("Portable slot") && !report.contains("Travel bank") && !report.contains("http://")
@@ -693,6 +693,191 @@ void delayTempoFallback() {
           "Known host tempo did not initialize the first echo at its beat division");
 }
 
+void pitchTelemetry() {
+    AmpAudioProcessor processor, reference;
+    auto values = amp::defaultValues();
+    values[amp::GateEnabled] = values[amp::CompressorEnabled] = values[amp::EffectsBypass] = 0.f;
+    values[amp::OutputGain] = 1.f;
+    values[amp::ToneMode] = static_cast<float>(amp::ToneModeValue::Blend);
+    for (int side = 0; side < 2; ++side) {
+        values[amp::sideIndex(side, amp::Drive)] = values[amp::sideIndex(side, amp::DelayMix)]
+            = values[amp::sideIndex(side, amp::ReverbMix)] = 0.f;
+        values[amp::sideIndex(side, amp::SynthEnabled)] = values[amp::sideIndex(side, amp::PitchEnabled)] = 0.f;
+        values[amp::sideIndex(side, amp::ToneCutoff)] = 12000.f;
+        values[amp::sideIndex(side, amp::PitchMix)] = 1.f;
+    }
+    for (std::size_t i = 0; i < values.size(); ++i) { set(processor, i, values[i]); set(reference, i, values[i]); }
+    processor.storeSlot(0);
+    processor.setRateAndBufferSizeDetails(48000, 128);
+    reference.setRateAndBufferSizeDetails(48000, 128);
+    processor.prepareToPlay(48000, 128);
+    reference.prepareToPlay(48000, 128);
+    const auto latency = processor.getLatencySamples();
+    const auto empty = [](amp::PitchReading reading) {
+        return reading.frequency == 0.f && reading.confidence == 0.f && reading.targetNote == -1;
+    };
+    const auto hasInput = [&](int side) {
+        const auto reading = processor.getPitchReading(side);
+        return std::abs(reading.frequency - 437.5f) < 2.f && reading.confidence > .9f && reading.confidence <= 1.f;
+    };
+    check(empty(processor.getPitchReading(-1)) && empty(processor.getPitchReading(2))
+          && empty(processor.getPitchReading(0)), "Pitch telemetry must start empty and reject invalid sides");
+    processor.setPitchMonitorEnabled(-1, true);
+    processor.setPitchMonitorEnabled(2, true);
+
+    juce::MemoryBlock stateBefore, stateAfter;
+    processor.getStateInformation(stateBefore);
+    juce::String error;
+    const auto soundBefore = processor.exportPresetFile("Telemetry sound", false, error);
+    const auto bankBefore = processor.exportPresetFile("Telemetry bank", true, error);
+    check(error.isEmpty() && soundBefore.isNotEmpty() && bankBefore.isNotEmpty(), "Could not capture telemetry persistence baseline");
+    const auto snapshotRevision = processor.getSnapshotRevision();
+    const auto performanceRevision = processor.getPerformanceCommandSerial();
+    struct TelemetryHost final : juce::AudioProcessorListener {
+        int changes = 0, gestures = 0, metadata = 0;
+        void audioProcessorParameterChanged(juce::AudioProcessor*, int, float) override { ++changes; }
+        void audioProcessorParameterChangeGestureBegin(juce::AudioProcessor*, int) override { ++gestures; }
+        void audioProcessorParameterChangeGestureEnd(juce::AudioProcessor*, int) override { ++gestures; }
+        void audioProcessorChanged(juce::AudioProcessor*, const ChangeDetails&) override { ++metadata; }
+    } host;
+    processor.addListener(&host);
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> audio(2, 128), comparison(2, 128);
+    int frame = 0;
+    bool compareAudio = true;
+    const auto render = [&](int blocks, bool silent = false, bool bypassed = false) {
+        for (int block = 0; block < blocks; ++block) {
+            for (int sample = 0; sample < audio.getNumSamples(); ++sample) {
+                const auto input = silent ? 0.f : static_cast<float>(.2 * std::sin(6.283185307179586 * 437.5 * (frame + sample) / 48000));
+                for (int ch = 0; ch < 2; ++ch) { audio.setSample(ch, sample, input); comparison.setSample(ch, sample, input); }
+            }
+            if (bypassed) processor.processBlockBypassed(audio, midi);
+            else processor.processBlock(audio, midi);
+            if (compareAudio) {
+                reference.processBlock(comparison, midi);
+                for (int ch = 0; ch < 2; ++ch) for (int sample = 0; sample < audio.getNumSamples(); ++sample)
+                    check(audio.getSample(ch, sample) == comparison.getSample(ch, sample), "Enabling pitch telemetry changed rendered audio");
+            }
+            frame += audio.getNumSamples();
+        }
+        check(processor.getLatencySamples() == latency, "Pitch telemetry changed host latency");
+    };
+    render(96);
+    check(empty(processor.getPitchReading(0)) && empty(processor.getPitchReading(1)), "Hidden correction monitors published readings");
+    const auto serialBefore = processor.getPitchReadingSerial();
+    processor.setPitchMonitorEnabled(0, true);
+    render(96);
+    if (processor.isStudio()) {
+        check(hasInput(0) && processor.getPitchReading(0).targetNote == -1, "Disabled correction must still monitor a qualified input when requested");
+        check(processor.getTrackedFrequency(0) == 0.f, "Correction input telemetry incorrectly depends on the disabled synth tracker");
+    } else check(empty(processor.getPitchReading(0)), "Live unexpectedly enabled the Studio pitch monitor");
+    check(empty(processor.getPitchReading(1)), "Enabling the A monitor also enabled B");
+    processor.setPitchMonitorEnabled(1, true);
+    render(96);
+    check(!processor.isStudio() || (hasInput(0) && hasInput(1)), "Both requested correction monitors did not acquire the input");
+    check(processor.getPitchReadingSerial() > serialBefore, "Audio publishing did not advance the telemetry serial");
+    processor.getStateInformation(stateAfter);
+    check(stateBefore == stateAfter && soundBefore == processor.exportPresetFile("Telemetry sound", false, error)
+          && bankBefore == processor.exportPresetFile("Telemetry bank", true, error),
+          "Pitch readings or monitor flags changed a session, sound or saved bank");
+    check(host.changes == 0 && host.gestures == 0 && host.metadata == 0 && processor.getSelectedSlot() == 0
+          && processor.getSnapshotRevision() == snapshotRevision && processor.getPerformanceCommandSerial() == performanceRevision,
+          "Pitch telemetry edited a preset or notified the host as automation");
+    processor.removeListener(&host);
+    AmpAudioProcessor restored;
+    restored.setStateInformation(stateAfter.getData(), static_cast<int>(stateAfter.getSize()));
+    check(empty(restored.getPitchReading(0)) && empty(restored.getPitchReading(1)), "Session restore revived transient pitch readings");
+
+    processor.setPitchMonitorEnabled(0, false);
+    check(empty(processor.getPitchReading(0)), "Disabling a monitor left its cached reading visible");
+    render(64);
+    check(!processor.isStudio() || hasInput(1), "Disabling A stopped the independent B input monitor");
+    processor.setPitchMonitorEnabled(0, true);
+    render(64);
+    compareAudio = false;
+
+    if (processor.isStudio()) {
+        for (int side = 0; side < 2; ++side) {
+            set(processor, amp::correctionIndex(side, amp::CorrectionEnabled), 1.f);
+            for (int note = 0; note < 12; ++note)
+                set(processor, amp::correctionNoteIndex(side, note), note == (side == 0 ? 0 : 4) ? 1.f : 0.f);
+        }
+        render(96);
+        check(hasInput(0) && hasInput(1) && processor.getPitchReading(0).targetNote == 72 && processor.getPitchReading(1).targetNote == 64,
+              "Coherent A/B telemetry lost the input frequency or each side's allowed MIDI target");
+        set(processor, amp::correctionNoteIndex(0, 4), 1.f);
+        set(processor, amp::correctionNoteIndex(0, 0), 0.f);
+        check(processor.getPitchReading(0).targetNote == -1, "Excluded targets remained visible while audio callbacks were paused");
+        set(processor, amp::correctionNoteIndex(0, 4), 0.f);
+        set(processor, amp::sideIndex(0, amp::PitchEnabled), 1.f);
+        set(processor, amp::sideIndex(0, amp::PitchSemitones), 12.f);
+        render(96);
+        check(hasInput(0) && processor.getPitchReading(0).targetNote == -1 && processor.getPitchReading(1).targetNote == 64,
+              "All notes off hid the input, fabricated a target, or changed the other side's reading");
+        set(processor, amp::correctionNoteIndex(0, 0), 1.f);
+        render(96);
+        check(hasInput(0) && processor.getPitchReading(0).targetNote == 84,
+              "Input telemetry was transposed or target telemetry ignored manual octave transposition");
+        for (const auto parameter : { amp::correctionIndex(0, amp::CorrectionEnabled), amp::sideIndex(0, amp::PitchMix),
+                                     amp::correctionIndex(0, amp::CorrectionAmount), static_cast<std::size_t>(amp::EffectsBypass) }) {
+            const auto enabledValue = get(processor, parameter);
+            set(processor, parameter, parameter == amp::EffectsBypass ? 1.f : 0.f);
+            check(processor.getPitchReading(0).targetNote == -1, "Turning correction off left a cached target visible");
+            render(64);
+            check(hasInput(0) && processor.getPitchReading(0).targetNote == -1,
+                  "Correction bypass conditions hid the requested input or published an inaudible target");
+            set(processor, parameter, enabledValue);
+        }
+        render(64);
+
+        // The monitored input belongs to the Pitch stage, so an earlier echo
+        // can remain pitched after the host's dry input has become silent.
+        for (int side = 0; side < 2; ++side) {
+            set(processor, amp::sideIndex(side, amp::DelayMix), .8f);
+            set(processor, amp::sideIndex(side, amp::DelayFeedback), .7f);
+            set(processor, amp::sideIndex(side, amp::DelayTime), .08f);
+            set(processor, amp::sideIndex(side, amp::DelaySync), 0.f);
+        }
+        processor.moveStage(6, 3); // Delay before Pitch.
+        render(160);
+        render(96, true);
+        check(hasInput(0) && hasInput(1), "Raw host silence hid qualified echo tails entering the Pitch stage");
+        for (int side = 0; side < 2; ++side) set(processor, amp::sideIndex(side, amp::DelayMix), 0.f);
+        processor.moveStage(3, 6);
+        render(96);
+    }
+
+    const auto beforeBypass = processor.getPitchReadingSerial();
+    render(1, false, true);
+    check(empty(processor.getPitchReading(0)) && empty(processor.getPitchReading(1))
+          && processor.getPitchReadingSerial() > beforeBypass, "Host bypass retained stale pitch telemetry");
+    render(96);
+    check(!processor.isStudio() || hasInput(0), "Pitch monitor failed to recover after host bypass");
+    render(96, true);
+    check(empty(processor.getPitchReading(0)) && empty(processor.getPitchReading(1)), "Silent Pitch-stage input retained the previous note beyond detector release");
+    render(96);
+    juce::AudioBuffer<float> noInput(0, 128);
+    processor.processBlock(noInput, midi);
+    check(empty(processor.getPitchReading(0)) && empty(processor.getPitchReading(1)), "A callback without input retained pitch telemetry");
+    render(96);
+    juce::AudioBuffer<float> noSamples(2, 0);
+    processor.processBlock(noSamples, midi);
+    check(empty(processor.getPitchReading(0)) && empty(processor.getPitchReading(1)), "An empty callback retained pitch telemetry");
+    render(96);
+    processor.reset();
+    check(empty(processor.getPitchReading(0)) && empty(processor.getPitchReading(1)), "Host reset retained pitch telemetry");
+    render(96);
+    check(!processor.isStudio() || hasInput(0), "Host reset lost the requested monitor flags");
+    processor.prepareToPlay(48000, 128);
+    check(empty(processor.getPitchReading(0)) && empty(processor.getPitchReading(1)), "Reprepare retained pitch telemetry");
+    render(96);
+    processor.releaseResources();
+    check(empty(processor.getPitchReading(0)) && empty(processor.getPitchReading(1)), "Release retained pitch telemetry");
+    render(1);
+    check(empty(processor.getPitchReading(0)) && empty(processor.getPitchReading(1)), "Unprepared processing revived pitch telemetry");
+    reference.releaseResources();
+}
+
 void audioContract() {
     for (const double rate : { 44100.0, 48000.0, 96000.0 }) {
         AmpAudioProcessor processor;
@@ -750,6 +935,7 @@ int main() {
         performanceControls(); std::cout << "PASS: camera/keyboard performance commands, host notifications and transient-state isolation\n";
         portablePresetFiles(); std::cout << "PASS: portable sounds and banks, 93 values/routes, monitoring isolation, host reentry, rollback and session restore\n";
         audioContract(); std::cout << "PASS: changing host blocks, rates, automation, fixed latency and aligned unity bypass\n";
+        pitchTelemetry(); std::cout << "PASS: transient input/target pitch readings, independent monitor flags, unchanged audio/state/automation, lifecycle and bypass clearing\n";
         delayTempoFallback(); std::cout << "PASS: manual delay fallback and known host tempo from the first audio sample\n";
         return 0;
     } catch (const std::exception& error) {

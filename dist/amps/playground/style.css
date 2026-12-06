@@ -116,3 +116,20 @@
 .preset-dynamics #panel-dynamics{padding-top:12px}
 @media(max-width:760px){.preset-tabs button{min-height:96px}.preset-tabs button span{font-size:12px}.preset-tabs small{font-size:10px}.workspace-heading{margin-top:16px}.preset-mode button{min-height:44px}.inline-editor .editor-heading{padding:0 0 15px}.inline-editor .editor-scroll{padding:0}.inline-editor .editor-footer{padding:13px 0 0}.mode-help,.workspace-status{font-size:14px}.preset-dynamics>summary{font-size:16px}}
 @media(max-width:390px){.preset-tabs button span{font-size:10.5px}.preset-tabs small{font-size:9px}.preset-tabs{gap:4px}.workspace-heading h2{font-size:16px}}
+
+/* Live note markers are independent of the orange allowed-note underline. */
+.pitch-input-marker,.pitch-target-marker{display:inline-block;width:8px;height:8px;flex:0 0 8px;pointer-events:none}
+.pitch-input-marker{border-radius:50%;background:#276b92;box-shadow:0 0 0 2px #eff8fc}
+.pitch-target-marker{background:#ba461b;transform:rotate(45deg);box-shadow:0 0 0 2px #fff3e6}
+.correction-key .pitch-input-marker,.correction-key .pitch-target-marker{display:none;position:absolute;top:12px}
+.correction-key .pitch-input-marker{left:calc(50% - 12px)}
+.correction-key .pitch-target-marker{left:calc(50% + 4px)}
+.correction-key[data-input=true] .pitch-input-marker,.correction-key[data-target=true] .pitch-target-marker{display:block}
+.correction-key.white-key[data-input=true]{box-shadow:inset 0 -4px #276b92,inset 0 0 0 2px #276b92;background:#e0f1f7}
+.correction-key.white-key[aria-pressed=false][data-input=true]{background:#cfdee3}
+.correction-key.black-key[data-input=true]{box-shadow:inset 0 -4px #73bfe4,inset 0 0 0 2px #73bfe4}
+.correction-reading{display:flex;align-items:center;flex-wrap:wrap;gap:12px 22px;margin-top:12px;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+.correction-reading>span{display:inline-flex;align-items:center;gap:8px}
+.correction-monitor-help{font-size:12px;min-height:2.8em;margin:7px 0 0}
+.correction-key.white-key .pitch-input-marker,.correction-key.white-key .pitch-target-marker{top:calc(65% + 4px)}
+.correction-key.white-key[aria-pressed=true]:after{bottom:24px}

@@ -63,6 +63,8 @@
         <div class="synth-heading pitch-subheading"><h4 id="correction-title">Pitch correction</h4><button id="correction-enabled" class="effect-switch" role="switch" aria-checked="false" aria-label="Pitch correction" aria-controls="correction-controls" aria-describedby="correction-help"><span>Off</span><i aria-hidden="true"></i></button></div>
         <p id="correction-help" class="editor-help">Pull a single-note guitar or vocal toward the notes you choose. Click a key to allow or exclude it in every octave.</p>
         <div id="correction-keyboard" class="correction-keyboard" role="group" aria-labelledby="correction-title" aria-describedby="correction-note-status"></div>
+        <div class="correction-reading" aria-live="off"><span><i class="pitch-input-marker" aria-hidden="true"></i><span id="correction-input-note">Input —</span></span><span><i class="pitch-target-marker" aria-hidden="true"></i><span id="correction-target-note">Target —</span></span></div>
+        <p id="correction-monitor-state" class="editor-help correction-monitor-help">Play audio to see its nearest note. Correction can stay off.</p>
         <div class="correction-note-actions"><p id="correction-note-status" class="editor-help" role="status">All 12 notes enabled.</p><button id="correction-all-notes" class="text-button">All notes</button></div>
         <div id="correction-controls" hidden>
           <div class="parameter"><div><label for="effect-correctionAmount">Correction amount</label><output id="effect-correctionAmount-value" for="effect-correctionAmount"></output></div><input id="effect-correctionAmount" data-effect="correctionAmount" type="range" min="0" max="100" step="1" value="100" data-scale="100"></div>

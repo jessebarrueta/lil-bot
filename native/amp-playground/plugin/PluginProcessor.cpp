@@ -4,8 +4,46 @@
 #include "PresetFile.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace {
+static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
+              "Pitch telemetry must remain lock-free on every supported plug-in target");
+static_assert(sizeof(float) == sizeof(std::uint32_t), "Pitch telemetry requires 32-bit floats");
+
+std::uint64_t packPitchReading(amp::PitchReading reading) noexcept {
+    if (!std::isfinite(reading.frequency) || reading.frequency <= 0.f
+        || !std::isfinite(reading.confidence) || reading.confidence <= 0.f) return 0;
+    std::uint32_t frequencyBits = 0;
+    std::memcpy(&frequencyBits, &reading.frequency, sizeof(frequencyBits));
+    const auto target = reading.targetNote >= 0 && reading.targetNote <= 127 ? reading.targetNote + 1 : 0;
+    const auto confidence = std::clamp(std::lround(std::clamp(reading.confidence, 0.f, 1.f) * 255.f), 1l, 255l);
+    return frequencyBits | (static_cast<std::uint64_t>(target) << 32)
+        | (static_cast<std::uint64_t>(confidence) << 40);
+}
+
+amp::PitchReading unpackPitchReading(std::uint64_t packed) noexcept {
+    if (packed == 0) return {};
+    amp::PitchReading reading;
+    const auto frequencyBits = static_cast<std::uint32_t>(packed);
+    std::memcpy(&reading.frequency, &frequencyBits, sizeof(reading.frequency));
+    reading.targetNote = static_cast<int>((packed >> 32) & 0xffu) - 1;
+    reading.confidence = static_cast<float>((packed >> 40) & 0xffu) / 255.f;
+    return reading;
+}
+
+template <typename ValueAt>
+bool correctionCanTarget(int side, int targetNote, ValueAt valueAt) noexcept {
+    if (valueAt(amp::EffectsBypass) >= .5f
+        || valueAt(amp::correctionIndex(side, amp::CorrectionEnabled)) < .5f
+        || valueAt(amp::sideIndex(side, amp::PitchMix)) <= 0.f
+        || valueAt(amp::correctionIndex(side, amp::CorrectionAmount)) <= 0.f) return false;
+    if (targetNote >= 0) return valueAt(amp::correctionNoteIndex(side, targetNote % 12)) >= .5f;
+    for (int note = 0; note < 12; ++note)
+        if (valueAt(amp::correctionNoteIndex(side, note)) >= .5f) return true;
+    return false;
+}
+
 juce::StringArray choicesFor(std::size_t index) {
     if (index == amp::ToneMode) return { "Single", "Blend" };
     if (index >= 3 && index < 53) {
@@ -116,9 +154,27 @@ void AmpAudioProcessor::prepareToPlay(double rate, int maximumBlock) {
     prepared = true;
     inputPeak.store(0.f);
     outputPeak.store(0.f);
+    for (auto& frequency : trackedFrequency) frequency.store(0.f, std::memory_order_relaxed);
+    clearPitchReadings();
 }
 
-void AmpAudioProcessor::releaseResources() { prepared = false; engine.reset(); }
+void AmpAudioProcessor::releaseResources() { prepared = false; reset(); }
+
+void AmpAudioProcessor::reset() {
+    engine.reset();
+    for (auto& delay : hostBypassDelay) std::fill(delay.begin(), delay.end(), 0.f);
+    bypassWritePosition = 0;
+    hostBypassMix = 0.f;
+    inputPeak.store(0.f, std::memory_order_relaxed);
+    outputPeak.store(0.f, std::memory_order_relaxed);
+    for (auto& frequency : trackedFrequency) frequency.store(0.f, std::memory_order_relaxed);
+    clearPitchReadings();
+}
+
+void AmpAudioProcessor::clearPitchReadings() noexcept {
+    for (auto& reading : pitchReadings) reading.store(0, std::memory_order_release);
+    pitchReadingSerial.fetch_add(1, std::memory_order_release);
+}
 
 amp::Snapshot AmpAudioProcessor::readSnapshot() const noexcept {
     amp::Snapshot s;
@@ -134,9 +190,19 @@ void AmpAudioProcessor::process(juce::AudioBuffer<float>& audio, bool hostBypass
     juce::ScopedNoDenormals noDenormals;
     const int count = audio.getNumSamples();
     const int channels = std::min(2, std::min(audio.getNumChannels(), getTotalNumOutputChannels()));
-    if (!prepared || channels == 0) { audio.clear(); return; }
+    if (!prepared || channels == 0 || getTotalNumInputChannels() == 0 || count == 0) {
+        audio.clear();
+        clearPitchReadings();
+        return;
+    }
     for (int ch = channels; ch < audio.getNumChannels(); ++ch) audio.clear(ch, 0, count);
     if (getTotalNumInputChannels() == 1 && channels == 2) audio.copyFrom(1, 0, audio, 0, 0, count);
+    std::array<bool, 2> monitoring {};
+    for (int side = 0; side < 2; ++side) {
+        monitoring[static_cast<std::size_t>(side)] = isStudio() && !hostBypassed
+            && pitchMonitorEnabled[static_cast<std::size_t>(side)].load(std::memory_order_acquire);
+        engine.setPitchMonitorEnabled(side, monitoring[static_cast<std::size_t>(side)]);
+    }
 
     // One bounded read attempt: concurrent complete recall keeps the prior snapshot for this block.
     const auto before = commandSerial.load(std::memory_order_acquire);
@@ -192,6 +258,16 @@ void AmpAudioProcessor::process(juce::AudioBuffer<float>& audio, bool hostBypass
     inputPeak.store(std::max(inPeak, inputPeak.load(std::memory_order_relaxed) * .92f), std::memory_order_relaxed);
     outputPeak.store(std::max(outPeak, outputPeak.load(std::memory_order_relaxed) * .92f), std::memory_order_relaxed);
     for (int side = 0; side < 2; ++side) trackedFrequency[side].store(engine.trackingFrequency(side), std::memory_order_relaxed);
+    for (int side = 0; side < 2; ++side) {
+        amp::PitchReading reading;
+        if (monitoring[static_cast<std::size_t>(side)]) {
+            reading = engine.pitchReading(side);
+            if (!correctionCanTarget(side, reading.targetNote, [this](std::size_t index) noexcept { return appliedSnapshot.values[index]; }))
+                reading.targetNote = -1;
+        }
+        pitchReadings[static_cast<std::size_t>(side)].store(packPitchReading(reading), std::memory_order_release);
+    }
+    pitchReadingSerial.fetch_add(1, std::memory_order_release);
 }
 
 namespace {
@@ -427,7 +503,7 @@ juce::String AmpAudioProcessor::getDiagnosticReport() const {
     const auto camera = companion->getState();
     juce::String report;
     report << "Amp Playground diagnostic report\n"
-           << "Version: 0.1.0-alpha.7\n"
+           << "Version: 0.1.0-alpha.8\n"
            << "Product: " << getName() << "\n"
            << "OS: " << juce::SystemStats::getOperatingSystemName() << "\n"
            << "Host: " << juce::PluginHostType().getHostDescription() << "\n"
@@ -489,6 +565,21 @@ int AmpAudioProcessor::getSelectedSlot() const {
     return sameTone(current, namedSnapshot) ? selectedSlot.load() : -1;
 }
 float AmpAudioProcessor::getTrackedFrequency(int side) const noexcept { return side >= 0 && side < 2 ? trackedFrequency[side].load(std::memory_order_relaxed) : 0.f; }
+
+void AmpAudioProcessor::setPitchMonitorEnabled(int side, bool enabled) noexcept {
+    if (side >= 0 && side < 2)
+        pitchMonitorEnabled[static_cast<std::size_t>(side)].store(isStudio() && enabled, std::memory_order_release);
+}
+
+amp::PitchReading AmpAudioProcessor::getPitchReading(int side) const noexcept {
+    if (side < 0 || side >= 2 || !isStudio()
+        || !pitchMonitorEnabled[static_cast<std::size_t>(side)].load(std::memory_order_acquire)) return {};
+    auto reading = unpackPitchReading(pitchReadings[static_cast<std::size_t>(side)].load(std::memory_order_acquire));
+    // Hide a now-disabled target even if the host has stopped audio callbacks.
+    if (!correctionCanTarget(side, reading.targetNote, [this](std::size_t index) noexcept { return rawParameters[index]->load(std::memory_order_relaxed); }))
+        reading.targetNote = -1;
+    return reading;
+}
 
 void AmpAudioProcessor::getStateInformation(juce::MemoryBlock& destination) {
     std::lock_guard<std::mutex> lock(stateMutex);

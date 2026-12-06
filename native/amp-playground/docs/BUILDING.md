@@ -231,7 +231,7 @@ a push to `feat/amp-native-plugin` whose head commit includes `[publish-alpha]`.
 It verifies each downloaded package's source commit, clean source flag, JUCE
 pin, module hashes, and matching alpha licence/notices and preset-format
 documentation before naming the downloads
-`Amp_Playground_0.1.0-alpha.7_{macOS,Windows,Linux}.zip`. The internal plug-in
+`Amp_Playground_0.1.0-alpha.8_{macOS,Windows,Linux}.zip`. The internal plug-in
 version remains `0.1.0`. The release includes `SHA256SUMS.txt` and links its exact
 source revision and validation run. Public Mac packages must also have
 verified Developer ID signing, accepted notarization, stapled tickets, and
@@ -243,7 +243,7 @@ Alpha.4 added the `tone.mode` host parameter after the 64 previously released
 parameters. Their IDs, indices, ranges and AU version hints remain unchanged;
 the new parameter uses its own newer AU version hint. The numeric product
 version and intermediate package roots stay `0.1.0`, while the public archive
-names and notices identify `0.1.0-alpha.7`. New portable files use format
+names and notices identify `0.1.0-alpha.8`. New portable files use format
 version 3; version 1 and 2 imports remain supported. See
 [PRESET_FILES.md](PRESET_FILES.md) for the parameter contract and migration.
 Alpha.5 retains those 65 host parameters and the same sound/session formats.

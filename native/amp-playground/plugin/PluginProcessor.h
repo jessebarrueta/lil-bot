@@ -15,6 +15,7 @@ public:
     ~AmpAudioProcessor() override;
     void prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) override;
     void releaseResources() override;
+    void reset() override;
     bool isBusesLayoutSupported(const BusesLayout&) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -66,6 +67,11 @@ public:
     float getInputPeak() const noexcept { return inputPeak.load(); }
     float getOutputPeak() const noexcept { return outputPeak.load(); }
     float getTrackedFrequency(int side) const noexcept;
+    // Transient Correction-page telemetry. These methods are safe for the
+    // editor; only process() touches the core detector. Never saved/automated.
+    void setPitchMonitorEnabled(int side, bool enabled) noexcept;
+    amp::PitchReading getPitchReading(int side) const noexcept;
+    std::uint64_t getPitchReadingSerial() const noexcept { return pitchReadingSerial.load(std::memory_order_acquire); }
     int getSelectedSlot() const;
 
 private:
@@ -74,6 +80,7 @@ private:
     void publishSnapshot(const amp::Snapshot&, const juce::String& name, int slot, bool replaceSlot = false);
     bool moveStageImpl(int from, int to, std::uint64_t expectedRevision, const amp::Order* expectedOrder);
     void process(juce::AudioBuffer<float>&, bool hostBypassed);
+    void clearPitchReadings() noexcept;
     struct Slot { amp::Snapshot snapshot; juce::String name; };
     std::array<std::atomic<float>*, amp::parameterCount> rawParameters {};
     std::array<Slot, 5> slots;
@@ -94,6 +101,9 @@ private:
     bool prepared = false;
     std::atomic<float> inputPeak { 0 }, outputPeak { 0 };
     std::array<std::atomic<float>, 2> trackedFrequency {{ 0.f, 0.f }};
+    std::array<std::atomic<bool>, 2> pitchMonitorEnabled {{ false, false }};
+    std::array<std::atomic<std::uint64_t>, 2> pitchReadings {{ 0, 0 }};
+    std::atomic<std::uint64_t> pitchReadingSerial { 0 };
     std::atomic<int> selectedSlot { -1 };
     std::atomic<int> editingSlot { -1 };
     std::array<std::vector<float>, 2> hostBypassDelay;

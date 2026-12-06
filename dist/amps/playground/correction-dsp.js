@@ -28,6 +28,7 @@ export class PitchCorrection {
     this.speed = 0.05;
     this.allowed = 4095;
     this.armed = false;
+    this.monitorEnabled = false;
     this.tracking = false;
     this.shift = this.targetShift = this.previousTranspose = 0;
     this._resetDetector();
@@ -143,10 +144,22 @@ export class PitchCorrection {
 
   get hasPitch() { return this.armed && this.frequency > 0 && this.confidence >= 0.92; }
 
+  setMonitorEnabled(enabled) {
+    enabled = Boolean(enabled);
+    if (enabled === this.monitorEnabled) return;
+    this.monitorEnabled = enabled;
+    if (!enabled && !this.armed) { this.tracking = false; this._resetDetector(); }
+  }
+
   process(left, right, transposeSemitones) {
-    if (this.armed && !this.tracking) this._resetDetector();
-    this.tracking = this.armed;
+    // An open note keyboard can observe the input without enabling correction,
+    // changing its mix, or waking the spectral shifter.
+    const analyze = this.armed || this.monitorEnabled;
+    if (analyze && !this.tracking) this._resetDetector();
+    this.tracking = analyze;
     if (!this.tracking) {
+      this.frequency = this.confidence = this.targetShift = 0;
+      this.lockedNote = -1;
       this.shift = follow(this.shift, 0, this.releaseCoefficient);
       if (Math.abs(this.shift) < 1e-9) this.shift = 0;
       return this.shift;

@@ -5,6 +5,7 @@ import { createEffectEditor } from '../dist/amps/playground/effect-editor.js';
 import { AmpAudio } from '../dist/amps/playground/audio.js';
 import { CORRECTION_NOTES } from '../dist/amps/playground/effects.js';
 import { getSlotTone, restoreLibrary, updateSlotTone } from '../dist/amps/playground/presets.js';
+import { PitchShifter } from '../dist/amps/playground/pitch-dsp.js';
 
 const html = await readFile(new URL('../dist/amps/playground/index.html', import.meta.url), 'utf8');
 
@@ -92,6 +93,7 @@ function withEditor(run) {
   Object.defineProperty(globalThis, 'document', { value: document, configurable: true, writable: true });
   const engine = new AmpAudio();
   let library = restoreLibrary(null), slot = 0, editor;
+  let monitorPlaying = false, monitorSide = null, readings = {};
   const changes = [];
   engine.queueTone(getSlotTone(library, slot));
   const change = (side, patch) => {
@@ -102,11 +104,14 @@ function withEditor(run) {
     editor.sync();
   };
   try {
-    editor = createEffectEditor({ getState: () => engine.getState(), onChange: change,
+    editor = createEffectEditor({ getState: () => ({ ...engine.getState(), playing: monitorPlaying }), onChange: change,
+      onPitchMonitor: side => { monitorSide = side; engine.setPitchMonitorSide(side); }, getPitchReading: side => readings[side],
       onModel() {}, onReset() {}, onMorph() {}, onPlay() {}, onSave() {}, onOrder() {} });
     editor.sync();
     const node = id => { const value = document.getElementById(id); assert.ok(value, `Missing production node ${id}`); return value; };
     return run({ document, engine, editor, changes, node, keys: node('correction-keyboard').children,
+      monitor(next, playing = true) { readings = next; monitorPlaying = playing; editor.sync(); },
+      get monitorSide() { return monitorSide; },
       recall(index) { slot = index; engine.queueTone(getSlotTone(library, slot)); editor.sync(); },
       saved(index) { return getSlotTone(library, index); } });
   } finally {
@@ -240,4 +245,61 @@ test('arrow navigation wraps chromatically and leaves Space/Enter to native butt
   const number = h.keys[11].dispatch('keydown', { key: '3', code: 'Digit3' });
   assert.equal(number.defaultPrevented, false);
   assert.equal(number.propagationStopped, false, 'number keys must bubble to existing preset shortcuts');
+}));
+
+function detectedReading(hertz, effect) {
+  const shifter = new PitchShifter(48000); shifter.setMonitorEnabled(true);
+  const input = new Float32Array(128), output = new Float32Array(128);
+  const settings = { enabled: Number(effect.pitchEnabled), semitones: effect.pitchSemitones, cents: effect.pitchCents,
+    mix: effect.pitchMix, correctionEnabled: Number(effect.correctionEnabled), correctionAmount: effect.correctionAmount,
+    correctionSpeed: effect.correctionSpeed, ...Object.fromEntries(effect.correctionNotes.map((on, n) => [`correctionNote${n}`, Number(on)])) };
+  for (let block = 0; block < 120; block++) {
+    for (let frame = 0; frame < input.length; frame++) input[frame] = 0.3 * Math.sin(2 * Math.PI * hertz * (block * 128 + frame) / 48000);
+    shifter.process([input], [output], settings);
+  }
+  return shifter.pitchReading();
+}
+
+test('rendered audio highlights an excluded input independently of allowed target, focus, and stored tone', () => withEditor(h => {
+  h.node('correction-enabled').click();
+  h.keys[9].focus();
+  h.monitor({ a: detectedReading(435, h.engine.getState().effects.a) });
+  assert.equal(h.node('correction-input-note').textContent, 'Input A4');
+  assert.equal(h.node('correction-target-note').textContent, 'Target A4');
+  assert.equal(h.keys[9].dataset.input, 'true'); assert.equal(h.keys[9].dataset.target, 'true');
+  h.keys[9].click();
+  assert.equal(h.keys[9].dataset.target, 'false', 'an excluded target disappears before the next audio update');
+  const before = structuredClone(h.saved(0)), editCount = h.changes.length;
+  h.monitor({ a: detectedReading(435, h.engine.getState().effects.a) });
+  assert.equal(h.keys[9].dataset.input, 'true');
+  assert.equal(h.keys[9].getAttribute('aria-pressed'), 'false');
+  assert.equal(h.keys[8].dataset.target, 'true');
+  assert.equal(h.node('correction-target-note').textContent, 'Target G♯4');
+  assert.equal(h.document.activeElement, h.keys[9]);
+  assert.equal(h.changes.length, editCount); assert.deepEqual(h.saved(0), before);
+  h.monitor({});
+  assert.ok(h.keys.every(key => key.dataset.input === 'false' && key.dataset.target === 'false'));
+  assert.equal(h.node('correction-input-note').textContent, 'Input —');
+}));
+
+test('disabled correction still displays input and monitor follows the visible side and playback lifecycle', () => withEditor(h => {
+  h.engine.setMode('blend');
+  const readings = { a: detectedReading(435, h.engine.getState().effects.a), b: detectedReading(330, h.engine.getState().effects.b) };
+  h.monitor(readings);
+  assert.equal(h.monitorSide, 'a');
+  assert.equal(h.node('correction-input-note').textContent, 'Input A4');
+  assert.equal(h.node('correction-target-note').textContent, 'Target —');
+  h.editor.open('b');
+  assert.equal(h.monitorSide, 'b'); assert.equal(h.node('correction-input-note').textContent, 'Input E4');
+  h.engine.setMode('single'); h.editor.sync();
+  assert.equal(h.monitorSide, 'a'); assert.equal(h.node('correction-input-note').textContent, 'Input A4');
+  h.node('panel-tone').hidden = true; h.editor.sync();
+  assert.equal(h.monitorSide, null); assert.equal(h.node('correction-input-note').textContent, 'Input —');
+  h.node('panel-tone').hidden = false; h.monitor(readings, false);
+  assert.equal(h.monitorSide, null);
+  h.monitor(readings); h.engine.setBypass(true); h.editor.sync();
+  assert.equal(h.monitorSide, null);
+  h.engine.setBypass(false); h.editor.sync(); h.editor.dispose();
+  assert.equal(h.monitorSide, null);
+  h.editor.sync(); assert.equal(h.monitorSide, null, 'disposed editor cannot restart analysis');
 }));

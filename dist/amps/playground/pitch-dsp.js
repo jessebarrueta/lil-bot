@@ -30,6 +30,7 @@ export class PitchShifter {
     this.ratio = 1;
     this.shiftBlend = 0;
     this.correction = new PitchCorrection(this.sampleRate);
+    this.processedMix = 0;
     this.ratioStep = 1 - Math.exp(-1 / (0.012 * this.sampleRate));
     this.blendStep = 1 - Math.exp(-1 / (0.008 * this.sampleRate));
     this.initialized = false;
@@ -80,6 +81,18 @@ export class PitchShifter {
       }
     }
     if (inverse) for (let i = 0; i < this.size; i++) { real[i] /= this.size; imaginary[i] /= this.size; }
+  }
+
+  setMonitorEnabled(enabled) { this.correction.setMonitorEnabled(enabled); }
+
+  pitchReading() {
+    const detector = this.correction;
+    const valid = detector.monitorEnabled && detector.tracking && detector.frequency > 0 && detector.confidence >= 0.92;
+    return {
+      frequency: valid ? detector.frequency : 0,
+      confidence: valid ? detector.confidence : 0,
+      targetNote: valid && detector.hasPitch && this.processedMix > 1e-7 ? detector.lockedNote : -1,
+    };
   }
 
   _addFrame(target, samples) {
@@ -183,6 +196,7 @@ export class PitchShifter {
       this.shiftBlend += this.blendStep * (targetBlend - this.shiftBlend);
       if (Math.abs(this.shiftBlend - targetBlend) < 1e-6) this.shiftBlend = targetBlend;
       const processedMix = parameter(parameters, 'mix', frame, 1, 0, 1);
+      this.processedMix = processedMix;
       const requestedAmount = (enabled || this.correction.armed) ? processedMix * this.shiftBlend : 0;
       // Warm the existing spectral window while acquiring the first note.
       // No second audio buffer is needed for correction.

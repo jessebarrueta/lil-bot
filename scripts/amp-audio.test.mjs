@@ -1236,3 +1236,52 @@ test('Single mode is honored by initial graphs, queued tones, and canceled Morph
     assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0.9);
   } finally { amp.dispose(); globalThis.AudioContext = previous; }
 });
+
+test('pitch readings follow the visible active chain and reject stale, hidden, retired, and paused updates', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.setPitchMonitorSide('a');
+    assert.equal(amp.context, null, 'opening a meter cannot start an audio context');
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    const before = amp.getState();
+    const a = amp._bank.a, b = amp._bank.b;
+    const deliver = (chain, values = {}) => chain.pitch.port.onmessage?.({ data: {
+      type: 'pitch-reading', epoch: chain.pitchMonitorEpoch, frequency: 435, confidence: 0.99,
+      targetNote: 69, audioTime: amp.context.currentTime, ...values,
+    } });
+    assert.equal(a.pitch.port.messages.at(-1).enabled, true);
+    assert.equal(b.pitch.port.messages.length, 0);
+    deliver(a);
+    assert.deepEqual(amp.getPitchReading('a'), { frequency: 435, confidence: 0.99, targetNote: -1 });
+    assert.deepEqual(amp.getState(), before, 'telemetry is absent from all persistent sound state');
+    amp.setEffectParameters('a', { correctionEnabled: true });
+    assert.equal(amp.getPitchReading('a').targetNote, 69);
+    const allowed = Array(12).fill(true); allowed[9] = false;
+    amp.setEffectParameters('a', { correctionNotes: allowed });
+    assert.equal(amp.getPitchReading('a').targetNote, -1, 'a newly excluded target cannot linger');
+    deliver(a, { targetNote: 68 }); assert.equal(amp.getPitchReading('a').targetNote, 68);
+    amp.setEffectParameters('a', { pitchMix: 0 }); assert.equal(amp.getPitchReading('a').targetNote, -1);
+    a.pitchReading.receivedAt -= 251; assert.equal(amp.getPitchReading('a'), null);
+    deliver(a, { audioTime: amp.context.currentTime - 0.3 }); assert.equal(amp.getPitchReading('a'), null);
+    deliver(a, { frequency: NaN }); assert.equal(amp.getPitchReading('a'), null);
+    amp.setPitchMonitorSide('b');
+    assert.equal(a.pitch.port.messages.at(-1).enabled, false);
+    deliver(a); assert.equal(amp.getPitchReading('a'), null);
+    deliver(b, { frequency: 330 }); assert.equal(amp.getPitchReading('b').frequency, 330);
+    amp.setPitchMonitorSide('a');
+    const epoch = a.pitchMonitorEpoch;
+    deliver(a, { epoch: epoch - 2 }); assert.equal(amp.getPitchReading('a'), null);
+    deliver(a); assert.ok(amp.getPitchReading('a'));
+    amp.setEffectOrder([...DEFAULT_ORDER].reverse());
+    assert.notEqual(amp._bank.a, a);
+    deliver(a); assert.equal(amp.getPitchReading('a'), null, 'retired banks cannot update the new sound meter');
+    deliver(amp._bank.a); assert.ok(amp.getPitchReading('a'));
+    amp.setBypass(true); assert.equal(amp.getPitchReading('a'), null);
+    amp.setBypass(false); deliver(amp._bank.a);
+    amp.pause(); assert.equal(amp.getPitchReading('a'), null);
+    assert.equal(amp._bank.a.pitch.port.messages.at(-1).enabled, false);
+    amp.setPitchMonitorSide(null);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});

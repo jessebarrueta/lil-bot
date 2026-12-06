@@ -274,3 +274,50 @@ test('nonfinite inputs and correction settings remain bounded', () => {
   new PitchShifter(RATE).process([], silentOutput, parameters({}));
   assert.ok(silentOutput[0].every(value => value === 0));
 });
+
+test('input monitoring detects disabled and excluded notes without changing any audio or waking the FFT', () => {
+  const input = sine(435, 0.3);
+  for (const settings of [{ correctionEnabled: 0 }, { correctionAmount: 0 }, notes(), { mix: 0 }]) {
+    const monitor = new PitchShifter(RATE); monitor.setMonitorEnabled(true);
+    const actual = render([input], settings, RATE, 128, monitor);
+    assert.deepEqual(actual.output, render([input], settings).output);
+    assert.equal(monitor.active, false);
+    assert.ok(Math.abs(monitor.pitchReading().frequency - 435) < 0.5);
+    assert.ok(monitor.pitchReading().confidence >= 0.92);
+    assert.equal(monitor.pitchReading().targetNote, -1);
+    monitor.setMonitorEnabled(false);
+    assert.deepEqual(monitor.pitchReading(), { frequency: 0, confidence: 0, targetNote: -1 });
+    if (!monitor.correction.armed) {
+      monitor.setMonitorEnabled(true);
+      assert.deepEqual(monitor.pitchReading(), { frequency: 0, confidence: 0, targetNote: -1 }, 'reopening requires fresh analysis');
+    }
+  }
+});
+
+test('monitor input stays on the excluded note while target follows allowed notes and transposition', () => {
+  const monitor = new PitchShifter(RATE); monitor.setMonitorEnabled(true);
+  const input = sine(435, 0.3);
+  render([input], {}, RATE, 128, monitor);
+  assert.equal(Math.round(69 + 12 * Math.log2(monitor.pitchReading().frequency / 440)), 69);
+  assert.equal(monitor.pitchReading().targetNote, 69);
+  render([input], { correctionNote9: 0 }, RATE, 128, monitor);
+  assert.equal(monitor.pitchReading().targetNote, 68);
+  assert.ok(Math.abs(monitor.pitchReading().frequency - 435) < 0.5);
+  render([input], { enabled: 1, semitones: 7, correctionNote4: 0 }, RATE, 128, monitor);
+  assert.equal(monitor.pitchReading().targetNote, 75);
+  assert.ok(Math.abs(monitor.pitchReading().frequency - 435) < 0.5, 'input meter precedes manual transpose');
+  render([new Float32Array(RATE / 5)], {}, RATE, 128, monitor);
+  assert.deepEqual(monitor.pitchReading(), { frequency: 0, confidence: 0, targetNote: -1 });
+});
+
+test('showing or hiding the monitor during active correction leaves rendered audio unchanged', () => {
+  const input = sine(448, 0.35), reference = new PitchShifter(RATE), monitor = new PitchShifter(RATE);
+  const referenceOutput = new Float32Array(128), actual = new Float32Array(128), settings = parameters({});
+  for (let start = 0; start + 128 <= input.length; start += 128) {
+    monitor.setMonitorEnabled(start % 256 === 0);
+    const block = input.subarray(start, start + 128);
+    reference.process([block], [referenceOutput], settings);
+    monitor.process([block], [actual], settings);
+    assert.deepEqual(actual, referenceOutput);
+  }
+});
