@@ -44,21 +44,31 @@ public:
     }
     Score snapshot() { std::lock_guard<std::mutex> lock(writers); return latest; }
     void reset() noexcept { phase.fill(0); }
-    void render(double beat, double bpm, double rate, double* carrier, double* gate, int size) noexcept {
+    void render(double beat, double bpm, double rate, double* carrier, double* gate, int size, double glideSeconds=0) noexcept {
         if(middle.load()&4) front=middle.exchange(front)&3;
         std::fill_n(carrier,size,0.); std::fill_n(gate,size,0.);
         const double delta=bpm/(60*rate);
-        for(const auto& n:buffers[front]) {
+        const auto& score=buffers[front];
+        for(size_t index=0;index<score.size();++index) {
+            const auto& n=score[index];
+            const bool joinedBefore=glideSeconds>0 && index>0 && std::abs(score[index-1].end-n.start)<1e-8;
+            const bool joinedAfter=glideSeconds>0 && index+1<score.size() && std::abs(n.end-score[index+1].start)<1e-8;
+            const double ramp=std::min(n.end-n.start,glideSeconds*bpm/60);
             if(n.start>=beat+size*delta) break;
             if(n.end<=beat) continue;
             const auto sample=[&](double t){return static_cast<int>(std::clamp(std::ceil((t-beat)/delta-1e-6),0.,double(size)));};
             const int begin=sample(n.start), end=sample(n.end);
-            const double step=440*std::exp2((n.pitch-69)/12.)/rate;
-            auto& t=phase[n.pitch];
-            if(n.start>=beat-delta*.5) t=0;
+            const double baseStep=440*std::exp2((n.pitch-69)/12.)/rate;
+            auto& t=phase[glideSeconds>0 ? 0 : n.pitch];
+            if(!joinedBefore && n.start>=beat-delta*.5) t=0;
             for(int i=begin;i<end;i++) {
                 const double at=beat+i*delta;
-                const double env=std::clamp(std::min((at-n.start)*60/(bpm*.006),(n.end-at)*60/(bpm*.01)),0.,1.);
+                double step=baseStep;
+                if(joinedAfter && ramp>0 && at>n.end-ramp) {
+                    const double fraction=1-(n.end-at)/ramp;
+                    step*=std::exp2((score[index+1].pitch-n.pitch)*fraction/12.);
+                }
+                const double env=std::clamp(std::min(joinedBefore?1.:(at-n.start)*60/(bpm*.006),joinedAfter?1.:(n.end-at)*60/(bpm*.01)),0.,1.);
                 double saw=2*t-1;
                 if(t<step) { const double a=1-t/step; saw+=a*a; }
                 if(t>1-step) { const double a=1+(t-1)/step; saw-=a*a; }

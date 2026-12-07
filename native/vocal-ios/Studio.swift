@@ -85,6 +85,7 @@ struct Export: Identifiable {
     func score(_ notes:[Note],undo:Bool=false) {
         guard let t=take, !working else {return}
         guard t.valid(notes) else {
+            if (t.glideMs ?? 0)>0 && !t.monophonic(notes) { message="Glide allows one note at a time. Move or shorten the overlapping note.";return }
             message="Keep notes inside the take. Use up to eight pitches at once, with no overlap on the same key.";return
         }
         if !undo {

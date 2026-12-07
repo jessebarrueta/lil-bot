@@ -20,6 +20,7 @@ struct Render {
     vocal::Roll roll;
     double rate, frame=0;
     bool isRoll;
+    double glide;
 };
 }
 int vpCount() { return vocal::Count; }
@@ -38,14 +39,21 @@ int vpValid(const VPNote *n,int count) {
     if(count<0 || count>2048) return 0;
     try { auto s=score(n,count); return vocal::validate(s); } catch(...) { return 0; }
 }
-void* vpCreate(double rate,const float *values,const VPNote* n,int count) {
+void* vpCreate(double rate,const float *values,const VPNote* n,int count,double glideMs) {
     if(!(rate>=8000 && rate<=96000) || !vpValid(n,count)) return nullptr;
     try {
         auto r=std::make_unique<Render>();
         const auto v=readValues(values);
         r->isRoll=v[vocal::Source]==2;
         r->rate=rate;
-        r->roll.replace(score(n,count));
+        auto notes=score(n,count);
+        if(!(glideMs>=0 && glideMs<=500)) return nullptr;
+        if(glideMs>0) {
+            vocal::validate(notes);
+            for(size_t i=1;i<notes.size();++i) if(notes[i].start<notes[i-1].end) return nullptr;
+        }
+        r->glide=glideMs/1000;
+        r->roll.replace(std::move(notes));
         auto& e=r->engine;
         e.prepare(rate);
         e.setParameters(vocal::engineValues(v),v[vocal::SynthMix]*.01f,v[vocal::OutputDb],
@@ -63,7 +71,7 @@ int vpProcess(void *ptr,float *left,float *right,int count) {
         int size=std::min(512,count-i);
         float *channels[]={left+i,right?right+i:nullptr};
         // At 60 beats per minute, one score unit is one second.
-        if(r.isRoll) r.roll.render(r.frame/r.rate,60,r.rate,carrier,gate,size);
+        if(r.isRoll) r.roll.render(r.frame/r.rate,60,r.rate,carrier,gate,size,r.glide);
         r.engine.process(channels,right?2:1,size,false,r.isRoll?carrier:nullptr,r.isRoll?gate:nullptr);
         r.frame+=size;
     }

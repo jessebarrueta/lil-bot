@@ -25,6 +25,7 @@ struct Take: Codable, Identifiable {
     var notes: [Note] = []
     var values = Take.defaults
     var seconds: Double
+    var glideMs: Double?
     var wave: [Float]
     static var defaults: [Float] {
         var v = [Float](repeating: 0,count: Int(vpCount()))
@@ -34,8 +35,12 @@ struct Take: Codable, Identifiable {
     static let root = URL.applicationSupportDirectory.appendingPathComponent("Takes")
     var folder: URL { Self.root.appendingPathComponent(id.uuidString) }
     var dry: URL { folder.appendingPathComponent("Original.wav") }
+    func monophonic(_ score: [Note]) -> Bool {
+        let sorted=score.sorted{$0.start<$1.start}
+        return zip(sorted,sorted.dropFirst()).allSatisfy{$0.0.end <= $0.1.start}
+    }
     func valid(_ score: [Note]) -> Bool {
-        score.count <= 2048 && score.allSatisfy { $0.end <= seconds+0.000001 && $0.end-$0.start >= 0.01999 }
+        score.count <= 2048 && ((glideMs ?? 0)==0 || monophonic(score)) && score.allSatisfy { $0.end <= seconds+0.000001 && $0.end-$0.start >= 0.01999 }
           && vpValid(score.map(\.c),Int32(score.count)) != 0
     }
     func save() throws {
@@ -108,7 +113,7 @@ enum Audio {
         let input=try AVAudioFile(forReading:t.dry)
         let format=input.processingFormat, rate=format.sampleRate
         let channels=Int(format.channelCount), length=Int(input.length)
-        guard let engine=vpCreate(rate,t.values,t.notes.map(\.c),Int32(t.notes.count)) else {
+        guard let engine=vpCreate(rate,t.values,t.notes.map(\.c),Int32(t.notes.count),t.glideMs ?? 0) else {
             throw Problem("Check the vocal and piano roll.")
         }
         defer { vpFree(engine) }

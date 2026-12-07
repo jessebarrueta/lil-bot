@@ -121,8 +121,8 @@ struct RollEditor:View {
                     Text("Vocoder notes").font(.title2.bold())
                     Spacer()
                     Button("Undo"){
-                        if let score=s.history.popLast(){selected=nil;s.score(score,undo:true)}
-                    }.disabled(s.history.isEmpty)
+                        if let score=s.history.last, take.valid(score){_=s.history.popLast();selected=nil;s.score(score,undo:true)}
+                    }.disabled(s.history.last.map{!take.valid($0)} ?? true)
                 }
                 HStack{
                     Button("Trace melody"){
@@ -134,7 +134,7 @@ struct RollEditor:View {
                     Button("C major"){
                         replace([48,52,55].map{Note(start:0,end:take.seconds,pitch:$0)})
                         high=56
-                    }
+                    }.disabled((take.glideMs ?? 0)>0)
                     Menu {
                         Button("Replace from notes JSON"){importNotes=true}
                         Button("Clear notes"){replace([])}
@@ -154,6 +154,15 @@ struct RollEditor:View {
                     arrow("chevron.right","Later"){if page+zoom<take.seconds {page+=zoom}}
                     arrow("arrow.down","Lower"){high=max(45,high-8)}
                     arrow("arrow.up","Higher"){high=min(84,high+8)}
+                }
+                Toggle("Glide",isOn:Binding(get:{(take.glideMs ?? 0)>0},set:{ enabled in
+                    if enabled && !take.monophonic(take.notes) {
+                        s.message="Glide needs a single melody. Separate overlapping notes or trace the vocal first."
+                    } else { s.change{$0.glideMs=enabled ? 120 : 0} }
+                }))
+                if let ms=take.glideMs, ms>0 {
+                    Fader(title:"Glide time",value:ms,range:10...500,unit:" ms"){ value in s.change{$0.glideMs=value} }
+                    Text("Touch two notes end to end to slide into the second. Leave a gap for a new attack.").font(.caption)
                 }
                 grid(take)
                 HStack {
