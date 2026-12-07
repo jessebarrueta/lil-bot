@@ -17,17 +17,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Boot iPhone simulator
-        run: |
-          phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) for d in v if "iOS" in k and d["name"].startswith("iPhone") and "Pro" not in d["name"]))')
-          echo "PHONE=$phone" >> "$GITHUB_ENV"
-          xcrun simctl boot "$phone"
       - name: Make portable Xcode project
         run: python3 native/vocal-ios/package.py Vocal-iPhone
       - name: Compile iOS app
         run: |
           xcodebuild -quiet -project Vocal-iPhone/Vocal.xcodeproj -scheme Vocal -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/iphone CODE_SIGNING_ALLOWED=NO build
           lipo build/iphone/Build/Products/Release-iphoneos/Vocal.app/Vocal -verify_arch arm64
+      - name: Boot iPhone simulator
+        run: |
+          phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),key=lambda kv: ("iOS-18" in kv[0],kv[0]),reverse=True) for d in v if "iOS" in k and d["name"].startswith("iPhone") and "Pro" not in d["name"]))')
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          xcrun simctl boot "$phone"
       - name: Build and run on iPhone simulator
         run: |
           xcodebuild -quiet -project native/vocal-ios/Vocal.xcodeproj -scheme Vocal -configuration Debug -destination "platform=iOS Simulator,id=$PHONE" -derivedDataPath build/iphone ONLY_ACTIVE_ARCH=YES build

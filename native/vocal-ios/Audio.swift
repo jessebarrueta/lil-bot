@@ -76,8 +76,8 @@ enum Audio {
         let out = try AVAudioFile(forWriting:take.dry,settings:pcm(rate,channels))
         guard let buf=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:8192) else { throw Problem("Cannot decode this recording.") }
         var frames = 0
-        while true {
-            try file.read(into:buf)
+        while Int64(frames)<file.length {
+            try file.read(into:buf,frameCount:UInt32(min(8192,file.length-Int64(frames))))
             let length = Int(buf.frameLength)
             if length == 0 { break }
             guard Double(frames+length)<=180.1*rate else { throw Problem("Choose a take under three minutes.") }
