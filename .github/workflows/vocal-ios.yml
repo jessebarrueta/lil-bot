@@ -1,0 +1,54 @@
+name: Vocal iPhone
+on:
+  push:
+    paths:
+      - 'native/vocal-ios/**'
+      - 'native/*/core/**'
+      - '.github/workflows/vocal-ios.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vocal-ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Boot iPhone simulator
+        run: |
+          phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) for d in v if "iOS" in k and d["name"].startswith("iPhone") and "Pro" not in d["name"]))')
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          xcrun simctl boot "$phone"
+      - name: Compile iOS app
+        run: |
+          xcodebuild -quiet -project native/vocal-ios/Vocal.xcodeproj -scheme Vocal -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/iphone CODE_SIGNING_ALLOWED=NO build
+          lipo build/iphone/Build/Products/Release-iphoneos/Vocal.app/Vocal -verify_arch arm64
+      - name: Build and run on iPhone simulator
+        run: |
+          xcodebuild -quiet -project native/vocal-ios/Vocal.xcodeproj -scheme Vocal -configuration Debug -destination "platform=iOS Simulator,id=$PHONE" -derivedDataPath build/iphone ONLY_ACTIVE_ARCH=YES build
+          xcrun simctl bootstatus "$PHONE" -b
+          id=com.enormousbrain.vocalplayground.ios
+          xcrun simctl install "$PHONE" build/iphone/Build/Products/Debug-iphonesimulator/Vocal.app
+          xcrun simctl launch "$PHONE" "$id" --verify
+          report="$(xcrun simctl get_app_container "$PHONE" "$id" data)/Documents/report"
+          mkdir screens
+          for attempt in {1..100}; do
+            mode=$(cat "$report" 2>/dev/null || true)
+            case "$mode" in
+              PASS*) echo "$mode"; exit 0;;
+              FAIL*) echo "$mode"; exit 1;;
+              Takes|Sound|Roll) if [[ ! -e screens/$mode.png ]]; then sleep 0.35; xcrun simctl io "$PHONE" screenshot "screens/$mode.png"; fi;;
+            esac
+            sleep 1
+          done
+          echo "Test stopped at $mode"
+          exit 1
+      - name: Save simulator previews
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: iPhone-checks
+          path: screens/

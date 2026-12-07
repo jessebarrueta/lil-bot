@@ -1,0 +1,46 @@
+#if targetEnvironment(simulator)
+import AVFoundation
+import SwiftUI
+
+@MainActor func verify(_ s:Studio) async {
+    let report=URL.documentsDirectory.appendingPathComponent("report")
+    func mark(_ text:String) {try? Data(text.utf8).write(to:report,options:.atomic)}
+    func check(_ value:Bool,_ msg:String)throws { if !value { throw Problem(msg) } }
+    do {
+        mark("Takes")
+        try await Task.sleep(for:.seconds(4))
+        let url=Bundle.main.url(forResource:"the-first-part-dry-vocal", withExtension:"wav")!
+        let t=try Audio.ingest(url,name:"The First Part")
+        try s.reload(); s.select(t);s.set(25,1);s.section=1
+        mark("Sound")
+        let follow=s.take!
+        let r=try await Task.detached{try Audio.render(follow)}.value
+        try check(r.peak>0.01 && r.peak<=1 && r.melody.count>10,"Follow/trace")
+        s.score(r.melody)
+        try check(s.take!.notes.count==r.melody.count,"Trace")
+        let chord=[48,52,55].map{Note(start:0,end:2,pitch:$0)}
+        s.score(chord);s.section=2
+        let loaded=try Take.load(t.folder)
+        try check(loaded.notes==chord && loaded.values[25]==2,"Recall")
+        try check(!loaded.valid(chord+chord),"Overlap validation")
+        mark("Roll")
+        let mixed=try await Task.detached{try Audio.render(loaded)}.value
+        let audio=try AVAudioFile(forReading:mixed.url)
+        let source=try AVAudioFile(forReading:url)
+        try check(audio.length==source.length && audio.fileFormat.channelCount==2,"Stereo length")
+        try check(audio.fileFormat.streamDescription.pointee.mBitsPerChannel==24,"Bit depth")
+        let buf=AVAudioPCMBuffer(pcmFormat:audio.processingFormat,frameCapacity:4096)!
+        audio.framePosition=144000
+        try audio.read(into:buf)
+        try check(mixed.peak>0.01 && (0..<4096).allSatisfy{abs(buf.floatChannelData![0][$0])<0.00001},"Chord rest")
+        s.result=mixed;s.togglePlay()
+        try await Task.sleep(for:.seconds(1))
+        try check(s.playing && s.seconds>0,"Playback")
+        s.compare()
+        try check(s.original && s.playing,"Compare")
+        s.stop()
+        try await Task.sleep(for:.seconds(2))
+        mark("PASS • \(r.melody.count) traced notes, chord, recall, 24-bit aligned WAV, playback and compare")
+    } catch { mark("FAIL "+error.localizedDescription) }
+}
+#endif
