@@ -10,8 +10,13 @@ struct Export: Identifiable {
     @Published var take: Take?
     @Published var projects: [Take] = []
     @Published var section=0
-    @Published var recording=false, playing=false, busy=false, original=false
-    @Published var seconds=0.0, progress=0.0, level=0.0
+    @Published var recording=false
+    @Published var playing=false
+    @Published var busy=false
+    @Published var original=false
+    @Published var seconds=0.0
+    @Published var progress=0.0
+    @Published var level=0.0
     @Published var message: String?
     @Published var export: Export?
     @Published var result: Audio.Result?

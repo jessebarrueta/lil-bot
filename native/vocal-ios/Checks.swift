@@ -8,6 +8,21 @@ import SwiftUI
     func check(_ value:Bool,_ msg:String)throws { if !value { throw Problem(msg) } }
     do {
         mark("Takes")
+        let mono=URL.temporaryDirectory.appendingPathComponent("Voice Memo.m4a")
+        do {
+            let aac=try AVAudioFile(forWriting:mono,settings:[
+                AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:44100,AVNumberOfChannelsKey:1,AVEncoderBitRateKey:64000])
+            let samples=AVAudioPCMBuffer(pcmFormat:aac.processingFormat,frameCapacity:44100)!
+            samples.frameLength=44100
+            for i in 0..<44100 { samples.floatChannelData![0][i]=Float(0.1*sin(Double(i)*0.03)) }
+            try aac.write(from:samples)
+        }
+        let memo=try Audio.ingest(mono,name:"Voice Memo")
+        try check(abs(memo.seconds-1)<0.1,"M4A import")
+        let memoMix=try Audio.render(memo)
+        let memoFile=try AVAudioFile(forReading:memoMix.url)
+        try check(memoFile.fileFormat.channelCount==1 && memoMix.peak>0.01,"Mono export")
+        try FileManager.default.removeItem(at:memo.folder)
         try await Task.sleep(for:.seconds(4))
         let url=Bundle.main.url(forResource:"the-first-part-dry-vocal", withExtension:"wav")!
         let t=try Audio.ingest(url,name:"The First Part")
