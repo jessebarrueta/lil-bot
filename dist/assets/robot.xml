@@ -1,123 +1,95 @@
-<mujoco model="Duckbert v1.2 - 6 SG90">
+<mujoco model="Lil Bot Radio / 02 - 6 SG90 (SolidCraft)">
   <compiler angle="degree" meshdir="meshes" />
   <option timestep=".002" gravity="0 0 -9.81" integrator="implicitfast" />
   <visual>
     <global offwidth="1600" offheight="1400" />
   </visual>
   <asset>
-    <mesh name="01_trunk_tub" file="01_trunk_tub.stl" scale=".001 .001 .001" />
-    <mesh name="02_trunk_lid" file="02_trunk_lid.stl" scale=".001 .001 .001" />
-    <mesh name="03_hip_block" file="03_hip_block.stl" scale=".001 .001 .001" />
-    <mesh name="04_hip_bracket_L" file="04_hip_bracket_L.stl" scale=".001 .001 .001" />
-    <mesh name="04_hip_bracket_R" file="04_hip_bracket_R.stl" scale=".001 .001 .001" />
-    <mesh name="05_thigh_L" file="05_thigh_L.stl" scale=".001 .001 .001" />
-    <mesh name="05_thigh_R" file="05_thigh_R.stl" scale=".001 .001 .001" />
-    <mesh name="06_shin_L" file="06_shin_L.stl" scale=".001 .001 .001" />
-    <mesh name="06_shin_R" file="06_shin_R.stl" scale=".001 .001 .001" />
-    <mesh name="07_foot_L" file="07_foot_L.stl" scale=".001 .001 .001" />
-    <mesh name="07_foot_R" file="07_foot_R.stl" scale=".001 .001 .001" />
-    <mesh name="15_lipo_cassette" file="15_lipo_cassette.stl" scale=".001 .001 .001" />
-    <mesh name="L_hip_roll" file="L_hip_roll.stl" scale=".001 .001 .001" />
-    <mesh name="L_hip_roll_stock_horn" file="L_hip_roll_stock_horn.stl" scale=".001 .001 .001" />
-    <mesh name="L_hip_pitch" file="L_hip_pitch.stl" scale=".001 .001 .001" />
-    <mesh name="L_hip_pitch_stock_horn" file="L_hip_pitch_stock_horn.stl" scale=".001 .001 .001" />
-    <mesh name="L_knee" file="L_knee.stl" scale=".001 .001 .001" />
-    <mesh name="L_knee_stock_horn" file="L_knee_stock_horn.stl" scale=".001 .001 .001" />
-    <mesh name="R_hip_roll" file="R_hip_roll.stl" scale=".001 .001 .001" />
-    <mesh name="R_hip_roll_stock_horn" file="R_hip_roll_stock_horn.stl" scale=".001 .001 .001" />
-    <mesh name="R_hip_pitch" file="R_hip_pitch.stl" scale=".001 .001 .001" />
-    <mesh name="R_hip_pitch_stock_horn" file="R_hip_pitch_stock_horn.stl" scale=".001 .001 .001" />
-    <mesh name="R_knee" file="R_knee.stl" scale=".001 .001 .001" />
-    <mesh name="R_knee_stock_horn" file="R_knee_stock_horn.stl" scale=".001 .001 .001" />
-    <mesh name="PCA9685_driver_envelope" file="PCA9685_driver_envelope.stl" scale=".001 .001 .001" />
-    <mesh name="ESP32_C3_SuperMini_envelope" file="ESP32_C3_SuperMini_envelope.stl" scale=".001 .001 .001" />
-    <mesh name="regulator_5V_envelope" file="regulator_5V_envelope.stl" scale=".001 .001 .001" />
-    <mesh name="IMU_GY521_envelope" file="IMU_GY521_envelope.stl" scale=".001 .001 .001" />
-    <mesh name="battery_lipo_65x55x10" file="battery_lipo_65x55x10.stl" scale=".001 .001 .001" />
-    <mesh name="OLED_1in3_envelope" file="OLED_1in3_envelope.stl" scale=".001 .001 .001" />
-    <mesh name="OLED_screen" file="OLED_screen.stl" scale=".001 .001 .001" />
-    <mesh name="OLED_eye_L" file="OLED_eye_L.stl" scale=".001 .001 .001" />
-    <mesh name="OLED_eye_R" file="OLED_eye_R.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_torso_cream" file="r02_mj_torso_cream.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_torso_charcoal" file="r02_mj_torso_charcoal.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_torso_dial" file="r02_mj_torso_dial.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_torso_dial_indicator" file="r02_mj_torso_dial_indicator.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_torso_teal" file="r02_mj_torso_teal.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_torso_servos" file="r02_mj_torso_servos.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_torso_hardware" file="r02_mj_torso_hardware.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_oled_screen" file="r02_mj_oled_screen.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_hip_L" file="r02_mj_hip_L.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_hip_R" file="r02_mj_hip_R.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_thigh_L" file="r02_mj_thigh_L.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_thigh_R" file="r02_mj_thigh_R.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_thigh_servos_L" file="r02_mj_thigh_servos_L.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_thigh_servos_R" file="r02_mj_thigh_servos_R.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_shin_L" file="r02_mj_shin_L.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_shin_R" file="r02_mj_shin_R.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_foot_L" file="r02_mj_foot_L.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_foot_R" file="r02_mj_foot_R.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_toe_L" file="r02_mj_toe_L.stl" scale=".001 .001 .001" />
+    <mesh name="r02_mj_toe_R" file="r02_mj_toe_R.stl" scale=".001 .001 .001" />
   </asset>
   <worldbody>
     <light pos=".2 -.3 .7" dir="-.2 .3 -.7" />
     <geom name="floor" type="plane" size="2 2 .02" rgba=".85 .87 .88 1" friction=".9 .01 .001" />
-    <body name="torso" pos="0 0 0.117">
+    <body name="torso" pos="0 0 0.088">
       <freejoint name="root" />
-      <inertial pos="-0.001861182285 0.0003027012215 0.01618391911" mass="0.2498654959" fullinertia="0.0001806500972 0.0002231665725 0.0002115138332 1.478275664e-06 1.736350935e-05 -1.017510217e-06" />
-      <camera name="follow_cam" mode="trackcom" pos=".42 -.52 .20" xyaxes=".784 .621 0 -.18 .227 .957" />
-      <site name="imu" pos="-.019 .018 .010" size=".001" rgba="0 0 0 0" />
-      <body name="L_hip" pos="0.0225 0.0175 -0.017">
+      <inertial pos="0.0005 0 0.0085" mass="0.200" diaginertia="0.000145 0.000165 0.000155" />
+      <camera name="follow_cam" mode="trackcom" pos=".38 -.46 .18" xyaxes=".784 .621 0 -.18 .227 .957" />
+      <site name="imu" pos="0.0015 0 0.0095" size=".001" rgba="0 0 0 0" />
+      <body name="L_hip" pos="0.0155 0.0175 -0.0225">
         <joint name="L_hip_roll" axis="1 0 0" range="-16 16" damping=".008" armature=".000004" frictionloss=".003" />
-        <inertial pos="-0.002179288492 0.01310857138 -0.00257525285" mass="0.009209176259" fullinertia="1.237042966e-06 2.188658574e-06 2.538526081e-06 6.786713005e-07 1.349885723e-08 7.852725237e-09" />
-        <body name="L_thigh" pos="-0.0185 0.025 0">
+        <inertial pos="-0.00175 0.00951 0" mass="0.0060" diaginertia="1.1e-6 1.8e-6 2.1e-6" />
+        <body name="L_thigh" pos="-0.0115 0.0197 0">
           <joint name="L_hip_pitch" axis="0 1 0" range="-45 45" damping=".008" armature=".000004" frictionloss=".003" />
-          <inertial pos="-0.008734915208 0.01001509078 -0.01864760042" mass="0.02950583517" fullinertia="1.089180979e-05 1.278587944e-05 5.413140807e-06 2.84307728e-08 -3.771108365e-06 6.069072764e-08" />
-          <body name="L_shin" pos="-0.0178 0 -0.038">
+          <inertial pos="-0.01305 0.0083 -0.0141" mass="0.0237" diaginertia="8.5e-6 9.8e-6 4.5e-6" />
+          <body name="L_shin" pos="-0.0178 0 -0.0280">
             <joint name="L_knee" axis="0 1 0" range="-50 50" damping=".008" armature=".000004" frictionloss=".003" />
-            <inertial pos="0.01637228733 -0.008447178244 -0.04296047535" mass="0.02152337266" fullinertia="1.195977839e-05 1.454662314e-05 5.595276217e-06 2.609057167e-07 3.356029033e-06 -8.266220443e-07" />
-            <geom name="L_sole" type="box" size=".027 .0205 .002" pos="0.0208 -0.01 -0.06" rgba="1 .46 .13 0" friction=".9 .01 .001" mass="0" contype="2" conaffinity="1" />
-            <site name="L_foot_touch" type="box" size=".027 .0205 .0021" pos="0.0208 -0.01 -0.06" rgba="0 0 0 0" />
-            <geom type="mesh" mesh="06_shin_L" pos="0.0138 -0.0425 -0.062" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-            <geom name="06_shin_L_collision" type="mesh" mesh="06_shin_L" pos="0.0138 -0.0425 -0.062" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
-            <geom type="mesh" mesh="07_foot_L" pos="0.0138 -0.0425 -0.062" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-            <geom type="mesh" mesh="L_knee_stock_horn" pos="0.0138 -0.0425 -0.062" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
+            <inertial pos="0.0152 -0.0086 -0.0290" mass="0.0231" diaginertia="7.2e-6 9.0e-6 4.8e-6" />
+            <geom name="L_sole" type="mesh" mesh="r02_mj_foot_L" pos="0.0138 -0.0372 -0.0375" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
+            <site name="L_foot_touch" type="box" size=".024 .019 .0028" pos="0.0168 -0.0092 -0.0355" rgba="0 0 0 0" />
+            <geom type="mesh" mesh="r02_mj_shin_L" pos="0.0138 -0.0372 -0.0375" rgba="0.22 0.22 0.23 1" contype="0" conaffinity="0" group="1" mass="0" />
+            <geom name="r02_shin_L_collision" type="mesh" mesh="r02_mj_shin_L" pos="0.0138 -0.0372 -0.0375" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
+            <geom type="mesh" mesh="r02_mj_foot_L" pos="0.0138 -0.0372 -0.0375" rgba="0.53 0.51 0.47 1" contype="0" conaffinity="0" group="1" mass="0" />
+            <geom type="mesh" mesh="r02_mj_toe_L" pos="0.0138 -0.0372 -0.0375" rgba="0.92 0.40 0.12 1" contype="0" conaffinity="0" group="1" mass="0" />
           </body>
-          <geom type="mesh" mesh="05_thigh_L" pos="-0.004 -0.0425 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-          <geom name="05_thigh_L_collision" type="mesh" mesh="05_thigh_L" pos="-0.004 -0.0425 -0.1" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
-          <geom type="mesh" mesh="L_hip_pitch" pos="-0.004 -0.0425 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-          <geom type="mesh" mesh="L_knee" pos="-0.004 -0.0425 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
+          <geom type="mesh" mesh="r02_mj_thigh_L" pos="-0.0040 -0.0372 -0.0655" rgba="0.22 0.22 0.23 1" contype="0" conaffinity="0" group="1" mass="0" />
+          <geom name="r02_thigh_L_collision" type="mesh" mesh="r02_mj_thigh_L" pos="-0.0040 -0.0372 -0.0655" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
+          <geom type="mesh" mesh="r02_mj_thigh_servos_L" pos="-0.0040 -0.0372 -0.0655" rgba="0.11 0.31 0.77 1" contype="0" conaffinity="0" group="1" mass="0" />
         </body>
-        <geom type="mesh" mesh="04_hip_bracket_L" pos="-0.0225 -0.0175 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-        <geom name="04_hip_bracket_L_collision" type="mesh" mesh="04_hip_bracket_L" pos="-0.0225 -0.0175 -0.1" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
-        <geom type="mesh" mesh="L_hip_roll_stock_horn" pos="-0.0225 -0.0175 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-        <geom type="mesh" mesh="L_hip_pitch_stock_horn" pos="-0.0225 -0.0175 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
+        <geom type="mesh" mesh="r02_mj_hip_L" pos="-0.0155 -0.0175 -0.0655" rgba="0.22 0.22 0.23 1" contype="0" conaffinity="0" group="1" mass="0" />
+        <geom name="r02_hip_L_collision" type="mesh" mesh="r02_mj_hip_L" pos="-0.0155 -0.0175 -0.0655" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
       </body>
-      <body name="R_hip" pos="0.0225 -0.0175 -0.017">
+      <body name="R_hip" pos="0.0155 -0.0175 -0.0225">
         <joint name="R_hip_roll" axis="1 0 0" range="-16 16" damping=".008" armature=".000004" frictionloss=".003" />
-        <inertial pos="-0.002179014054 -0.01310839369 -0.002575256716" mass="0.009209182036" fullinertia="1.237106545e-06 2.188665926e-06 2.538561508e-06 -6.786767556e-07 1.349238316e-08 -7.847891018e-09" />
-        <body name="R_thigh" pos="-0.0185 -0.025 0">
+        <inertial pos="-0.00175 -0.00951 0" mass="0.0060" diaginertia="1.1e-6 1.8e-6 2.1e-6" />
+        <body name="R_thigh" pos="-0.0115 -0.0197 0">
           <joint name="R_hip_pitch" axis="0 1 0" range="-45 45" damping=".008" armature=".000004" frictionloss=".003" />
-          <inertial pos="-0.008734261075 -0.01001440829 -0.01864571064" mass="0.0295087823" fullinertia="1.089450855e-05 1.278922655e-05 5.414110541e-06 -2.857683772e-08 -3.771992951e-06 -6.111645179e-08" />
-          <body name="R_shin" pos="-0.0178 0 -0.038">
+          <inertial pos="-0.01305 -0.0083 -0.0141" mass="0.0237" diaginertia="8.5e-6 9.8e-6 4.5e-6" />
+          <body name="R_shin" pos="-0.0178 0 -0.0280">
             <joint name="R_knee" axis="0 1 0" range="-50 50" damping=".008" armature=".000004" frictionloss=".003" />
-            <inertial pos="0.01637214774 0.008447127405 -0.04296000301" mass="0.02152510255" fullinertia="1.196141762e-05 1.454875634e-05 5.596172231e-06 -2.609202588e-07 3.35655132e-06 8.266908008e-07" />
-            <geom name="R_sole" type="box" size=".027 .0205 .002" pos="0.0208 0.01 -0.06" rgba="1 .46 .13 0" friction=".9 .01 .001" mass="0" contype="2" conaffinity="1" />
-            <site name="R_foot_touch" type="box" size=".027 .0205 .0021" pos="0.0208 0.01 -0.06" rgba="0 0 0 0" />
-            <geom type="mesh" mesh="06_shin_R" pos="0.0138 0.0425 -0.062" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-            <geom name="06_shin_R_collision" type="mesh" mesh="06_shin_R" pos="0.0138 0.0425 -0.062" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
-            <geom type="mesh" mesh="07_foot_R" pos="0.0138 0.0425 -0.062" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-            <geom type="mesh" mesh="R_knee_stock_horn" pos="0.0138 0.0425 -0.062" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
+            <inertial pos="0.0152 0.0086 -0.0290" mass="0.0231" diaginertia="7.2e-6 9.0e-6 4.8e-6" />
+            <geom name="R_sole" type="mesh" mesh="r02_mj_foot_R" pos="0.0138 0.0372 -0.0375" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
+            <site name="R_foot_touch" type="box" size=".024 .019 .0028" pos="0.0168 0.0092 -0.0355" rgba="0 0 0 0" />
+            <geom type="mesh" mesh="r02_mj_shin_R" pos="0.0138 0.0372 -0.0375" rgba="0.22 0.22 0.23 1" contype="0" conaffinity="0" group="1" mass="0" />
+            <geom name="r02_shin_R_collision" type="mesh" mesh="r02_mj_shin_R" pos="0.0138 0.0372 -0.0375" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
+            <geom type="mesh" mesh="r02_mj_foot_R" pos="0.0138 0.0372 -0.0375" rgba="0.53 0.51 0.47 1" contype="0" conaffinity="0" group="1" mass="0" />
+            <geom type="mesh" mesh="r02_mj_toe_R" pos="0.0138 0.0372 -0.0375" rgba="0.92 0.40 0.12 1" contype="0" conaffinity="0" group="1" mass="0" />
           </body>
-          <geom type="mesh" mesh="05_thigh_R" pos="-0.004 0.0425 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-          <geom name="05_thigh_R_collision" type="mesh" mesh="05_thigh_R" pos="-0.004 0.0425 -0.1" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
-          <geom type="mesh" mesh="R_hip_pitch" pos="-0.004 0.0425 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-          <geom type="mesh" mesh="R_knee" pos="-0.004 0.0425 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
+          <geom type="mesh" mesh="r02_mj_thigh_R" pos="-0.0040 0.0372 -0.0655" rgba="0.22 0.22 0.23 1" contype="0" conaffinity="0" group="1" mass="0" />
+          <geom name="r02_thigh_R_collision" type="mesh" mesh="r02_mj_thigh_R" pos="-0.0040 0.0372 -0.0655" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
+          <geom type="mesh" mesh="r02_mj_thigh_servos_R" pos="-0.0040 0.0372 -0.0655" rgba="0.11 0.31 0.77 1" contype="0" conaffinity="0" group="1" mass="0" />
         </body>
-        <geom type="mesh" mesh="04_hip_bracket_R" pos="-0.0225 0.0175 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-        <geom name="04_hip_bracket_R_collision" type="mesh" mesh="04_hip_bracket_R" pos="-0.0225 0.0175 -0.1" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
-        <geom type="mesh" mesh="R_hip_roll_stock_horn" pos="-0.0225 0.0175 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-        <geom type="mesh" mesh="R_hip_pitch_stock_horn" pos="-0.0225 0.0175 -0.1" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
+        <geom type="mesh" mesh="r02_mj_hip_R" pos="-0.0155 0.0175 -0.0655" rgba="0.22 0.22 0.23 1" contype="0" conaffinity="0" group="1" mass="0" />
+        <geom name="r02_hip_R_collision" type="mesh" mesh="r02_mj_hip_R" pos="-0.0155 0.0175 -0.0655" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
       </body>
-      <geom type="mesh" mesh="01_trunk_tub" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom name="01_trunk_tub_collision" type="mesh" mesh="01_trunk_tub" pos="-0 -0 -0.117" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
-      <geom type="mesh" mesh="02_trunk_lid" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom name="02_trunk_lid_collision" type="mesh" mesh="02_trunk_lid" pos="-0 -0 -0.117" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
-      <geom type="mesh" mesh="03_hip_block" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom name="03_hip_block_collision" type="mesh" mesh="03_hip_block" pos="-0 -0 -0.117" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
-      <geom type="mesh" mesh="15_lipo_cassette" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom name="15_lipo_cassette_collision" type="mesh" mesh="15_lipo_cassette" pos="-0 -0 -0.117" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
-      <geom type="mesh" mesh="L_hip_roll" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom type="mesh" mesh="R_hip_roll" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom type="mesh" mesh="PCA9685_driver_envelope" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom type="mesh" mesh="ESP32_C3_SuperMini_envelope" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom type="mesh" mesh="regulator_5V_envelope" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom type="mesh" mesh="IMU_GY521_envelope" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom type="mesh" mesh="battery_lipo_65x55x10" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom type="mesh" mesh="OLED_1in3_envelope" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom type="mesh" mesh="OLED_screen" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom type="mesh" mesh="OLED_eye_L" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
-      <geom type="mesh" mesh="OLED_eye_R" pos="-0 -0 -0.117" rgba="0.2158605001 0 0.0144438436 1" contype="0" conaffinity="0" group="1" mass="0" />
+      <geom type="mesh" mesh="r02_mj_torso_cream" pos="0 0 -0.088" rgba="0.91 0.88 0.83 1" contype="0" conaffinity="0" group="1" mass="0" />
+      <geom name="r02_torso_cream_collision" type="mesh" mesh="r02_mj_torso_cream" pos="0 0 -0.088" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
+      <geom type="mesh" mesh="r02_mj_torso_charcoal" pos="0 0 -0.088" rgba="0.22 0.22 0.23 1" contype="0" conaffinity="0" group="1" mass="0" />
+      <geom name="r02_torso_charcoal_collision" type="mesh" mesh="r02_mj_torso_charcoal" pos="0 0 -0.088" contype="2" conaffinity="1" group="3" rgba="0 0 0 0" friction=".9 .01 .001" mass="0" />
+      <geom type="mesh" mesh="r02_mj_torso_dial" pos="0 0 -0.088" rgba="0.92 0.40 0.12 1" contype="0" conaffinity="0" group="1" mass="0" />
+      <geom type="mesh" mesh="r02_mj_torso_dial_indicator" pos="0 0 -0.088" rgba="0.22 0.22 0.23 1" contype="0" conaffinity="0" group="1" mass="0" />
+      <geom type="mesh" mesh="r02_mj_torso_teal" pos="0 0 -0.088" rgba="0.17 0.66 0.62 1" contype="0" conaffinity="0" group="1" mass="0" />
+      <geom type="mesh" mesh="r02_mj_torso_servos" pos="0 0 -0.088" rgba="0.11 0.31 0.77 1" contype="0" conaffinity="0" group="1" mass="0" />
+      <geom type="mesh" mesh="r02_mj_torso_hardware" pos="0 0 -0.088" rgba="0.74 0.75 0.78 1" contype="0" conaffinity="0" group="1" mass="0" />
+      <geom type="mesh" mesh="r02_mj_oled_screen" pos="0 0 -0.088" rgba="0.05 0.06 0.07 1" contype="0" conaffinity="0" group="1" mass="0" />
     </body>
   </worldbody>
   <actuator>
@@ -135,6 +107,6 @@
     <accelerometer name="imu_accel" site="imu" />
   </sensor>
   <keyframe>
-    <key name="neutral_stance" qpos="0 0 0.117 1 0 0 0 0 0 0 0 0 0 " ctrl="0 0 0 0 0 0 " />
+    <key name="neutral_stance" qpos="0 0 0.088 1 0 0 0 0 0 0 0 0 0 " ctrl="0 0 0 0 0 0 " />
   </keyframe>
 </mujoco>
