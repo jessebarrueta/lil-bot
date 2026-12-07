@@ -120,7 +120,7 @@ enum Audio {
         let safe = String(t.name.prefix(40)).replacingOccurrences(of:"/",with:"-")
         let url=dir.appendingPathComponent(safe+" - Vocal.wav")
         let out=try AVAudioFile(forWriting:url,settings:pcm(rate,channels))
-        let block=1024
+        let block=Int((rate/20).rounded())
         let buf=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:UInt32(block))!
         var guide=[Note](), peak:Float=0
         for pos in stride(from:0,to:length+delay,by:block) {
@@ -136,8 +136,8 @@ enum Audio {
             for c in 0..<channels { for i in read..<count { data[c][i]=0 } }
             let note=Int(vpProcess(engine,data[0],channels==2 ? data[1]:nil,Int32(count)))
             if (36...84).contains(note) && read>0 {
-                let a=max(0,Double(pos)/rate-0.025), b=Double(pos+read)/rate
-                if let n=guide.last, n.pitch==note, a-n.end<0.075 { guide[guide.count-1].end=b }
+                let a=Double(pos)/rate, b=Double(pos+read)/rate
+                if let n=guide.last, n.pitch==note, a-n.end<0.11 { guide[guide.count-1].end=b }
                 else { guide.append(Note(start:max(a,guide.last?.end ?? 0),end:b,pitch:note)) }
             }
             let skip=min(count,max(0,delay-pos))
@@ -152,9 +152,17 @@ enum Audio {
                 buf.frameLength=UInt32(count-skip)
                 try out.write(from:buf)
             }
-            if pos % (block*64)==0 { progress(Double(pos)/Double(length+delay)) }
+            if pos % (block*24)==0 { progress(Double(pos)/Double(length+delay)) }
+        }
+        // Match the browser's stable notes and leave room for consonants.
+        guide=guide.filter{$0.end-$0.start>=0.09}
+        for i in guide.indices {
+            let previous=i>0 ? guide[i-1].end:0
+            let next=i+1<guide.count ? guide[i+1].start:t.seconds
+            guide[i].start=max(previous,guide[i].start-0.06)
+            guide[i].end=min(next,guide[i].end+0.10)
         }
         done=true
-        return Result(url:url,melody:guide.filter{$0.end-$0.start>=0.045},peak:peak)
+        return Result(url:url,melody:guide,peak:peak)
     }
 }

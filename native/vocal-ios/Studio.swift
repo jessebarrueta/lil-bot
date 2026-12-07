@@ -127,7 +127,7 @@ struct Export: Identifiable {
             guard await AVAudioApplication.requestRecordPermission() else {
                 message="Allow microphone access in Settings to record. Files still works without it.";return
             }
-            guard UIApplication.shared.applicationState == .active else { return }
+            guard UIApplication.shared.applicationState != .background else { return }
             do {
                 try session.setCategory(.record,mode:.measurement)
                 try session.setActive(true)

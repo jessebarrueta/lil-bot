@@ -2,6 +2,7 @@ import SwiftUI
 import AVFoundation
 import UniformTypeIdentifiers
 
+let cover = Bundle.main.path(forResource:"the-first-part",ofType:"jpg").flatMap { UIImage(contentsOfFile:$0) }
 let paper=Color(red:0.955,green:0.931,blue:0.876)
 let ink=Color(red:0.14,green:0.18,blue:0.17)
 let ember=Color(red:0.74,green:0.24,blue:0.095)
@@ -121,7 +122,7 @@ struct StudioView: View {
                     if let url=Bundle.main.url(forResource:"the-first-part-dry-vocal",withExtension:"wav") { s.ingest(url,name:"The First Part") }
                 } label: {
                     HStack(spacing:14) {
-                        Image("the-first-part.jpg").resizable().frame(width:55,height:55).clipShape(RoundedRectangle(cornerRadius:9))
+                        (cover.map { Image(uiImage:$0) } ?? Image(systemName:"waveform")).resizable().frame(width:55,height:55).clipShape(RoundedRectangle(cornerRadius:9))
                         VStack(alignment:.leading,spacing:4){
                             Text("Try The First Part").font(.headline)
                             Text("Jesse from the Future · 30 sec").font(.caption)

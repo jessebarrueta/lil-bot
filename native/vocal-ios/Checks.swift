@@ -9,6 +9,7 @@ import SwiftUI
     var stage="AAC fixture"
     do {
         mark("Takes")
+        try check(cover != nil,"Bundled artwork")
         let mono=URL.temporaryDirectory.appendingPathComponent("Voice Memo.m4a")
         do {
             let aac=try AVAudioFile(forWriting:mono,settings:[
@@ -61,6 +62,9 @@ import SwiftUI
         s.compare()
         try check(s.original && s.playing,"Compare")
         s.stop()
+        let exchange=try JSONEncoder().encode(NotesFile(notes:loaded.notes))
+        let notesBack=try JSONDecoder().decode(NotesFile.self,from:exchange)
+        try check(notesBack.version==1 && notesBack.notes==chord,"JSON interchange")
         try await Task.sleep(for:.seconds(2))
         mark("PASS • \(r.melody.count) traced notes, chord, recall, 24-bit aligned WAV, playback and compare")
     } catch { mark("FAIL "+stage+" "+String(reflecting:error)+" "+error.localizedDescription) }

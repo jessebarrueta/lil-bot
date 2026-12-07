@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct Fader:View {
     let title:String
@@ -99,6 +100,7 @@ struct Sound:View {
 
 struct RollEditor:View {
     @ObservedObject var s:Studio
+    @State private var importNotes=false
     @State private var page=0.0
     @State private var high=57
     @State private var selected:Int?
@@ -134,6 +136,7 @@ struct RollEditor:View {
                         high=56
                     }
                     Menu {
+                        Button("Replace from notes JSON"){importNotes=true}
                         Button("Clear notes"){replace([])}
                         ForEach([2,4,8,16],id:\.self){n in Button("\(n) seconds per page"){zoom=Double(n);page=floor(page/zoom)*zoom}}
                     } label:{Image(systemName:"ellipsis").frame(minWidth:30)}.accessibilityLabel("Roll options")
@@ -175,7 +178,27 @@ struct RollEditor:View {
                     }.presentationDetents([.medium,.large])
                 }
             }
-            .onAppear { if let n=take.notes.first {focus(n)} }
+            .fileImporter(isPresented:$importNotes,allowedContentTypes:[.json]) { pick in
+                do {
+                    let url=try pick.get()
+                    let scope=url.startAccessingSecurityScopedResource()
+                    defer { if scope { url.stopAccessingSecurityScopedResource() } }
+                    guard let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize,size<=512000 else {
+                        throw Problem("Choose a Vocal Playground notes file.")
+                    }
+                    let file=try JSONDecoder().decode(NotesFile.self,from:Data(contentsOf:url))
+                    guard file.version==1, take.valid(file.notes) else { throw Problem("These notes don’t fit this take.") }
+                    replace(file.notes)
+                } catch {s.message=error.localizedDescription}
+            }
+            .onAppear {
+                if let n=take.notes.first {
+                    focus(n)
+                    let chord=take.notes.filter{abs($0.start-n.start)<0.01 && abs($0.pitch-n.pitch)<10}
+                    let top=chord.map(\.pitch).max() ?? n.pitch
+                    high=min(84,max(high,top))
+                }
+            }
         }
     }
     func arrow(_ symbol:String,_ label:String,_ run:@escaping()->Void)->some View {
@@ -225,6 +248,10 @@ struct EditNote:View {
     @State var note: Note
     let duration:Double
     let apply:(Note?)->Bool
+    private func move(_ amount:Double) {
+        let offset=max(-note.start,min(duration-note.end,amount))
+        note.start+=offset;note.end+=offset
+    }
     @State private var invalid=false
     @Environment(\.dismiss) var dismiss
     var body:some View {
@@ -233,6 +260,7 @@ struct EditNote:View {
                 Picker("Pitch",selection:$note.pitch) {
                     ForEach(36...84,id:\.self){ Text(pitchName($0)).tag($0) }
                 }.pickerStyle(.menu)
+                Stepper("Transpose  ·  "+pitchName(note.pitch),value:$note.pitch,in:36...84)
                 HStack {
                     Text("Start (seconds)")
                     TextField("Start",value:$note.start,format:.number).multilineTextAlignment(.trailing).keyboardType(.decimalPad)
@@ -241,6 +269,9 @@ struct EditNote:View {
                     Text("End (seconds)")
                     TextField("End",value:$note.end,format:.number).multilineTextAlignment(.trailing).keyboardType(.decimalPad)
                 }
+                Stepper("Move  ·  ⅛ second",onIncrement:{move(0.125)},onDecrement:{move(-0.125)})
+                Stepper("Length  ·  ⅛ second",onIncrement:{note.end=min(duration,note.end+0.125)},
+                        onDecrement:{note.end=max(note.start+0.02,note.end-0.125)})
                 if invalid { Text("Use at least 0.02 s, within the take (\(duration,specifier:"%.3f") s). Avoid overlapping the same pitch.").foregroundStyle(ember) }
                 Button("Delete note",role:.destructive){_=apply(nil)}
             }

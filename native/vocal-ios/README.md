@@ -28,6 +28,7 @@ record, an iOS distribution build and a TestFlight upload.
   blend to hear the tuned lead too. Play renders changes on demand.
 - Notes edits the vocoder melody. Trace melody and C major replace the score.
   Undo restores earlier notes. Tap to draw or edit. The grid uses seconds.
+  Open the ellipsis menu to import notes saved in the browser.
   The recording and score keep the same timing on export.
 - Share opens the system share sheet. Use Save to Files or AirDrop for a
   processed 24-bit WAV, dry WAV or notes JSON. The notes open in the browser
