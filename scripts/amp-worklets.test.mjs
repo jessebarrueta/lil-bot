@@ -2,11 +2,12 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 
 const registrations = new Map();
-const previousGlobals = new Map(['AudioWorkletProcessor', 'registerProcessor', 'sampleRate'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
+const previousGlobals = new Map(['AudioWorkletProcessor', 'registerProcessor', 'sampleRate', 'currentTime'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 
 class MessagePortFixture {
-  constructor() { this.onmessage = null; this.closeCount = 0; }
+  constructor() { this.onmessage = null; this.closeCount = 0; this.messages = []; }
   receive(data) { this.onmessage?.({ data }); }
+  postMessage(data) { this.messages.push(structuredClone(data)); }
   close() { this.closeCount++; }
 }
 
@@ -14,6 +15,7 @@ globalThis.AudioWorkletProcessor = class {
   constructor() { this.port = new MessagePortFixture(); }
 };
 globalThis.sampleRate = 48000;
+globalThis.currentTime = 0;
 globalThis.registerProcessor = (name, Processor) => {
   assert.equal(registrations.has(name), false, `duplicate processor ${name}`);
   registrations.set(name, Processor);
@@ -32,7 +34,7 @@ after(() => {
 
 const expected = {
   'amp-linked-noise-gate': ['enabled', 'threshold', 'attack', 'hold', 'release'],
-  'amp-pitch-shift': ['enabled', 'semitones', 'cents', 'mix'],
+  'amp-pitch-shift': ['enabled', 'semitones', 'cents', 'mix', 'correctionEnabled', 'correctionAmount', 'correctionSpeed', ...Array.from({ length: 12 }, (_, note) => `correctionNote${note}`)],
   'amp-guitar-synth': ['enabled', 'mix', 'wave', 'octave', 'wave2', 'octave2', 'detune', 'oscMix', 'cutoff', 'resonance', 'attack', 'release', 'glide', 'trackingReference', 'trackingSemitones'],
 };
 
@@ -104,3 +106,38 @@ for (const name of Object.keys(expected)) {
     assert.equal(processor.process([], [], values), false, 'retired processors cannot restart when buses disappear');
   });
 }
+
+test('pitch telemetry is opt-in, bounded at 20 Hz, epoch-tagged, and clears with silence', () => {
+  const Processor = registrations.get('amp-pitch-shift'), processor = new Processor();
+  const values = Object.fromEntries(Processor.parameterDescriptors.map(p => [p.name, Float32Array.of(p.defaultValue)]));
+  const input = new Float32Array(128), output = new Float32Array(128);
+  let frame = 0;
+  const render = (blocks, audible = true) => {
+    for (let block = 0; block < blocks; block++) {
+      globalThis.currentTime = frame / sampleRate;
+      for (let i = 0; i < input.length; i++) input[i] = audible ? 0.3 * Math.sin(2 * Math.PI * 435 * (frame + i) / sampleRate) : 0;
+      processor.process([[input]], [[output]], values);
+      assert.deepEqual(output, input, 'monitoring must leave the disabled pedal exactly dry');
+      frame += input.length;
+    }
+  };
+  render(100);
+  assert.equal(processor.port.messages.length, 0);
+  assert.equal(processor.shifter.correction.tracking, false);
+  processor.port.receive({ type: 'pitch-monitor', enabled: true, epoch: 7 });
+  render(150);
+  assert.equal(processor.port.messages.length, 8, '0.4 seconds produces exactly eight monitor updates');
+  const reading = processor.port.messages.at(-1);
+  assert.equal(reading.type, 'pitch-reading'); assert.equal(reading.epoch, 7);
+  assert.ok(Math.abs(reading.frequency - 435) < 0.5); assert.equal(reading.targetNote, -1);
+  assert.ok(reading.audioTime <= frame / sampleRate + 1e-9 && reading.audioTime > frame / sampleRate - 0.051);
+  render(100, false);
+  assert.equal(processor.port.messages.at(-1).frequency, 0);
+  processor.port.receive({ type: 'pitch-monitor', enabled: false, epoch: 8 });
+  const count = processor.port.messages.length;
+  render(100);
+  assert.equal(processor.port.messages.length, count);
+  assert.equal(processor.shifter.correction.tracking, false);
+  processor.port.receive({ type: 'dispose' });
+  assert.equal(processor.process([[input]], [[output]], values), false);
+});

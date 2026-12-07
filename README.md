@@ -47,6 +47,27 @@ COOP/COEP headers and reloads once where the host does not supply them.
 
 **[Play QUAD](https://enormousbrain.com/lil-bot/amps/playground/)** · [Meet the amp collection](https://enormousbrain.com/lil-bot/amps/)
 
+### Production website source
+
+The existing `lil-bot` Vercel project deploys `main`. Keep the robot studio and
+all public Amp/Vocal files together on this branch: `dist/amps/playground/`,
+`dist/amps/plugin-alpha/`, `dist/amps/vocals/`, and the QUAD interest form and API.
+The main portfolio lives in `jessebarrueta/enormousbrain` and proxies
+`/lil-bot/*` to this project.
+
+The published music web files were restored from `feat/vocal-playground-studio`
+at `d91b59c`, which includes the Amp alpha.8 downloads and QUAD interest list from
+`feat/amp-native-plugin` at `852c555`. Native plug-in development remains on those
+feature branches; merge their web changes into `main` before publishing them.
+
+[Download the plug-in alpha](https://enormousbrain.com/lil-bot/amps/plugin-alpha/) ·
+[Open Vocal Studio](https://enormousbrain.com/lil-bot/amps/vocals/) ·
+[QUAD interest-list configuration](docs/quad-interest.md)
+
+Run `npm run test:amp`, `npm run test:vocals`, and `npm run test:interest` when
+changing the music pages or signup handler. The signup API uses the existing
+private Blob store; keep its environment configuration and saved signups intact.
+
 QUAD brings the same tactile design to a browser instrument: an interactive 3D amp,
 two selectable effect chains, an A/B morph slider, and clean comparison. Play
 Jesse’s guitar stem from “Weird & Pretty,” follow its Spotify link, try the

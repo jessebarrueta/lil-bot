@@ -51,7 +51,8 @@ function oscillator(phase, increment, sawWeight, pulseWeight, triangleWeight, si
 }
 
 export class GuitarSynth {
-  constructor(sampleRate = DEFAULT_RATE) {
+  constructor(sampleRate = DEFAULT_RATE, { vocal = false } = {}) {
+    this.vocal = vocal === true;
     this.sampleRate = bound(sampleRate, DEFAULT_RATE, 8000, 384000);
     this.decimation = Math.max(1, Math.floor(this.sampleRate / 11025));
     this.analysisRate = this.sampleRate / this.decimation;
@@ -75,7 +76,8 @@ export class GuitarSynth {
     this.levelRelease = Math.exp(-1 / (0.018 * this.sampleRate));
     this.waveCoefficient = Math.exp(-1 / (0.006 * this.sampleRate));
     this.transposeCoefficient = Math.exp(-1 / (0.012 * this.sampleRate));
-    this.pitchTimeout = Math.round(0.055 * this.sampleRate);
+    this.pitchTimeout = Math.round((this.vocal ? 0.018 : 0.055) * this.sampleRate);
+    this.holdTime = 0;
     this._inactive = true;
     this._resetSignal();
   }
@@ -108,12 +110,15 @@ export class GuitarSynth {
     this.frequency = 0;
     this.confidence = 0;
     this.voicedRemaining = 0;
+    this.freshRemaining = 0;
+    this.heldEnvelope = 0;
     this.candidateFrequency = 0;
     this.candidateCount = 0;
     this.hasPitchHistory = false;
   }
 
   _detect() {
+    if (this.vocal && this.holdTime === 0) this.voicedRemaining = 0;
     this.analysisCount++;
     let energy = 0;
     const start = (this.writeIndex - this.analysisLength) & this.ringMask;
@@ -141,7 +146,7 @@ export class GuitarSynth {
     }
     let candidate = 0;
     for (let lag = this.minimumLag; lag <= this.maximumLag; lag++) {
-      if (this.difference[lag] < 0.13) {
+      if (this.difference[lag] < (this.vocal ? 0.08 : 0.13)) {
         while (lag < this.maximumLag && this.difference[lag + 1] < this.difference[lag]) lag++;
         candidate = lag;
         break;
@@ -178,7 +183,7 @@ export class GuitarSynth {
     const correction = Math.abs(denominator) > 1e-12 ? Math.max(-0.5, Math.min(0.5, 0.5 * (left - right) / denominator)) : 0;
     const frequency = this.analysisRate / (candidate + correction);
     this.confidence = Math.max(0, 1 - this.difference[candidate]);
-    if (!Number.isFinite(frequency) || frequency < MIN_FREQUENCY || frequency > MAX_FREQUENCY || this.confidence < 0.87) return;
+    if (!Number.isFinite(frequency) || frequency < MIN_FREQUENCY || frequency > MAX_FREQUENCY || this.confidence < (this.vocal ? 0.92 : 0.87)) return;
     // Reject a one-window octave glitch. Nearby pitches (including bends and
     // vibrato) follow immediately; a new distant note needs two agreeing frames.
     const distant = this.hasPitchHistory && this.targetFrequency > 0 && Math.abs(Math.log2(frequency / this.targetFrequency)) > 0.42;
@@ -193,6 +198,8 @@ export class GuitarSynth {
     this.hasPitchHistory = true;
     if (!this.oscillatorFrequency) this.oscillatorFrequency = frequency;
     this.voicedRemaining = this.pitchTimeout;
+    this.freshRemaining = Math.round(.018 * this.sampleRate);
+    this.heldEnvelope = Math.max(this.envelope, Math.min(.85, this.level * 1.15));
   }
 
   _fractionalError(lag) {
@@ -233,7 +240,7 @@ export class GuitarSynth {
   // enables it for a fully wet known pitch shift before the synth, then supplies
   // that exact semitone/cents offset. This lets an 82 Hz guitar drive a 41 Hz
   // synth without asking the detector to estimate the shifted 41 Hz signal.
-  process(input, output, parameters = {}, referenceInput = null) {
+  process(input, output, parameters = {}, referenceInput = null, referenceRatios = null) {
     const length = output[0]?.length || 0;
     if (!length) return;
     const enabledValues = parameters.enabled;
@@ -248,6 +255,11 @@ export class GuitarSynth {
       return;
     }
     this._inactive = false;
+    if (this.vocal) {
+      this.holdTime = parameter(parameters, 'hold', 0, 0, 1);
+      this.pitchTimeout = Math.round((.018 + this.holdTime) * this.sampleRate);
+      this.voicedRemaining = Math.min(this.voicedRemaining, this.pitchTimeout);
+    }
     const reference = parameter(parameters, 'trackingReference', 0, 0, 1) >= 0.5 && Boolean(referenceInput?.[0]?.length);
     const trackingSemitones = reference ? parameter(parameters, 'trackingSemitones', 0, -25, 13) : 0;
     const trackingRatio = 2 ** (trackingSemitones / 12);
@@ -321,13 +333,16 @@ export class GuitarSynth {
       }
       if (this.voicedRemaining > 0) this.voicedRemaining--;
       else this.frequency = 0;
+      if (this.freshRemaining > 0) this.freshRemaining--;
+      const held = this.vocal && this.holdTime > 0 && this.voicedRemaining > 0 && this.freshRemaining === 0;
       const voiced = this.voicedRemaining > 0 && this.level > TRACKING_FLOOR;
-      const targetEnvelope = voiced ? Math.min(0.85, this.level * 1.15) : 0;
+      const targetEnvelope = held ? this.heldEnvelope : voiced ? Math.min(0.85, this.level * 1.15) : 0;
       const envelopeCoefficient = targetEnvelope > this.envelope ? attack : release;
       this.envelope = targetEnvelope + envelopeCoefficient * (this.envelope - targetEnvelope);
       if (this.envelope < 1e-7) this.envelope = 0;
       this.oscillatorFrequency = this.targetFrequency + glideCoefficient * (this.oscillatorFrequency - this.targetFrequency);
-      this.trackingRatio = trackingRatio + this.transposeCoefficient * (this.trackingRatio - trackingRatio);
+      const targetRatio = reference ? bound(referenceRatios?.[frame], trackingRatio, 0.25, 4) : trackingRatio;
+      this.trackingRatio = targetRatio + this.transposeCoefficient * (this.trackingRatio - targetRatio);
       const soundingFrequency = this.oscillatorFrequency * this.trackingRatio;
       const increment = Math.max(1e-8, Math.min(0.4, soundingFrequency * ratio / this.sampleRate));
       const increment2 = Math.max(1e-8, Math.min(0.4, soundingFrequency * ratio2 / this.sampleRate));

@@ -1,16 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FACTORY_PRESETS, DEFAULT_SLOTS, restoreLibrary, serializeLibrary, sameTone } from '../dist/amps/playground/presets.js';
+import { FACTORY_PRESETS, DEFAULT_SLOTS, restoreLibrary, serializeLibrary, getSlotTone, updateSlotTone, sameTone } from '../dist/amps/playground/presets.js';
 import { DEFAULT_DYNAMICS, normalizeDynamics } from '../dist/amps/playground/dynamics.js';
 import { PRESETS, DEFAULT_ORDER, effectDefaults, normalizeEffects, normalizeOrder } from '../dist/amps/playground/effects.js';
 
 const customTone = (overrides = {}) => ({ id: 'user-example', name: 'My tone', presetA: 'warm', presetB: 'space', morph: 0.5, factory: false, ...overrides });
-// Legacy tones must keep both new pedals off and retain their original sound.
+// Legacy tones keep added pedals off and retain their original sound.
 const legacyPedals = Object.freeze({
   synthEnabled: false, synthMix: 0.65, synthWave: 'saw', synthOctave: 0,
   synthWave2: 'sine', synthOctave2: 0, synthDetune: 0, synthOscMix: 0.35,
   synthCutoff: 2600, synthResonance: 0.8, synthAttack: 0.01, synthRelease: 0.16, synthGlide: 0.035,
   pitchEnabled: false, pitchSemitones: -12, pitchCents: 0, pitchMix: 1,
+  correctionEnabled: false, correctionAmount: 1, correctionSpeed: 0.05,
+  correctionNotes: Object.freeze(Array(12).fill(true)),
 });
 
 test('the sound library can exceed five presets while the performance bank stays five slots', () => {
@@ -46,7 +48,7 @@ test('saved tone state contains complete sound settings without audio or camera 
   const library = restoreLibrary(null);
   library.presets.push(customTone({ audioFile: 'private recording', camera: 'private frame', dynamics: { ...normalizeDynamics(), camera: 'private frame', compressor: { ...DEFAULT_DYNAMICS.compressor, audioFile: 'private recording' } } }));
   const serialized = serializeLibrary(library);
-  assert.deepEqual(Object.keys(serialized.custom[0]).sort(), ['dynamics', 'effects', 'id', 'morph', 'name', 'order', 'presetA', 'presetB']);
+  assert.deepEqual(Object.keys(serialized.custom[0]).sort(), ['dynamics', 'effects', 'id', 'mode', 'morph', 'name', 'order', 'presetA', 'presetB']);
   assert.deepEqual(serialized.custom[0].dynamics, normalizeDynamics(DEFAULT_DYNAMICS));
   assert.doesNotMatch(JSON.stringify(serialized), /private|camera|audioFile/);
   assert.equal(sameTone(serialized.custom[0], { presetA: 'warm', presetB: 'space', morph: 0.5, slot: 2 }), true);
@@ -249,27 +251,72 @@ test('normalized, restored, and serialized effect settings and order never alias
   const a = first.presets.find(p => p.id === 'user-example');
   a.effects.a.drive = 0.1;
   a.effects.b.reverb = 0.77;
+  a.effects.a.correctionNotes[1] = false;
+  a.effects.b.correctionNotes[6] = false;
   a.order.reverse();
   assert.equal(effects.a.drive, 0.86);
   assert.equal(effects.b.reverb, 0.4);
+  assert.deepEqual(effects.a.correctionNotes, Array(12).fill(true));
+  assert.deepEqual(effects.b.correctionNotes, Array(12).fill(true));
+  assert.equal(a.effects.b.correctionNotes[1], true, 'A and B own independent keyboards');
   assert.deepEqual(order, DEFAULT_ORDER);
   assert.deepEqual(second.presets.find(p => p.id === 'user-example').effects, effects);
   assert.deepEqual(second.presets.find(p => p.id === 'user-example').order, order);
   first.presets[0].effects.a.drive = 0.92;
+  first.presets[0].effects.a.correctionNotes[4] = false;
   first.presets[0].order.reverse();
   assert.equal(FACTORY_PRESETS[0].effects.a.drive, 0.24);
+  assert.equal(FACTORY_PRESETS[0].effects.a.correctionNotes[4], true);
+  assert.ok(Object.isFrozen(FACTORY_PRESETS[0].effects.a.correctionNotes), 'factory keyboard is deeply immutable');
   assert.deepEqual(FACTORY_PRESETS[0].order, DEFAULT_ORDER);
   const serialized = serializeLibrary(first);
   serialized.custom[0].effects.a.drive = 0.25;
+  serialized.custom[0].effects.a.correctionNotes[2] = false;
   serialized.custom[0].order.reverse();
   assert.equal(a.effects.a.drive, 0.1);
+  assert.equal(a.effects.a.correctionNotes[2], true, 'serializing owns its nested keyboard state');
   assert.notDeepEqual(a.order, serialized.custom[0].order);
   const model = PRESETS.find(p => p.id === 'fuzz');
   assert.equal(Object.isFrozen(model), true);
   const defaults = effectDefaults('fuzz');
   defaults.drive = 0;
+  defaults.correctionNotes[0] = false;
   assert.equal(effectDefaults('fuzz').drive, 0.86);
+  assert.equal(effectDefaults('fuzz').correctionNotes[0], true);
   assert.equal(normalizeEffects({ a: defaults }, 'fuzz', 'fuzz').b.drive, 0.86);
+  assert.equal(normalizeEffects({ a: defaults }, 'fuzz', 'fuzz').b.correctionNotes[0], true);
+});
+
+test('correction keyboards compare their values and every note participates in saved-tone identity', () => {
+  const baseline = customTone({ effects: normalizeEffects() });
+  assert.equal(sameTone(baseline, { ...baseline, effects: normalizeEffects(baseline.effects) }), true);
+  for (const side of ['a', 'b']) {
+    for (const [key, value] of Object.entries({ correctionEnabled: true, correctionAmount: 0.7, correctionSpeed: 0.12 })) {
+      const effects = normalizeEffects(baseline.effects);
+      effects[side][key] = value;
+      assert.equal(sameTone(baseline, { ...baseline, effects }), false, side + '.' + key);
+    }
+    for (let note = 0; note < 12; ++note) {
+      const effects = normalizeEffects(baseline.effects);
+      effects[side].correctionNotes[note] = false;
+      assert.equal(sameTone(baseline, { ...baseline, effects }), false, side + ' note ' + note);
+      effects[side].correctionNotes[note] = true;
+      assert.equal(sameTone(baseline, { ...baseline, effects }), true, 'restoring a note restores sound identity');
+    }
+  }
+});
+
+test('stored correction keyboards require twelve explicit booleans while an empty allowed set stays empty', () => {
+  for (const notes of [null, 'all', Array(12), Array(11).fill(true), Array(13).fill(true), Array(12).fill(1),
+    [...Array(11).fill(true), undefined], [...Array(11).fill(true), 'false']]) {
+    assert.deepEqual(normalizeEffects({ a: { correctionNotes: notes } }).a.correctionNotes, Array(12).fill(true));
+  }
+  const empty = Array(12).fill(false);
+  const normalized = normalizeEffects({ a: { correctionNotes: empty }, b: { correctionNotes: empty } });
+  assert.deepEqual(normalized.a.correctionNotes, empty);
+  normalized.a.correctionNotes[0] = true;
+  assert.equal(empty[0], false, 'normalizing owns its source note array');
+  assert.equal(normalized.b.correctionNotes[0], false, 'two sides given the same source array still own independent copies');
 });
 
 test('corrupt stored effect order resets safely while the rest of the saved tone remains usable', () => {
@@ -351,7 +398,7 @@ test('synth and pitch settings clamp unsafe values and reject invalid enums and 
   assert.deepEqual([extremes.synthMix, extremes.synthDetune, extremes.synthOscMix, extremes.synthCutoff, extremes.synthResonance, extremes.synthAttack, extremes.synthRelease, extremes.synthGlide, extremes.pitchSemitones, extremes.pitchCents, extremes.pitchMix], [0, 25, 0, 8000, 0.5, 0.4, 0.02, 0.2, 12, -100, 1]);
   const rounded = normalizeEffects({ a: { pitchSemitones: -4.6, pitchCents: 17.8 } }).a;
   assert.equal(rounded.pitchSemitones, -5);
-  assert.equal(rounded.pitchCents, 18);
+  assert.equal(rounded.pitchCents, 17.8);
   for (const wave of ['saw', 'pulse', 'triangle', 'sine']) {
     const effects = normalizeEffects({ a: { synthWave: wave }, b: { synthWave2: wave } });
     assert.equal(effects.a.synthWave, wave);
@@ -397,4 +444,55 @@ test('new factory sounds are discoverable while existing sounds and five perform
   assert.equal(octave.effects.a.pitchSemitones, -12);
   assert.equal(octave.effects.a.synthEnabled, false);
   assert.equal(restoreLibrary(null).presets.length, 13);
+});
+
+
+test('legacy tones stay Blend while Single has a distinct saved identity at the same Morph', () => {
+  const legacy = customTone({ morph: 0 });
+  const restored = restoreLibrary({ custom: [legacy] });
+  const tone = restored.presets.find(item => item.id === legacy.id);
+  assert.equal(tone.mode, 'blend');
+  assert.equal(sameTone(legacy, tone), true);
+  assert.equal(sameTone(tone, { ...tone, mode: 'single' }), false);
+  for (const preset of FACTORY_PRESETS) assert.equal(preset.mode, 'blend');
+});
+
+test('preset tabs keep independent edits without changing a shared library sound', () => {
+  const initial = restoreLibrary(null);
+  initial.slots[1] = initial.slots[0];
+  const untouched = structuredClone(initial);
+  const editedTone = { ...getSlotTone(initial, 0), mode: 'single', morph: 0.84 };
+  editedTone.effects = normalizeEffects({ a: { drive: 0.97 }, b: { delay: 0.61 } }, editedTone.presetA, editedTone.presetB);
+  editedTone.effects.a.correctionNotes[3] = false;
+  const changed = updateSlotTone(initial, 0, editedTone);
+  assert.deepEqual(initial, untouched, 'editing is immutable at the library boundary');
+  assert.equal(getSlotTone(changed, 0).mode, 'single');
+  assert.equal(getSlotTone(changed, 0).morph, 0.84);
+  assert.equal(getSlotTone(changed, 0).effects.a.drive, 0.97);
+  assert.equal(getSlotTone(changed, 0).effects.a.correctionNotes[3], false);
+  assert.equal(getSlotTone(changed, 1).mode, 'blend');
+  assert.equal(getSlotTone(changed, 1).effects.a.drive, 0.24);
+  assert.equal(getSlotTone(changed, 1).effects.a.correctionNotes[3], true, 'a second tab sharing the library sound keeps its own keyboard');
+  assert.deepEqual(changed.presets, untouched.presets);
+  const restored = restoreLibrary(JSON.parse(JSON.stringify(serializeLibrary(changed))));
+  assert.equal(sameTone(getSlotTone(restored, 0), editedTone), true);
+  assert.equal(sameTone(getSlotTone(restored, 1), getSlotTone(initial, 1)), true);
+  getSlotTone(restored, 0).effects.b.delay = 0.12;
+  getSlotTone(restored, 0).effects.a.correctionNotes[8] = false;
+  assert.equal(getSlotTone(changed, 0).effects.b.delay, 0.61, 'restoration owns independent effect state');
+  assert.equal(getSlotTone(changed, 0).effects.a.correctionNotes[8], true, 'restoration owns independent note choices');
+  editedTone.effects.a.correctionNotes[3] = true;
+  assert.equal(getSlotTone(changed, 0).effects.a.correctionNotes[3], false, 'saving a tab clones its input keyboard');
+});
+
+test('stale or corrupt tab edits cannot overwrite a newly assigned sound or leak private fields', () => {
+  let library = restoreLibrary(null);
+  library = updateSlotTone(library, 0, { ...getSlotTone(library, 0), mode: 'single', camera: 'private-frame', audio: 'private-audio' });
+  assert.doesNotMatch(JSON.stringify(serializeLibrary(library)), /private|camera|audio/);
+  library.slots[0] = 'orbit';
+  assert.equal(getSlotTone(library, 0).id, 'orbit');
+  const restored = restoreLibrary(serializeLibrary(library));
+  assert.equal(restored.slotEdits[0], null);
+  assert.throws(() => updateSlotTone(library, 5, customTone()));
+  assert.throws(() => updateSlotTone(library, 0, { ...customTone(), morph: NaN }));
 });

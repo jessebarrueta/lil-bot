@@ -9,11 +9,12 @@ const storageKey = 'enormousbrain.amp-playground.v1';
 async function boot() {
   const { AmpAudio, PRESETS } = await import('./audio.js');
   const { createGestureCamera } = await import('./camera.js');
-  const { restoreLibrary, serializeLibrary, DEFAULT_SLOTS, sameTone } = await import('./presets.js');
+  const { restoreLibrary, serializeLibrary, DEFAULT_SLOTS, sameTone, getSlotTone, updateSlotTone } = await import('./presets.js');
   const { DEFAULT_DYNAMICS, normalizeDynamics } = await import('./dynamics.js');
   const { FEATURED_RECORDING } = await import('./recordings.js');
-  const { normalizeEffects, normalizeOrder, EFFECT_STAGES, DEFAULT_ORDER } = await import('./effects.js');
+  const { normalizeEffects, normalizeOrder, normalizeMode, effectiveMorph, EFFECT_STAGES, DEFAULT_ORDER } = await import('./effects.js');
   const { createEffectEditor } = await import('./effect-editor.js');
+  const { parsePresetFile, writePresetFile, createPresetDocument, createBankDocument, importPresetDocument, presetDownloadName, presetFileName, presetOriginLabel, MAX_PRESET_FILE_BYTES } = await import('./preset-files.js');
   const engine = new AmpAudio();
   engine.useRecording(FEATURED_RECORDING);
   engine.setMorph(0.5);
@@ -38,6 +39,9 @@ async function boot() {
   let lastDynamicsError = null;
   let pendingCueNotice = null;
   let library = restoreLibrary(null);
+  let editingSlot = null;
+  let pendingPresetImport = null;
+  let presetImportRequest = 0;
   const waveform = $('waveform');
   const waveContext = waveform.getContext('2d');
   const status = $('app-status');
@@ -52,6 +56,7 @@ async function boot() {
     if (saved) {
       if (presets.has(saved.a) && presets.has(saved.b)) engine.setPair(saved.a, saved.b);
       if (Number.isFinite(saved.morph)) engine.setMorph(clamp(saved.morph));
+      engine.setMode(normalizeMode(saved.mode));
       if (Number.isFinite(saved.volume)) engine.setVolume(clamp(saved.volume));
       engine.setDynamics(normalizeDynamics(saved.dynamics));
       const restoredEffects = normalizeEffects(saved.effects, engine.presetA, engine.presetB);
@@ -61,7 +66,12 @@ async function boot() {
       if (['cream', 'ink', 'sage'].includes(saved.finish)) finish = saved.finish;
       if (typeof saved.grid === 'boolean') grid = saved.grid;
       library = restoreLibrary(saved.library);
-      const active = library.presets.find(preset => preset.id === saved.activeTone?.id);
+      if (Number.isInteger(saved.editingSlot) && saved.editingSlot >= 1 && saved.editingSlot <= 5
+        && sameTone(getSlotTone(library, saved.editingSlot - 1), engine.getState())) editingSlot = saved.editingSlot;
+      if (typeof saved.bankName === 'string') {
+        try { $('bank-name').value = presetFileName(saved.bankName); } catch { /* Use the default name for obsolete saves. */ }
+      }
+      const active = Number.isInteger(saved.activeTone?.slot) ? getSlotTone(library, saved.activeTone.slot - 1) : library.presets.find(preset => preset.id === saved.activeTone?.id);
       if (active && sameTone(active, engine.getState())) {
         const slot = saved.activeTone.slot;
         engine.queueTone({ ...active, slot: Number.isInteger(slot) && slot >= 1 && slot <= 5 && library.slots[slot - 1] === active.id ? slot : null });
@@ -73,18 +83,9 @@ async function boot() {
     const state = engine.getState();
     try {
       // Bar sync is an explicit choice for this visit, not a saved tone setting.
-      localStorage.setItem(storageKey, JSON.stringify({ a: state.presetA, b: state.presetB, morph: state.morph, dynamics: state.dynamics, effects: state.effects, order: state.order, volume: state.volume, finish, grid, activeTone: state.tone ? { id: state.tone.id, slot: state.tone.slot } : null, library: serializeLibrary(library) }));
+      localStorage.setItem(storageKey, JSON.stringify({ a: state.presetA, b: state.presetB, morph: state.morph, mode: state.mode, editingSlot, dynamics: state.dynamics, effects: state.effects, order: state.order, volume: state.volume, finish, grid, activeTone: state.tone ? { id: state.tone.id, slot: state.tone.slot } : null, library: serializeLibrary(library), bankName: $('bank-name').value }));
       return true;
     } catch { return false; }
-  }
-
-  for (const id of ['preset-a', 'preset-b']) {
-    $(id).replaceChildren(...PRESETS.map(p => {
-      const option = document.createElement('option');
-      option.value = p.id;
-      option.textContent = p.name;
-      return option;
-    }));
   }
 
   function describeMorph(value) {
@@ -94,13 +95,16 @@ async function boot() {
   }
 
   const findPreset = id => library.presets.find(preset => preset.id === id);
-  const toneSignature = state => `${state.presetA}|${state.presetB}|${state.morph}|${state.bypass}|${state.volume}|${state.tone?.id}|${state.tone?.slot}|${JSON.stringify([state.dynamics, state.effects, state.order])}`;
+  const toneSignature = state => `${state.presetA}|${state.presetB}|${state.mode}|${state.morph}|${state.bypass}|${state.volume}|${state.tone?.id}|${state.tone?.slot}|${JSON.stringify([state.dynamics, state.effects, state.order])}`;
   function currentPreset(state) {
+    const edited = editingSlot && getSlotTone(library, editingSlot - 1);
+    if (edited && sameTone(edited, state)) return edited;
     const selected = findPreset(state.tone?.id);
     return selected && sameTone(selected, state) ? selected : library.presets.find(preset => sameTone(preset, state));
   }
   function currentSlot(state) {
     if (state.bypass) return 0;
+    if (editingSlot && sameTone(getSlotTone(library, editingSlot - 1), state)) return editingSlot;
     const selected = currentPreset(state);
     if (!selected) return null;
     const slot = state.tone?.slot;
@@ -112,7 +116,7 @@ async function boot() {
     const preset = findPreset($('library-preset').value);
     if (preset) {
       const dynamics = normalizeDynamics(preset.dynamics);
-      setText($('library-description'), `${presets.get(preset.presetA).name} + ${presets.get(preset.presetB).name} · ${Math.round((1 - preset.morph) * 100)} / ${Math.round(preset.morph * 100)} · Gate ${dynamics.gate.enabled ? `${dynamics.gate.threshold} dB` : 'off'} · Comp ${dynamics.compressor.enabled ? `${dynamics.compressor.ratio}:1` : 'off'}${preset.factory ? ' · Factory sound' : ' · Your saved tone'}`);
+      setText($('library-description'), `${normalizeMode(preset.mode) === 'single' ? presets.get(preset.presetA).name + ' · Single' : presets.get(preset.presetA).name + ' + ' + presets.get(preset.presetB).name + ' · Blend ' + Math.round((1 - preset.morph) * 100) + ' / ' + Math.round(preset.morph * 100)} · Gate ${dynamics.gate.enabled ? `${dynamics.gate.threshold} dB` : 'off'} · Comp ${dynamics.compressor.enabled ? `${dynamics.compressor.ratio}:1` : 'off'}${preset.factory ? ' · Factory sound' : ' · Your saved tone'}`);
     }
   }
   function syncLibrary(selectedId = $('library-preset').value || library.slots[0]) {
@@ -129,9 +133,10 @@ async function boot() {
     setText($('preset-count'), `${library.presets.length} sounds`);
     cueButtons.forEach(button => {
       const slot = Number(button.dataset.slot);
-      const preset = findPreset(library.slots[slot - 1]);
+      const preset = getSlotTone(library, slot - 1);
       setText(button.querySelector('span'), preset.name);
       button.title = `${slot} · ${preset.name}`;
+      setText(button.querySelector('[data-slot-mode]'), normalizeMode(preset.mode) === 'single' ? 'Single' : 'Blend');
     });
     libraryDescription();
   }
@@ -203,13 +208,39 @@ async function boot() {
     setText($('camera-timing-help'), help);
   }
 
+  function settleEditingSlot(state = engine.getState()) {
+    // An audio-clock recall can settle between animation frames. Read its slot
+    // before any user edit so a delayed cue cannot write to the previous tab.
+    if (state.tone) editingSlot = state.tone.slot && library.slots[state.tone.slot - 1] === state.tone.id ? state.tone.slot : null;
+  }
+  function rememberEdits() {
+    if (editingSlot) {
+      library = updateSlotTone(library, editingSlot - 1, engine.getState());
+      syncLibrary();
+    }
+  }
   function syncControls(state = engine.getState()) {
-    $('preset-a').value = state.presetA;
-    $('preset-b').value = state.presetB;
+    settleEditingSlot(state);
     for (const side of ['a', 'b']) {
       const preset = presets.get(side === 'a' ? state.presetA : state.presetB);
-      setText($(`description-${side}`), preset.description);
       setText($(`morph-${side}-name`), preset.name);
+    }
+    const single = state.mode === 'single';
+    $('blend-controls').hidden = single;
+    document.querySelectorAll('[data-tone-mode]').forEach(button => {
+      const selected = button.dataset.toneMode === state.mode;
+      button.setAttribute('aria-checked', String(selected)); button.tabIndex = selected ? 0 : -1;
+    });
+    setText($('mode-help'), single ? 'One sound, with its own effect settings. Tone B and the blend are kept for later.' : 'Blend two sounds with the orange slider. Each side has its own effect settings.');
+    const edited = editingSlot && getSlotTone(library, editingSlot - 1);
+    setText($('workspace-name'), edited ? `${editingSlot} · ${edited.name}` : 'Current sound');
+    setText($('workspace-status'), edited ? 'Changes are kept in this preset tab.' : 'Choose a preset tab to edit its saved sound. Your current sound stays available here.');
+    $('preset-workspace').setAttribute('aria-labelledby', edited ? `preset-tab-${editingSlot}` : 'workspace-name');
+    for (const button of cueButtons) {
+      const selected = Number(button.dataset.slot) === editingSlot;
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected || (!editingSlot && button.dataset.slot === '1') ? 0 : -1;
+      button.classList.toggle('selected', selected);
     }
     const percent = Math.round(state.morph * 100);
     $('morph').value = percent;
@@ -233,8 +264,11 @@ async function boot() {
   }
 
   function morphTo(value) {
+    settleEditingSlot();
+    if (engine.getState().mode === 'single') return;
     if (engine.getState().bypass) engine.setBypass(false);
     engine.setMorph(clamp(value));
+    rememberEdits();
     syncControls();
     saveSettings();
   }
@@ -242,13 +276,14 @@ async function boot() {
   function cueTone(preset, slot = null) {
     if (!preset) return;
     const pending = engine.queueTone({ ...preset, slot });
+    if (!pending) editingSlot = slot;
     pendingCueNotice = pending ? `${preset.name} is waiting for beat 1.` : null;
     setStatus(pendingCueNotice || `${preset.name} selected.`);
     syncControls();
     saveSettings();
   }
   function cueSlot(slot) {
-    if (Number.isInteger(slot) && slot >= 1 && slot <= 5) cueTone(findPreset(library.slots[slot - 1]), slot);
+    if (Number.isInteger(slot) && slot >= 1 && slot <= 5) cueTone(getSlotTone(library, slot - 1), slot);
   }
   function effectsOff() {
     engine.setBypass(true);
@@ -257,20 +292,23 @@ async function boot() {
   }
 
   function changeEffect(side, settings) {
+    settleEditingSlot();
     engine.setEffectParameters(side, settings);
     engine.setBypass(false);
-    syncControls(); saveSettings(); setStatus('');
+    rememberEdits(); syncControls(); saveSettings(); setStatus('');
   }
   function changeModel(side, id) {
+    settleEditingSlot();
     const state = engine.getState();
     engine.setPair(side === 'a' ? id : state.presetA, side === 'b' ? id : state.presetB);
     engine.setBypass(false);
-    syncControls(); saveSettings(); setStatus('');
+    rememberEdits(); syncControls(); saveSettings(); setStatus('');
   }
   function changeOrder(order, moved = null) {
+    settleEditingSlot();
     engine.setEffectOrder(order);
     engine.setBypass(false);
-    syncControls(); saveSettings();
+    rememberEdits(); syncControls(); saveSettings();
     const name = EFFECT_STAGES.find(item => item.id === moved)?.label;
     const message = name ? `${name} is now stage ${order.indexOf(moved) + 1} of ${order.length}.` : 'Signal order reset.';
     setText($('order-status'), message); setStatus(message);
@@ -278,10 +316,11 @@ async function boot() {
 
   editor = createEffectEditor({
     getState: () => engine.getState(), onChange: changeEffect, onModel: changeModel,
-    onReset: side => { engine.resetEffectParameters(side); engine.setBypass(false); syncControls(); saveSettings(); setStatus(`Tone ${side.toUpperCase()} restored to its starting settings.`); },
-    onMorph: morphTo, onPlay: togglePlayback,
+    onPitchMonitor: side => engine.setPitchMonitorSide(side), getPitchReading: side => engine.getPitchReading(side),
+    onReset: side => { settleEditingSlot(); engine.resetEffectParameters(side); engine.setBypass(false); rememberEdits(); syncControls(); saveSettings(); setStatus(`Tone ${side.toUpperCase()} restored to its starting settings.`); },
+    onPlay: togglePlayback,
     onSave: () => { selectPanel($('tab-presets')); $('preset-name').focus(); },
-    onOrder: () => { selectPanel($('tab-dynamics')); $('reset-order').focus(); },
+    onOrder: () => { selectPanel($('tab-tone')); $('preset-dynamics').open = true; $('reset-order').focus(); },
   });
 
   const camera = createGestureCamera({
@@ -393,7 +432,7 @@ async function boot() {
     syncTiming(state);
     editor.sync(state);
     const slot = currentSlot(state);
-    scene?.update({ ...state, presetSlot: slot, queuedPresetSlot: state.queued?.tone?.slot ?? null, queuedMorph: state.queued?.morph ?? null });
+    scene?.update({ ...state, morph: effectiveMorph(state), presetSlot: slot, queuedPresetSlot: state.queued?.tone?.slot ?? null, queuedMorph: state.queued?.morph ?? null });
     const isPlaying = state.playing;
     $('audio-state').dataset.playing = String(isPlaying);
     const startingAudio = playingRequest && !isPlaying;
@@ -404,15 +443,14 @@ async function boot() {
     $('play-toggle').querySelector('.play-glyph').hidden = isPlaying;
     $('play-toggle').querySelector('.pause-glyph').hidden = !isPlaying;
     setText($('position'), `${timeLabel(state.currentTime)} / ${durationLabel(state.duration)}`);
-    setText($('now-tone'), state.bypass ? 'DRY' : currentPreset(state)?.name || describeMorph(state.morph));
+    setText($('now-tone'), state.bypass ? 'DRY' : currentPreset(state)?.name || (state.mode === 'single' ? 'SINGLE' : describeMorph(state.morph)));
     setText($('next-tone'), state.queued ? `${state.queued.tone?.name || describeMorph(state.queued.morph)} · ${state.queued.countdown.toFixed(1)}s` : '—');
     $('camera-cue').hidden = !state.queued;
     if (state.queued) setText($('camera-cue'), `Next: ${state.queued.tone?.name || describeMorph(state.queued.morph)} · in ${state.queued.countdown.toFixed(1)}s`);
     $('cancel-cue').hidden = !state.queued;
     for (const button of cueButtons) {
       const value = Number(button.dataset.slot);
-      button.classList.toggle('selected', !state.bypass && slot === value);
-      button.setAttribute('aria-pressed', String(!state.bypass && slot === value));
+      button.dataset.playing = String(!state.bypass && slot === value);
       button.dataset.queued = String(state.queued?.tone?.slot === value);
     }
     beatLights.forEach((lamp, index) => lamp.classList.toggle('active', isPlaying && state.beat === index + 1));
@@ -436,13 +474,13 @@ async function boot() {
   $('play-toggle').addEventListener('click', togglePlayback);
   $('morph').addEventListener('input', event => morphTo(event.target.value / 100));
   $('volume').addEventListener('input', event => { engine.setVolume(event.target.value / 100); syncControls(); saveSettings(); });
-  for (const side of ['a', 'b']) $(`preset-${side}`).addEventListener('change', event => changeModel(side, event.target.value));
   $('bypass').addEventListener('click', () => { engine.setBypass(!engine.getState().bypass); syncControls(); setStatus(''); });
-  $('reset-tone').addEventListener('click', () => { engine.setPair('warm', 'space'); engine.resetEffectParameters('a'); engine.resetEffectParameters('b'); engine.setBypass(false); engine.setMorph(0.5); syncControls(); saveSettings(); setStatus('Tone blend and effect settings reset to Warm room + Orbit.'); });
+  $('reset-tone').addEventListener('click', () => { settleEditingSlot(); engine.setPair('warm', 'space'); engine.resetEffectParameters('a'); engine.resetEffectParameters('b'); engine.setBypass(false); engine.setMorph(0.5); rememberEdits(); syncControls(); saveSettings(); setStatus(engine.getState().mode === 'single' ? 'Single sound reset to Warm room.' : 'Tone blend and effect settings reset to Warm room + Orbit.'); });
   function changeDynamics(settings) {
+    settleEditingSlot();
     engine.setDynamics(settings);
     engine.setBypass(false);
-    syncControls(); saveSettings(); setStatus('');
+    rememberEdits(); syncControls(); saveSettings(); setStatus('');
   }
   for (const effect of ['gate', 'compressor']) $(`${effect}-enabled`).addEventListener('click', () => {
     changeDynamics({ [effect]: { enabled: !engine.getState().dynamics[effect].enabled } });
@@ -491,7 +529,33 @@ async function boot() {
     order.splice(from, 1); order.splice(to, 0, id); changeOrder(order, id);
   });
   $('effect-order').addEventListener('dragend', () => { draggedStage = null; $('effect-order').querySelector('.dragging')?.classList.remove('dragging'); });
-  cueButtons.forEach(button => button.addEventListener('click', () => cueSlot(Number(button.dataset.slot))));
+  cueButtons.forEach((button, index) => {
+    button.addEventListener('click', () => cueSlot(Number(button.dataset.slot)));
+    button.addEventListener('keydown', event => {
+      let next = index;
+      if (event.key === 'ArrowRight') next = (index + 1) % 5;
+      else if (event.key === 'ArrowLeft') next = (index + 4) % 5;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = 4;
+      else return;
+      event.preventDefault(); cueSlot(next + 1); cueButtons[next].focus({ preventScroll: true });
+    });
+  });
+  const modeButtons = [...document.querySelectorAll('[data-tone-mode]')];
+  function changeMode(mode) {
+    settleEditingSlot(); engine.setMode(mode); engine.setBypass(false);
+    rememberEdits(); syncControls(); saveSettings();
+    setStatus(mode === 'single' ? 'Single sound. Tone B and your blend are kept for later.' : 'Blend restored. Customize either side.');
+  }
+  modeButtons.forEach(button => {
+    button.addEventListener('click', () => changeMode(button.dataset.toneMode));
+    button.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? modeButtons[0] : event.key === 'End' ? modeButtons[1] : modeButtons.find(item => item !== button);
+      changeMode(next.dataset.toneMode); next.focus({ preventScroll: true });
+    });
+  });
   timingButtons.forEach(button => button.addEventListener('click', () => {
     const previous = engine.getState();
     engine.setQuantize(!previous.quantize);
@@ -505,12 +569,13 @@ async function boot() {
   $('library-preset').addEventListener('change', libraryDescription);
   $('load-preset').addEventListener('click', () => cueTone(findPreset($('library-preset').value)));
   $('save-preset').addEventListener('click', () => {
-    const name = $('preset-name').value.trim();
-    if (!name) { setStatus('Give this tone a name, then save it.'); $('preset-name').focus(); return; }
+    let name;
+    try { name = presetFileName($('preset-name').value); }
+    catch (error) { setStatus(error.message); $('preset-name').focus(); return; }
     const state = engine.getState();
     if (state.bypass) { setStatus('Turn clean comparison off before saving this tone.'); return; }
     const id = `user-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
-    const preset = { id, name: name.slice(0, 40), presetA: state.presetA, presetB: state.presetB, morph: state.morph, dynamics: normalizeDynamics(state.dynamics), effects: normalizeEffects(state.effects, state.presetA, state.presetB), order: normalizeOrder(state.order), factory: false };
+    const preset = { id, name, presetA: state.presetA, presetB: state.presetB, morph: state.morph, mode: state.mode, dynamics: normalizeDynamics(state.dynamics), effects: normalizeEffects(state.effects, state.presetA, state.presetB), order: normalizeOrder(state.order), factory: false };
     library.presets.push(preset);
     syncLibrary(id);
     $('preset-name').value = '';
@@ -522,15 +587,114 @@ async function boot() {
     if (!findPreset(select.value)) return;
     if (engine.getState().queued?.tone?.slot === slot) engine.cancelQueued();
     library.slots[slot - 1] = select.value;
-    syncLibrary();
+    library.slotEdits[slot - 1] = null;
+    if (editingSlot === slot) { editingSlot = null; engine.tone = null; }
+    syncLibrary(); syncControls();
     const saved = saveSettings();
     setStatus(`${findPreset(select.value).name} assigned to slot ${slot}.${saved ? '' : ' This assignment is available for this visit only.'}`);
   }));
   $('reset-slots').addEventListener('click', () => {
     engine.cancelQueued();
     library.slots = [...DEFAULT_SLOTS];
-    syncLibrary(); saveSettings();
+    library.slotEdits = Array(5).fill(null); editingSlot = null; engine.tone = null;
+    syncLibrary(); syncControls(); saveSettings();
     setStatus('Five slots restored. Your saved sounds stay in the library.');
+  });
+  const fileStatus = (message, error = false) => {
+    setText($('preset-file-status'), message);
+    $('preset-file-status').dataset.error = String(error);
+  };
+  function downloadPresetFile(document) {
+    const text = writePresetFile(document);
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+    const link = window.document.createElement('a');
+    link.href = url; link.download = presetDownloadName(document);
+    window.document.body.append(link);
+    link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    fileStatus((document.kind === 'bank' ? 'Five-slot bank' : 'Current tone') + ' downloaded: ' + link.download);
+  }
+  $('export-tone').addEventListener('click', () => {
+    try {
+      const state = engine.getState();
+      const enteredName = $('preset-name').value;
+      const name = enteredName.trim() ? enteredName : currentPreset(state)?.name || 'My sound';
+      downloadPresetFile(createPresetDocument(state, name));
+    } catch (error) { fileStatus(error.message || 'This tone could not be exported.', true); }
+  });
+  $('export-bank').addEventListener('click', () => {
+    try { downloadPresetFile(createBankDocument(library, $('bank-name').value)); }
+    catch (error) { fileStatus(error.message || 'This bank could not be exported.', true); }
+  });
+  $('bank-name').addEventListener('change', () => saveSettings());
+  function closeImportPreview() {
+    pendingPresetImport = null;
+    $('preset-import-preview').hidden = true;
+    $('preset-file').value = '';
+  }
+  $('import-preset-file').addEventListener('click', () => $('preset-file').click());
+  $('preset-file').addEventListener('change', async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const request = ++presetImportRequest;
+    closeImportPreview();
+    $('import-preset-file').disabled = true;
+    fileStatus('Reading ' + file.name + ' on this device…');
+    try {
+      if (file.size <= 0 || file.size > MAX_PRESET_FILE_BYTES) throw new Error('Choose a preset or bank file smaller than 128 KiB.');
+      const bytes = await file.arrayBuffer();
+      if (disposed || request !== presetImportRequest) return;
+      if (bytes.byteLength > MAX_PRESET_FILE_BYTES) throw new Error('This file exceeds 128 KiB.');
+      // Preserve a BOM for strict rejection; never silently repair invalid UTF-8.
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      const imported = parsePresetFile(text);
+      pendingPresetImport = imported;
+      setText($('preset-import-title'), imported.name);
+      setText($('preset-import-summary'), (imported.kind === 'bank' ? 'Five-slot bank' : 'One sound') + ' · ' + presetOriginLabel(imported.origin));
+      $('preset-import-tones').replaceChildren(...imported.tones.map((tone, index) => {
+        const item = document.createElement('li');
+        item.textContent = (imported.kind === 'bank' ? (index + 1) + ' · ' : '') + tone.name;
+        return item;
+      }));
+      setText($('preset-import-detail'), imported.kind === 'bank'
+        ? 'Replace the five slot assignments. Existing library sounds stay, and your current sound keeps playing.'
+        : 'Add this sound to your library. Load it when you are ready to hear it.');
+      setText($('apply-preset-import'), imported.kind === 'bank' ? 'Replace five slots' : 'Add tone to library');
+      $('preset-import-preview').hidden = false;
+      fileStatus('Ready to import. Review the file before applying.');
+      $('apply-preset-import').focus();
+    } catch (error) {
+      if (!disposed && request === presetImportRequest) {
+        closeImportPreview();
+        fileStatus(error.message || 'This file could not be read as UTF-8 JSON.', true);
+      }
+    } finally {
+      if (!disposed && request === presetImportRequest) $('import-preset-file').disabled = false;
+    }
+  });
+  $('cancel-preset-import').addEventListener('click', () => {
+    ++presetImportRequest; closeImportPreview();
+    $('import-preset-file').disabled = false;
+    fileStatus('Import canceled. Your sounds and slots are unchanged.');
+    $('import-preset-file').focus();
+  });
+  $('apply-preset-import').addEventListener('click', () => {
+    if (!pendingPresetImport) return;
+    try {
+      // Construct and validate the complete replacement before mutating state.
+      const importedDocument = pendingPresetImport;
+      const result = importPresetDocument(library, importedDocument);
+      if (importedDocument.kind === 'bank') { engine.cancelQueued(); pendingCueNotice = null; editingSlot = null; engine.tone = null; }
+      library = result.library;
+      if (importedDocument.kind === 'bank') $('bank-name').value = importedDocument.name;
+      syncLibrary(result.imported[0].id); syncControls();
+      const saved = saveSettings();
+      closeImportPreview();
+      fileStatus((importedDocument.kind === 'bank' ? 'Five slots imported. ' : 'Tone added to your library. ')
+        + (saved ? '' : 'This browser could not save the change for your next visit. ')
+        + 'Choose a slot or Load tone when you are ready to play it.');
+      $('library-preset').focus();
+    } catch (error) { fileStatus(error.message || 'That file could not be imported.', true); }
   });
   $('cancel-cue').addEventListener('click', () => { engine.cancelQueued(); setStatus('Queued change canceled.'); });
   $('recorded-loop').addEventListener('click', () => { engine.useRecording(FEATURED_RECORDING); syncControls(); syncTrack(engine.getState()); setStatus(`${FEATURED_RECORDING.title} is ready. Tap Play when you are.`); });
@@ -587,6 +751,7 @@ async function boot() {
       $(`panel-${tab.dataset.panel}`).hidden = !selected;
     });
     document.querySelector('.panel-scroll').scrollTop = 0;
+    editor.sync();
     if (focus) button.focus();
   }
   $('arrange-presets').addEventListener('click', () => selectPanel($('tab-presets'), true));
@@ -603,8 +768,6 @@ async function boot() {
     });
   });
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && editor.isOpen) { event.preventDefault(); editor.close(); return; }
-    if (event.target.closest('#effect-editor')) return;
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.target.closest('input,select,textarea,[contenteditable="true"]')) return;
     if (['1', '2', '3', '4', '5'].includes(event.key)) { event.preventDefault(); cueSlot(Number(event.key)); }
     else if (event.key === '0') { event.preventDefault(); effectsOff(); }
@@ -620,8 +783,9 @@ async function boot() {
     else if (!disposed) { lastFrame = 0; frameId = requestAnimationFrame(render); }
   });
   window.addEventListener('pagehide', event => {
+    ++presetImportRequest; closeImportPreview(); $('import-preset-file').disabled = false;
     engine.pause(); cameraRequested = false; camera.stop();
-    if (!event.persisted) { disposed = true; cancelAnimationFrame(frameId); waveObserver.disconnect(); camera.dispose(); scene?.dispose(); engine.dispose(); }
+    if (!event.persisted) { disposed = true; cancelAnimationFrame(frameId); waveObserver.disconnect(); camera.dispose(); editor.dispose(); scene?.dispose(); engine.dispose(); }
   });
   window.addEventListener('pageshow', event => {
     if (event.persisted && !disposed) {

@@ -4,7 +4,7 @@ import { AmpAudio, mixGains, nextBarTime, nextLoopBarTime, synthesizeDemo } from
 import { normalizeDynamics } from '../dist/amps/playground/dynamics.js';
 import { effectDefaults, normalizeEffects, normalizeOrder, DEFAULT_ORDER } from '../dist/amps/playground/effects.js';
 
-const completeTone = tone => ({ ...tone, dynamics: normalizeDynamics(tone.dynamics), effects: normalizeEffects(tone.effects, tone.presetA, tone.presetB), order: normalizeOrder(tone.order) });
+const completeTone = tone => ({ ...tone, mode: tone.mode === 'single' ? 'single' : 'blend', dynamics: normalizeDynamics(tone.dynamics), effects: normalizeEffects(tone.effects, tone.presetA, tone.presetB), order: normalizeOrder(tone.order) });
 
 test('downbeat scheduling leaves enough lead time and uses the transport origin', () => {
   const bpm = 120;
@@ -1065,6 +1065,13 @@ test('a fully shifted pedal before the synth uses an inaudible clean reference w
     amp.setEffectParameters('a', { pitchMix: 1, pitchCents: -37 });
     assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 1);
     assert.equal(chain.synth.parameters.get('trackingSemitones').events.at(-1).value, -12.37);
+    amp.setEffectParameters('a', { correctionEnabled: true });
+    assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 0, 'the browser synth must hear dynamically corrected audio instead of a fixed transposition reference');
+    amp.setEffectParameters('a', { correctionNotes: Array(12).fill(false) });
+    assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 1, 'an empty keyboard preserves the ordinary manual transpose reference');
+    amp.setEffectParameters('a', { correctionNotes: Array(12).fill(true), correctionAmount: 0 });
+    assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 1, 'zero correction amount cannot change manual routing');
+    amp.setEffectParameters('a', { correctionEnabled: false, correctionAmount: 1 });
     amp.setEffectParameters('a', { pitchEnabled: false });
     assert.equal(chain.synth.parameters.get('trackingReference').events.at(-1).value, 0);
     amp.setEffectParameters('a', { pitchEnabled: true });
@@ -1077,6 +1084,55 @@ test('a fully shifted pedal before the synth uses an inaudible clean reference w
     assert.equal(amp._chainA.synth.parameters.get('trackingReference').events.at(-1).value, 1, 'inaudible ambience stages do not disable clean tracking');
     amp.setEffectOrder(DEFAULT_ORDER);
     assert.equal(amp._chainA.synth.parameters.get('trackingReference').value, 0, 'reordering cannot apply the pitch pedal twice');
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('correction controls and keyboard reach only the edited audio branch and use discrete note changes', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    const notes = Array.from({ length: 12 }, (_, note) => [0, 4, 7].includes(note));
+    amp.setEffectParameters('b', { correctionEnabled: true, correctionAmount: 0.8, correctionSpeed: 0.18, correctionNotes: notes });
+    const parameters = amp._chainB.pitch.parameters;
+    assert.equal(parameters.get('correctionEnabled').events.at(-1).value, 1);
+    assert.equal(parameters.get('correctionEnabled').events.at(-1).kind, 'value');
+    assert.equal(parameters.get('correctionAmount').events.at(-1).value, 0.8);
+    assert.equal(parameters.get('correctionSpeed').events.at(-1).value, 0.18);
+    for (let note = 0; note < 12; note++) {
+      const event = parameters.get(`correctionNote${note}`).events.at(-1);
+      assert.equal(event.value, Number(notes[note]));
+      assert.equal(event.kind, 'value', 'note exclusions take effect as booleans, without a fractional target');
+      assert.equal(amp._chainA.pitch.parameters.get(`correctionNote${note}`).value, 1);
+    }
+    assert.equal(amp._chainA.pitch.parameters.get('correctionEnabled').value, 0);
+    notes.fill(false);
+    const snapshot = amp.getState();
+    assert.deepEqual(snapshot.effects.b.correctionNotes, [true, false, false, false, true, false, false, true, false, false, false, false]);
+    snapshot.effects.b.correctionNotes.fill(false);
+    assert.equal(amp.getState().effects.b.correctionNotes[0], true, 'returned state cannot mutate the sounding keyboard');
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('a queued correction-only sound warms its existing pitch stage before the cue', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    amp.context.currentTime = 0.3;
+    amp.setQuantize(true);
+    amp.queueTone({ id: 'corrected', name: 'Corrected', slot: 1, presetA: 'clean', presetB: 'clean', morph: 0,
+      effects: { a: { correctionEnabled: true, correctionNotes: Array.from({ length: 12 }, (_, note) => note === 9) } } });
+    const incoming = amp._queuedBank;
+    assert.ok(incoming);
+    assert.equal(incoming.a.pitch.parameters.get('enabled').value, 0, 'manual transpose stays off');
+    assert.equal(incoming.a.pitch.parameters.get('correctionEnabled').value, 1);
+    assert.equal(incoming.a.pitch.parameters.get('correctionNote9').value, 1);
+    assert.equal(incoming.a.pitch.parameters.get('correctionNote0').value, 0);
+    assert.ok(incoming.input.gain.events.some(event => event.time === 0.3 && event.value === 1), 'the muted incoming stage gets input history to acquire a note');
+    assert.equal(amp._chainA.pitch.parameters.get('correctionEnabled').value, 0, 'the current sound is unchanged before the cue');
   } finally { amp.dispose(); globalThis.AudioContext = previous; }
 });
 
@@ -1123,5 +1179,109 @@ test('a failed synth processor pauses playback and reports the stopped effect', 
     amp._chainA.synth.onprocessorerror();
     assert.equal(amp.getState().playing, false);
     assert.match(amp.getState().dynamicsError, /guitar synth stopped/);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+
+test('Single mode uses only A while retaining B and the saved blend across mode changes', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.queueTone({ presetA: 'fuzz', presetB: 'space', morph: 0.72, mode: 'blend' });
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    const before = amp.getState();
+    amp.setMode('single');
+    assert.equal(amp.getState().mode, 'single');
+    assert.equal(amp.getState().morph, 0.72);
+    assert.deepEqual(amp.getState().effects.b, before.effects.b);
+    assert.equal(amp._chainA.blend.gain.events.at(-1).value, 1);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0);
+    // A programmatic/automated Morph change must never unmute hidden B.
+    amp.setMorph(0.91);
+    assert.equal(amp._chainA.blend.gain.events.at(-1).value, 1);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0);
+    amp.setMode('blend');
+    assert.equal(amp.getState().morph, 0.91);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0.91);
+    assert.deepEqual(amp.getState().effects.b, before.effects.b);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('Single mode is honored by initial graphs, queued tones, and canceled Morph cues', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.queueTone({ presetA: 'warm', presetB: 'fuzz', morph: 0.8, mode: 'single' });
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    assert.equal(amp._chainA.blend.gain.value, 1);
+    assert.equal(amp._chainB.blend.gain.value, 0);
+    amp.setQuantize(true); amp.context.currentTime = 0.3;
+    const morphCue = amp.queueMorph(1);
+    assert.ok(morphCue);
+    assert.equal(amp._chainA.blend.gain.events.at(-1).value, 1);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0);
+    amp.cancelQueued();
+    assert.equal(amp._chainA.blend.gain.events.at(-1).value, 1);
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0);
+    const toneCue = amp.queueTone({ presetA: 'clean', presetB: 'space', morph: 0.9, mode: 'single', slot: 4 });
+    assert.equal(amp._queuedBank.a.blend.gain.value, 1);
+    assert.equal(amp._queuedBank.b.blend.gain.value, 0);
+    amp.context.currentTime = toneCue.at + 0.02;
+    assert.equal(amp.getState().mode, 'single');
+    assert.equal(amp.getState().morph, 0.9);
+    assert.equal(amp.getState().tone.slot, 4);
+    amp.setMode('blend');
+    assert.equal(amp._chainB.blend.gain.events.at(-1).value, 0.9);
+  } finally { amp.dispose(); globalThis.AudioContext = previous; }
+});
+
+test('pitch readings follow the visible active chain and reject stale, hidden, retired, and paused updates', async () => {
+  const previous = globalThis.AudioContext;
+  globalThis.AudioContext = AudioContextFixture;
+  const amp = new AmpAudio();
+  try {
+    amp.setPitchMonitorSide('a');
+    assert.equal(amp.context, null, 'opening a meter cannot start an audio context');
+    const playing = amp.play(); amp.context.finishResume(); await playing;
+    const before = amp.getState();
+    const a = amp._bank.a, b = amp._bank.b;
+    const deliver = (chain, values = {}) => chain.pitch.port.onmessage?.({ data: {
+      type: 'pitch-reading', epoch: chain.pitchMonitorEpoch, frequency: 435, confidence: 0.99,
+      targetNote: 69, audioTime: amp.context.currentTime, ...values,
+    } });
+    assert.equal(a.pitch.port.messages.at(-1).enabled, true);
+    assert.equal(b.pitch.port.messages.length, 0);
+    deliver(a);
+    assert.deepEqual(amp.getPitchReading('a'), { frequency: 435, confidence: 0.99, targetNote: -1 });
+    assert.deepEqual(amp.getState(), before, 'telemetry is absent from all persistent sound state');
+    amp.setEffectParameters('a', { correctionEnabled: true });
+    assert.equal(amp.getPitchReading('a').targetNote, 69);
+    const allowed = Array(12).fill(true); allowed[9] = false;
+    amp.setEffectParameters('a', { correctionNotes: allowed });
+    assert.equal(amp.getPitchReading('a').targetNote, -1, 'a newly excluded target cannot linger');
+    deliver(a, { targetNote: 68 }); assert.equal(amp.getPitchReading('a').targetNote, 68);
+    amp.setEffectParameters('a', { pitchMix: 0 }); assert.equal(amp.getPitchReading('a').targetNote, -1);
+    a.pitchReading.receivedAt -= 251; assert.equal(amp.getPitchReading('a'), null);
+    deliver(a, { audioTime: amp.context.currentTime - 0.3 }); assert.equal(amp.getPitchReading('a'), null);
+    deliver(a, { frequency: NaN }); assert.equal(amp.getPitchReading('a'), null);
+    amp.setPitchMonitorSide('b');
+    assert.equal(a.pitch.port.messages.at(-1).enabled, false);
+    deliver(a); assert.equal(amp.getPitchReading('a'), null);
+    deliver(b, { frequency: 330 }); assert.equal(amp.getPitchReading('b').frequency, 330);
+    amp.setPitchMonitorSide('a');
+    const epoch = a.pitchMonitorEpoch;
+    deliver(a, { epoch: epoch - 2 }); assert.equal(amp.getPitchReading('a'), null);
+    deliver(a); assert.ok(amp.getPitchReading('a'));
+    amp.setEffectOrder([...DEFAULT_ORDER].reverse());
+    assert.notEqual(amp._bank.a, a);
+    deliver(a); assert.equal(amp.getPitchReading('a'), null, 'retired banks cannot update the new sound meter');
+    deliver(amp._bank.a); assert.ok(amp.getPitchReading('a'));
+    amp.setBypass(true); assert.equal(amp.getPitchReading('a'), null);
+    amp.setBypass(false); deliver(amp._bank.a);
+    amp.pause(); assert.equal(amp.getPitchReading('a'), null);
+    assert.equal(amp._bank.a.pitch.port.messages.at(-1).enabled, false);
+    amp.setPitchMonitorSide(null);
   } finally { amp.dispose(); globalThis.AudioContext = previous; }
 });

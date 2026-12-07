@@ -1,10 +1,12 @@
 // Streaming STFT pitch transposition of the original audio, including chords.
 // Instantaneous frequencies come from frame-to-frame phase differences; moving
 // fixed delay grains cannot provide accurate pitch for arbitrary source periods.
-// This original implementation follows standard phase-vocoder analysis and
-// overlap-add synthesis, not a note detector or an oscillator guitar synth.
+// The transposer follows phase-vocoder analysis and overlap-add synthesis.
+// An optional monophonic detector steers its ratio for pitch correction.
 // Background: https://blogs.zynaptiq.com/bernsee/pitch-shifting-using-the-ft/
+import { PitchCorrection } from './correction-dsp.js';
 const TAU = Math.PI * 2;
+const correctionNoteParameters = Array.from({ length: 12 }, (_, note) => `correctionNote${note}`);
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 function parameter(parameters, name, index, fallback, low, high) {
   const values = parameters?.[name];
@@ -14,7 +16,8 @@ function parameter(parameters, name, index, fallback, low, high) {
 function sample(value) { return Number.isFinite(value) ? clamp(value, -32, 32) : 0; }
 
 export class PitchShifter {
-  constructor(sampleRate = 48000) {
+  constructor(sampleRate = 48000, { alignDry = false } = {}) {
+    this.alignDry = alignDry === true;
     this.sampleRate = Number.isFinite(sampleRate) ? clamp(sampleRate, 8000, 192000) : 48000;
     this.size = clamp(2 ** Math.round(Math.log2(2048 * this.sampleRate / 48000)), 512, 8192);
     this.half = this.size / 2;
@@ -27,8 +30,11 @@ export class PitchShifter {
     this.hopRemaining = this.hop;
     this.ratio = 1;
     this.shiftBlend = 0;
+    this.correction = new PitchCorrection(this.sampleRate);
+    this.processedMix = 0;
     this.ratioStep = 1 - Math.exp(-1 / (0.012 * this.sampleRate));
     this.blendStep = 1 - Math.exp(-1 / (0.008 * this.sampleRate));
+    this.hardness = 0;
     this.initialized = false;
     this.active = false;
     this.warmRemaining = 0;
@@ -77,6 +83,18 @@ export class PitchShifter {
       }
     }
     if (inverse) for (let i = 0; i < this.size; i++) { real[i] /= this.size; imaginary[i] /= this.size; }
+  }
+
+  setMonitorEnabled(enabled) { this.correction.setMonitorEnabled(enabled); }
+
+  pitchReading() {
+    const detector = this.correction;
+    const valid = detector.monitorEnabled && detector.tracking && detector.frequency > 0 && detector.confidence >= 0.92;
+    return {
+      frequency: valid ? detector.frequency : 0,
+      confidence: valid ? detector.confidence : 0,
+      targetNote: valid && detector.hasPitch && this.processedMix > 1e-7 ? detector.lockedNote : -1,
+    };
   }
 
   _addFrame(target, samples) {
@@ -147,26 +165,54 @@ export class PitchShifter {
     }
   }
 
-  process(inputChannels, outputChannels, parameters = {}) {
+  process(inputChannels, outputChannels, parameters = {}, outputRatios = null) {
     const length = outputChannels[0]?.length || 0;
     const semitones = parameter(parameters, 'semitones', 0, -12, -24, 12);
     const cents = parameter(parameters, 'cents', 0, 0, -100, 100);
     const interval = semitones + cents / 100;
     const neutral = Math.abs(interval) < 1e-8;
-    const targetRatio = neutral ? 1 : 2 ** (interval / 12), targetBlend = neutral ? 0 : 1;
-    if (!this.initialized) { this.ratio = targetRatio; this.shiftBlend = targetBlend; this.initialized = true; }
+    const manualRatio = neutral ? 1 : 2 ** (interval / 12);
+    let allowed = 0;
+    for (let note = 0; note < 12; note++) if (parameter(parameters, correctionNoteParameters[note], 0, 1, 0, 1) >= 0.5) allowed |= 1 << note;
+    const hardness = parameter(parameters, 'correctionHardness', 0, 0, 0, 1);
+    if (hardness !== this.hardness) {
+      this.hardness = hardness;
+      this.ratioStep = 1 - Math.exp(-1 / ((.012 * (1 - hardness) ** 2 + .0005 * hardness) * this.sampleRate));
+      this.blendStep = 1 - Math.exp(-1 / ((.008 * (1 - hardness) + .002 * hardness) * this.sampleRate));
+    }
+    this.correction.setParameters(parameter(parameters, 'correctionEnabled', 0, 0, 0, 1) >= 0.5,
+      parameter(parameters, 'correctionAmount', 0, 1, 0, 1), parameter(parameters, 'correctionSpeed', 0, 0.05, 0.005, 0.3), allowed, hardness,
+      parameter(parameters, 'correctionAnchor', 0, 0, 0, 2), parameter(parameters, 'correctionAnchorWindow', 0, .1, .04, .3));
+    if (!this.initialized) {
+      const enabled = parameter(parameters, 'enabled', 0, 0, 0, 1) >= 0.5;
+      this.ratio = enabled ? manualRatio : 1;
+      this.shiftBlend = enabled && !neutral ? 1 : 0;
+      this.initialized = true;
+    }
     for (let frame = 0; frame < length; frame++) {
       const left = sample(inputChannels[0]?.[frame]);
       const right = sample((inputChannels[1] || inputChannels[0])?.[frame]);
+      const delayedLeft = this.channels[0].input[this.writeIndex];
+      const delayedRight = this.channels[1].input[this.writeIndex];
       this.channels[0].input[this.writeIndex] = left; this.channels[1].input[this.writeIndex] = right;
       this.channels[0].peak = Math.max(this.channels[0].peak, Math.abs(left));
       this.channels[1].peak = Math.max(this.channels[1].peak, Math.abs(right));
+      const enabled = parameter(parameters, 'enabled', frame, 0, 0, 1) >= 0.5;
+      const manualInterval = enabled ? interval : 0;
+      const correction = this.correction.process(left, right, manualInterval);
+      const targetRatio = correction === 0 ? (enabled ? manualRatio : 1) : 2 ** ((manualInterval + correction) / 12);
+      const targetBlend = (enabled && !neutral) || this.correction.hasCorrection ? 1 : 0;
       this.ratio += this.ratioStep * (targetRatio - this.ratio);
       if (Math.abs(this.ratio - targetRatio) < 1e-12) this.ratio = targetRatio;
+      if (outputRatios && frame < outputRatios.length) outputRatios[frame] = this.ratio;
       this.shiftBlend += this.blendStep * (targetBlend - this.shiftBlend);
       if (Math.abs(this.shiftBlend - targetBlend) < 1e-6) this.shiftBlend = targetBlend;
-      const requestedAmount = parameter(parameters, 'enabled', frame, 0, 0, 1) * parameter(parameters, 'mix', frame, 1, 0, 1) * this.shiftBlend;
-      if (requestedAmount > 1e-7) {
+      const processedMix = parameter(parameters, 'mix', frame, 1, 0, 1);
+      this.processedMix = processedMix;
+      const requestedAmount = (enabled || this.correction.armed) ? processedMix * this.shiftBlend : 0;
+      // Warm the existing spectral window while acquiring the first note.
+      // No second audio buffer is needed for correction.
+      if (requestedAmount > 1e-7 || (this.correction.armed && processedMix > 1e-7)) {
         if (!this.active) this._activate();
         if (this.warmRemaining > 0) this.warmRemaining--;
         else this.activationBlend = Math.min(1, this.activationBlend + this.activationStep);
@@ -175,7 +221,8 @@ export class PitchShifter {
       }
       const amount = this.active ? requestedAmount * this.activationBlend : 0;
       for (let channel = 0; channel < outputChannels.length; channel++) {
-        const dry = channel === 0 ? left : channel === 1 ? right : sample(inputChannels[channel]?.[frame]);
+        const dry = channel === 0 ? (this.alignDry ? delayedLeft : left)
+          : channel === 1 ? (this.alignDry ? delayedRight : right) : sample(inputChannels[channel]?.[frame]);
         if (channel > 1) { outputChannels[channel][frame] = dry; continue; }
         const state = this.channels[channel];
         // Bound occasional phase-vocoder transient overshoots to source

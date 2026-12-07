@@ -13,15 +13,18 @@
     "test:cad": "python scripts/check-cad.py",
     "package:trim": "python scripts/package-trim.py",
     "test:renderer": "node scripts/check-renderer.mjs",
-    "test:amp": "node --test scripts/amp-audio.test.mjs scripts/amp-dynamics.test.mjs scripts/amp-presets.test.mjs scripts/amp-camera.test.mjs scripts/amp-synth.test.mjs scripts/amp-pitch.test.mjs scripts/amp-worklets.test.mjs",
+    "test:amp": "node --test scripts/amp-audio.test.mjs scripts/amp-dynamics.test.mjs scripts/amp-presets.test.mjs scripts/amp-preset-files.test.mjs scripts/amp-camera.test.mjs scripts/amp-effect-editor.test.mjs scripts/amp-synth.test.mjs scripts/amp-pitch.test.mjs scripts/amp-correction.test.mjs scripts/amp-worklets.test.mjs",
+    "test:vocals": "node --test scripts/vocal-studio.test.mjs",
     "build:order": "node scripts/build-order.mjs",
     "test:orders": "node --test scripts/order.test.mjs",
     "checkout:verify": "node scripts/verify-checkout.mjs",
-    "stripe:check": "node scripts/stripe-readiness.mjs"
+    "stripe:check": "node scripts/stripe-readiness.mjs",
+    "test:interest": "node --test scripts/quad-interest.test.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.2.3",
     "@mujoco/mujoco": "3.6.0",
+    "@vercel/blob": "2.9.0",
     "stripe": "23.2.0",
     "three": "0.178.0"
   }

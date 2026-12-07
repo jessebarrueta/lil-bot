@@ -1,7 +1,7 @@
 // Browser-local sound engine. No audio, camera frames, or imported files are uploaded.
 // The workshop riff is synthesized; approved recordings carry their own metadata.
 import { normalizeDynamics } from './dynamics.js';
-import { PRESETS, effectDefaults, normalizeEffects, normalizeOrder } from './effects.js';
+import { normalizeMode, effectiveMorph, PRESETS, effectDefaults, normalizeEffects, normalizeOrder } from './effects.js';
 export { PRESETS } from './effects.js';
 
 const DEMO_BPM = 92;
@@ -13,6 +13,8 @@ const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, Number.is
 const presetById = id => PRESETS.find(preset => preset.id === id);
 const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 const synthWaves = ['saw', 'pulse', 'triangle', 'sine'];
+const correctionActive = settings => settings.correctionEnabled && settings.correctionAmount > 0
+  && settings.correctionNotes.some(Boolean);
 const usesPitchTrackingReference = (settings, order) => {
   const synthIndex = order.indexOf('synth');
   // Echoes before the synth may outlive the clean note. Let the ordinary
@@ -20,7 +22,7 @@ const usesPitchTrackingReference = (settings, order) => {
   const hasEarlierTails = (settings.delay > 0 && order.indexOf('delay') < synthIndex)
     || (settings.reverb > 0 && order.indexOf('reverb') < synthIndex);
   return settings.pitchEnabled && settings.pitchMix >= 1 - 1e-6
-    && order.indexOf('pitch') < synthIndex && !hasEarlierTails;
+    && order.indexOf('pitch') < synthIndex && !hasEarlierTails && !correctionActive(settings);
 };
 const synthParameters = (settings, order) => ({
   enabled: Number(settings.synthEnabled), mix: settings.synthMix,
@@ -38,8 +40,11 @@ const synthParameters = (settings, order) => ({
 const pitchParameters = settings => ({
   enabled: Number(settings.pitchEnabled), semitones: settings.pitchSemitones,
   cents: settings.pitchCents, mix: settings.pitchMix,
+  correctionEnabled: Number(settings.correctionEnabled),
+  correctionAmount: settings.correctionAmount, correctionSpeed: settings.correctionSpeed,
+  ...Object.fromEntries(settings.correctionNotes.map((enabled, note) => [`correctionNote${note}`, Number(enabled)])),
 });
-const cloneTone = tone => ({ ...tone, dynamics: normalizeDynamics(tone.dynamics), effects: normalizeEffects(tone.effects, tone.presetA, tone.presetB), order: normalizeOrder(tone.order) });
+const cloneTone = tone => ({ ...tone, mode: normalizeMode(tone.mode), dynamics: normalizeDynamics(tone.dynamics), effects: normalizeEffects(tone.effects, tone.presetA, tone.presetB), order: normalizeOrder(tone.order) });
 const demoMetadata = () => ({ id: 'workshop-riff', title: 'Workshop riff', artist: 'Synthesized demo · not a recorded song', kind: 'demo', bpm: DEMO_BPM, bars: 4, beatAnchor: { time: 0, beat: 0 }, tempoApproximate: false, spotifyUrl: null });
 
 // Convex gain weights keep correlated A/B paths from becoming louder at the center.
@@ -193,6 +198,7 @@ export class AmpAudio {
     this.context = null;
     this.playing = false;
     this.morph = 0.25;
+    this.mode = 'blend';
     this.presetA = 'warm';
     this.presetB = 'space';
     this.tone = null;
@@ -231,6 +237,40 @@ export class AmpAudio {
     this._sourceAbort = null;
     this._loadingSource = false;
     this._sourceError = null;
+    // UI telemetry is transient; it never enters getState(), presets, or files.
+    this._pitchMonitorSide = null;
+  }
+
+  setPitchMonitorSide(side) {
+    this._pitchMonitorSide = side === 'a' || side === 'b' ? side : null;
+    this._syncPitchMonitors();
+  }
+
+  _syncPitchMonitors() {
+    const running = !this._disposed && this.playing && !this.bypass && this.context?.state === 'running';
+    for (const bank of this._banks) for (const side of ['a', 'b']) {
+      const chain = bank[side];
+      if (!chain.pitch) continue;
+      const enabled = Boolean(running && bank === this._bank && !bank.disposed
+        && this._pitchMonitorSide === side && (side === 'a' || this.mode !== 'single'));
+      if (enabled === Boolean(chain.pitchMonitorEnabled)) continue;
+      chain.pitchMonitorEnabled = enabled;
+      chain.pitchReading = null;
+      chain.pitchMonitorEpoch = (chain.pitchMonitorEpoch || 0) + 1;
+      chain.pitch.port.postMessage({ type: 'pitch-monitor', enabled, epoch: chain.pitchMonitorEpoch });
+    }
+  }
+
+  getPitchReading(side) {
+    const chain = this._bank?.[side === 'b' ? 'b' : 'a'];
+    const reading = chain?.pitchReading;
+    if (!chain?.pitchMonitorEnabled || !reading || !this.playing || this.bypass
+      || this.context?.state !== 'running' || performance.now() - reading.receivedAt > 250
+      || this.context.currentTime - reading.audioTime > 0.25) return null;
+    const settings = chain.settings;
+    const targetNote = correctionActive(settings) && settings.pitchMix > 1e-7
+      && settings.correctionNotes[reading.targetNote % 12] ? reading.targetNote : -1;
+    return { frequency: reading.frequency, confidence: reading.confidence, targetNote };
   }
 
   _ensureContext() {
@@ -329,6 +369,19 @@ export class AmpAudio {
         bank.nodes.push(processor);
         for (const parameter of processor.parameters.values()) bank.parameters.add(parameter);
         chain[id] = processor;
+        if (id === 'pitch') processor.port.onmessage = event => {
+          const value = event.data;
+          if (bank.disposed || bank !== this._bank || !chain.pitchMonitorEnabled
+            || value?.type !== 'pitch-reading' || value.epoch !== chain.pitchMonitorEpoch) return;
+          const valid = Number.isFinite(value.frequency) && value.frequency >= 65 && value.frequency <= 1400
+            && Number.isFinite(value.confidence) && value.confidence >= 0.92 && value.confidence <= 1
+            && Number.isFinite(value.audioTime);
+          chain.pitchReading = valid ? {
+            frequency: value.frequency, confidence: value.confidence, audioTime: value.audioTime,
+            targetNote: Number.isInteger(value.targetNote) && value.targetNote >= 0 && value.targetNote <= 127 ? value.targetNote : -1,
+            receivedAt: performance.now(),
+          } : null;
+        };
         chain.stages[id].input.connect(processor);
         // A separate analysis-only input never rejoins the audible signal path.
         // Taking it at the bank input also avoids a feedback cycle on reorders.
@@ -392,7 +445,7 @@ export class AmpAudio {
   }
 
   _soundSnapshot() {
-    return { presetA: this.presetA, presetB: this.presetB, morph: this.morph, effects: this.effects, dynamics: this.dynamics, order: this.order };
+    return { presetA: this.presetA, presetB: this.presetB, mode: this.mode, morph: this.morph, effects: this.effects, dynamics: this.dynamics, order: this.order };
   }
 
   _makeBank(sound) {
@@ -415,7 +468,7 @@ export class AmpAudio {
     this._applyParameters(bank.a, settings.a, context.currentTime, true);
     this._applyParameters(bank.b, settings.b, context.currentTime, true);
     this._applyDynamics(sound.dynamics, context.currentTime, bank, true);
-    const [a, b] = mixGains(sound.morph);
+    const [a, b] = mixGains(effectiveMorph(sound));
     bank.a.blend.gain.value = a;
     bank.b.blend.gain.value = b;
     this._banks.add(bank);
@@ -433,6 +486,7 @@ export class AmpAudio {
     this._gate = this._chainA.gate;
     this._compressor = this._chainA.compressor;
     this._compressorMakeup = this._chainA.compressorMakeup;
+    this._syncPitchMonitors();
   }
 
   _discardBank(bank) {
@@ -445,6 +499,7 @@ export class AmpAudio {
       // Returning true keeps an AudioWorklet alive even after disconnect. Tell
       // each retired processor to terminate before releasing its message port.
       node.port?.postMessage({ type: 'dispose' });
+      if (node.port) node.port.onmessage = null;
       node.port?.close();
       try { node.disconnect(); } catch { /* Already detached. */ }
     }
@@ -496,7 +551,7 @@ export class AmpAudio {
     // not start cold at the cue. Immediate changes still start immediately.
     const prewarm = queued && [incoming.a, incoming.b].some(chain =>
       (chain.settings.synthEnabled && chain.settings.synthMix > 0)
-      || (chain.settings.pitchEnabled && chain.settings.pitchMix > 0));
+      || ((chain.settings.pitchEnabled || correctionActive(chain.settings)) && chain.settings.pitchMix > 0));
     incoming.input.gain.setValueAtTime(prewarm ? 1 : 0, now);
     incoming.input.gain.setValueAtTime(1, at);
     incoming.output.gain.setValueAtTime(0, now);
@@ -606,7 +661,7 @@ export class AmpAudio {
         const parameter = processor.parameters.get(key);
         // Enumerations switch at a single instant; DSP handles voice/ratio
         // transitions. The internal tracking offset also smooths in the DSP.
-        if (['wave', 'wave2', 'octave', 'octave2', 'semitones', 'trackingReference', 'trackingSemitones'].includes(key)) {
+        if (['wave', 'wave2', 'octave', 'octave2', 'semitones', 'trackingReference', 'trackingSemitones', 'correctionEnabled'].includes(key) || key.startsWith('correctionNote')) {
           if (initial) parameter.value = value;
           else { hold(parameter, at); parameter.setValueAtTime(value, at); }
         } else apply(parameter, value, key === 'enabled' ? 0.012 : 0.025);
@@ -791,6 +846,7 @@ export class AmpAudio {
     source.start(now, this._offset);
     this._node = { source, gate };
     this.playing = true;
+    this._syncPitchMonitors();
     smooth(this._transport.gain, 1, now, 0.012);
     return true;
   }
@@ -807,6 +863,7 @@ export class AmpAudio {
     const now = this.context.currentTime;
     if (this.playing) this._offset = this._position();
     this.playing = false;
+    this._syncPitchMonitors();
     if (this._node) {
       const { source, gate } = this._node;
       hold(gate.gain, now);
@@ -869,6 +926,7 @@ export class AmpAudio {
       this.morph = this._queued.morph;
       if (this._queued.kind === 'tone') {
         const tone = cloneTone(this._queued.tone);
+        this.mode = tone.mode;
         this.presetA = tone.presetA;
         this.presetB = tone.presetB;
         this.bypass = false;
@@ -900,7 +958,7 @@ export class AmpAudio {
         this._restoreBankOutput(this._bank);
         this._applyBypass(this.bypass);
       }
-      const [a, b] = mixGains(this.morph);
+      const [a, b] = mixGains(effectiveMorph(this));
       smooth(this._chainA.blend.gain, a, now, 0.012);
       smooth(this._chainB.blend.gain, b, now, 0.012);
     }
@@ -924,9 +982,20 @@ export class AmpAudio {
     this.tone = null;
     if (this.context) {
       const now = this.context.currentTime;
-      const [a, b] = mixGains(this.morph);
+      const [a, b] = mixGains(effectiveMorph(this));
       smooth(this._chainA.blend.gain, a, now, 0.018);
       smooth(this._chainB.blend.gain, b, now, 0.018);
+    }
+  }
+
+  setMode(value) {
+    this.cancelQueued();
+    this.mode = normalizeMode(value);
+    this.tone = null;
+    if (this.context) {
+      const [a, b] = mixGains(effectiveMorph(this));
+      smooth(this._chainA.blend.gain, a, this.context.currentTime, 0.018);
+      smooth(this._chainB.blend.gain, b, this.context.currentTime, 0.018);
     }
   }
 
@@ -941,7 +1010,7 @@ export class AmpAudio {
     const now = this.context.currentTime;
     const at = nextLoopBarTime(now, this._origin, this.bpm, this._duration, this.beatsPerBar, 0.065, this._downbeatOffset());
     if (at <= now) { this.setMorph(morph); return null; }
-    const [a, b] = mixGains(morph);
+    const [a, b] = mixGains(effectiveMorph({ mode: this.mode, morph }));
     // These events run on the audio clock, even if rendering is delayed.
     this._chainA.blend.gain.setTargetAtTime(a, at, 0.012);
     this._chainB.blend.gain.setTargetAtTime(b, at, 0.012);
@@ -957,7 +1026,7 @@ export class AmpAudio {
       id: String(value.id || `${value.presetA}-${value.presetB}`),
       name: String(value.name || 'Custom tone'),
       slot: value.slot ?? null,
-      presetA: value.presetA, presetB: value.presetB, morph: clamp(value.morph),
+      presetA: value.presetA, presetB: value.presetB, morph: clamp(value.morph), mode: normalizeMode(value.mode),
       dynamics: normalizeDynamics(value.dynamics),
       effects: normalizeEffects(value.effects, value.presetA, value.presetB),
       order: normalizeOrder(value.order),
@@ -968,6 +1037,7 @@ export class AmpAudio {
       this.presetA = tone.presetA;
       this.presetB = tone.presetB;
       this.morph = tone.morph;
+      this.mode = tone.mode;
       this.dynamics = normalizeDynamics(tone.dynamics);
       this.effects = normalizeEffects(tone.effects, tone.presetA, tone.presetB);
       this.order = normalizeOrder(tone.order);
@@ -1000,6 +1070,7 @@ export class AmpAudio {
     this.cancelQueued();
     this.bypass = Boolean(value);
     if (this.context) this._applyBypass(this.bypass);
+    this._syncPitchMonitors();
   }
 
   setVolume(value) {
@@ -1036,7 +1107,7 @@ export class AmpAudio {
     const beatPosition = this.bpm ? (currentTime - anchor.time) * this.bpm / 60 + anchor.beat : 0;
     const wholeBeat = Math.floor(beatPosition + 1e-9);
     return {
-      playing: Boolean(running), morph: this.morph, presetA: this.presetA, presetB: this.presetB,
+      playing: Boolean(running), mode: this.mode, morph: this.morph, presetA: this.presetA, presetB: this.presetB,
       bypass: this.bypass, quantize: this.quantize, volume: this.volume, bpm: this.bpm, beatsPerBar: this.beatsPerBar,
       beat: this.bpm ? ((wholeBeat % this.beatsPerBar) + this.beatsPerBar) % this.beatsPerBar + 1 : 0,
       bar: this.bpm ? Math.floor((beatPosition + 1e-9) / this.beatsPerBar) + 1 : 0,
