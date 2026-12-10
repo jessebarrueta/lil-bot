@@ -24,6 +24,30 @@
   },
   "rewrites": [
     {
+      "source": "/amp-playground/downloads",
+      "destination": "/amps/plugin-alpha/index.html"
+    },
+    {
+      "source": "/amp-playground/downloads/",
+      "destination": "/amps/plugin-alpha/index.html"
+    },
+    {
+      "source": "/amp-playground",
+      "destination": "/amps/playground/index.html"
+    },
+    {
+      "source": "/amp-playground/",
+      "destination": "/amps/playground/index.html"
+    },
+    {
+      "source": "/vocal-playground",
+      "destination": "/amps/vocals/index.html"
+    },
+    {
+      "source": "/vocal-playground/",
+      "destination": "/amps/vocals/index.html"
+    },
+    {
       "source": "/amp-playground/downloads/:path*",
       "destination": "/amps/plugin-alpha/:path*"
     },
