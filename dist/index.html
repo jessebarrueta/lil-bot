@@ -3,17 +3,14 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Lil Bot is a small walking robot. Customize and drive it here, build your own, or request a hand-built one.">
-<meta name="theme-color" content="#eceae3"><title>Lil Bot — Radio / 02</title>
-<link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="./style.css">
-<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
-</head>
+<meta name="theme-color" content="#eceae3"><title>Lil Bot — Enormous Brain</title>
+<link rel="icon" href="/lil-bot/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/lil-bot/style.css">
+<script type="importmap">{"imports":{"three":"/lil-bot/vendor/three/three.module.js"}}</script>
+<link rel="stylesheet" href="/lil-bot/shared/eb-brand.css?v=1"><script defer src="/lil-bot/shared/eb-brand.js?v=1"></script><link rel="canonical" href="https://enormousbrain.com/lil-bot/"></head>
 <body>
-<header class="masthead">
- <a class="brand" href="./" aria-label="Lil Bot home"><span class="brand-symbol" aria-hidden="true"><i></i><i></i></span><span>lil bot<span class="brand-sub">ROBOT STUDIO</span></span></a>
- <nav class="tabs" aria-label="Studio panels"><button class="tab active" data-tab="drive" aria-pressed="true">Play</button><button class="tab" data-tab="design" aria-pressed="false">Design</button><button class="tab" data-tab="build" aria-pressed="false">Build</button></nav>
- <a class="order-studio-link" href="./order/">Order a Lil Bot</a><a class="source-link" href="https://github.com/thinking0things/duckbert" target="_blank" rel="noreferrer">Original project <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19H5V5h14v4M14 13h6v7h-7v-6"/></svg></a>
- <div id="mobile-intro-slot" class="mobile-slot"></div>
-</header>
+<!-- eb:header:start -->
+<header class="eb-header masthead"><div class="eb-header-row"><a class="eb-brand" href="https://enormousbrain.com/" aria-label="Enormous Brain — Jesse Barrueta home"><span class="eb-brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="eb-wordmark"><strong>enormous brain</strong><small>Jesse Barrueta</small></span></a><div class="eb-project-context"><span class="eb-project-name">Lil Bot</span><div class="eb-robot-controls"><nav class="tabs" aria-label="Studio panels"><button class="tab active" data-tab="drive" aria-pressed="true">Play</button><button class="tab" data-tab="design" aria-pressed="false">Design</button><button class="tab" data-tab="build" aria-pressed="false">Build</button></nav><nav class="eb-local-nav" aria-label="Lil Bot navigation"><a href="https://enormousbrain.com/lil-bot/order/">Order a Lil Bot</a></nav></div></div><details class="eb-projects"><summary>Projects <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg></summary><nav aria-label="Enormous Brain projects"><a class="eb-all-projects" href="https://enormousbrain.com/#Selected-Work">All projects<small>Enormous Brain by Jesse Barrueta</small></a><a href="https://enormousbrain.com/amp-playground/">Amp Playground<small>Guitar effects &amp; plug-ins</small></a><a href="https://enormousbrain.com/vocal-playground/">Vocal Playground<small>Vocal tuning, synth &amp; vocoder</small></a><a href="https://enormousbrain.com/organism">Organism<small>Physical vocal synthesizer</small></a><a href="https://enormousbrain.com/lil-bot/" aria-current="location">Lil Bot<small>Robot studio &amp; build</small></a><a href="https://enormousbrain.com/singing-friend">Rover / Singing Friend<small>Singing robot playground</small></a><a href="https://enormousbrain.com/amps/">QUAD &amp; amp concepts<small>Hardware concepts &amp; interest list</small></a><a href="https://enormousbrain.com/#Contact">Say hello</a></nav></details></div><div id="mobile-intro-slot" class="mobile-slot"></div></header>
+<!-- eb:header:end -->
 <main class="studio">
 <aside class="sidebar">
  <div class="intro"><span class="eyebrow">SIX SERVOS. A LITTLE SOUL.</span><h1>Small robot.<br>Big character<span>.</span></h1><p>Lil Bot is a small walking robot. Build your own or request a hand-built one.</p></div>
@@ -57,7 +54,7 @@
   </div>
   <p class="field-label">A little expression</p><div class="mood-grid"><button data-mood="curious" class="selected" aria-pressed="true"><span class="eye-preview curious">••</span>Curious</button><button data-mood="happy" aria-pressed="false"><span class="eye-preview">⌒⌒</span>Happy</button><button data-mood="sleepy" aria-pressed="false"><span class="eye-preview">––</span>Sleepy</button></div>
   <div class="detail-card"><span class="detail-kicker">THE RADIO EDITION</span><p>Soft cream. Ribbed side panels. An orange dial cap. A suspicious amount of ambition.</p><span class="muted">The screen dial previews personality. The physical cap is still decorative; eyebrows also work on a monochrome OLED.</span></div>
-  <a class="amp-inspiration" href="./amps/"><img src="./assets/amp-family.webp" width="1536" height="1024" alt="The cream and orange QUAD, DUO, and SUB amp concepts" loading="lazy"><span class="detail-kicker">THE FAMILY RESEMBLANCE</span><strong>It started with the amps.</strong><span>Meet the collection that inspired Lil Bot’s look.</span><b>Explore the amp concepts</b></a>
+  <a class="amp-inspiration" href="https://enormousbrain.com/amps/"><img src="/lil-bot/assets/amp-family.webp" width="1536" height="1024" alt="The cream and orange QUAD, DUO, and SUB amp concepts" loading="lazy"><span class="detail-kicker">THE FAMILY RESEMBLANCE</span><strong>It started with the amps.</strong><span>Meet the collection that inspired Lil Bot’s look.</span><b>Explore the amp concepts</b></a>
  </section>
  <section class="panel" id="panel-build" aria-label="Build files" hidden>
   <div class="section-label"><h2>From screen to workbench</h2></div>
@@ -69,8 +66,8 @@
   <p class="cad-handoff">When the fresh batch lands, you’ll be able to grab ready-to-slice 3MF/STL plates alongside the native .sc project for <a href="https://solidcraft.io/" target="_blank" rel="noreferrer">SolidCraft</a>.</p>
   <a class="secondary-button" href="https://github.com/thinking0things/duckbert/tree/main/print" target="_blank" rel="noreferrer">Original Duckbert build files</a>
  </section>
- <a class="order-invite" href="./order/"><strong>Want one on your desk?</strong><span>A small, hand-built, numbered edition.</span><b>Order a Lil Bot</b></a>
- <a class="amp-family-link" href="./amps/">Meet the amp family</a>
+ <a class="order-invite" href="https://enormousbrain.com/lil-bot/order/"><strong>Want one on your desk?</strong><span>A small, hand-built, numbered edition.</span><b>Order a Lil Bot</b></a>
+ <a class="amp-family-link" href="https://enormousbrain.com/amps/">Meet the amp family</a>
  <div class="sidebar-footer"><span class="engine-mark" aria-hidden="true">μ</span><p>Real gravity. Real contacts.<br><strong id="renderer-note">MuJoCo physics · Three.js rendering</strong></p></div>
  </div>
 </aside>
@@ -88,5 +85,5 @@
 </main>
 <footer><span>LIL BOT / JESSE’S WORKBENCH</span><span>Built on the work of <a href="https://github.com/thinking0things/duckbert" target="_blank" rel="noreferrer">thinking0things</a></span></footer>
 <dialog id="model-dialog" aria-labelledby="model-dialog-title"><form method="dialog"><button class="close-dialog" aria-label="Close details">×</button></form><span class="eyebrow">WHAT THE MODEL TELLS US</span><h2 id="model-dialog-title">Radio / 02 with full MuJoCo physics.</h2><div id="mobile-metrics-slot" class="mobile-slot"></div><p>The simulation runs all six SG90 joints, gravity, inertia, and ground contact directly on the updated Radio / 02 CAD geometry exported from SolidCraft.</p><p>Link masses use SolidCraft-measured PLA volumes (1240 kg/m³) plus real electronics weights, and the feet use curved lateral R80 cradle mesh collision soles paired with a tuned periodic walking gait.</p><p>Next on the bench: finalize internal clearances and fastener bosses, run physical test prints, assemble the six-servo chassis, and calibrate the real walking controller before reopening downloadable print files.</p></dialog>
-<script type="module" src="./ui.js"></script><script type="module" src="./startup.js"></script>
+<script type="module" src="/lil-bot/ui.js"></script><script type="module" src="/lil-bot/startup.js"></script>
 </body></html>

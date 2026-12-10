@@ -21,5 +21,70 @@
     "api/quad-interest.js": {
       "maxDuration": 30
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/amp-playground/downloads/:path*",
+      "destination": "/amps/plugin-alpha/:path*"
+    },
+    {
+      "source": "/amp-playground/:path*",
+      "destination": "/amps/playground/:path*"
+    },
+    {
+      "source": "/vocal-playground/:path*",
+      "destination": "/amps/vocals/:path*"
+    },
+    {
+      "source": "/lil-bot/:path*",
+      "destination": "/:path*"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/amps/playground",
+      "destination": "https://enormousbrain.com/amp-playground/",
+      "permanent": true
+    },
+    {
+      "source": "/amps/playground/",
+      "destination": "https://enormousbrain.com/amp-playground/",
+      "permanent": true
+    },
+    {
+      "source": "/amps/playground/index.html",
+      "destination": "https://enormousbrain.com/amp-playground/",
+      "permanent": true
+    },
+    {
+      "source": "/amps/plugin-alpha",
+      "destination": "https://enormousbrain.com/amp-playground/downloads/",
+      "permanent": true
+    },
+    {
+      "source": "/amps/plugin-alpha/",
+      "destination": "https://enormousbrain.com/amp-playground/downloads/",
+      "permanent": true
+    },
+    {
+      "source": "/amps/plugin-alpha/index.html",
+      "destination": "https://enormousbrain.com/amp-playground/downloads/",
+      "permanent": true
+    },
+    {
+      "source": "/amps/vocals",
+      "destination": "https://enormousbrain.com/vocal-playground/",
+      "permanent": true
+    },
+    {
+      "source": "/amps/vocals/",
+      "destination": "https://enormousbrain.com/vocal-playground/",
+      "permanent": true
+    },
+    {
+      "source": "/amps/vocals/index.html",
+      "destination": "https://enormousbrain.com/vocal-playground/",
+      "permanent": true
+    }
+  ]
 }

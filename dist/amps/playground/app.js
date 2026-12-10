@@ -819,7 +819,7 @@ async function boot() {
   } catch (error) {
     $('scene-loading').hidden = true;
     const image = document.createElement('img');
-    image.src = '../../assets/amp-family.webp';
+    image.src = new URL('../../assets/amp-family.webp', import.meta.url).href;
     image.alt = 'QUAD, DUO, and SUB amp concepts. Sound controls are available beside this illustration.';
     image.style.cssText = 'width:100%;height:100%;object-fit:contain';
     $('amp-viewport').replaceChildren(image);

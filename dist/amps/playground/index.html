@@ -6,17 +6,15 @@
   <meta name="description" content="Play a guitar stem from Weird &amp; Pretty by Jesse from the Future. Turn guitar into synth tones, blend effects, and cue your next sound with QUAD.">
   <meta name="theme-color" content="#f6f5f0">
   <title>Amp Playground — Enormous Brain</title>
-  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css">
-  <script type="importmap">{"imports":{"three":"../../vendor/three/three.module.js"}}</script>
-</head>
+  <link rel="icon" href="/lil-bot/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/lil-bot/amps/playground/style.css">
+  <script type="importmap">{"imports":{"three":"/lil-bot/vendor/three/three.module.js"}}</script>
+<link rel="stylesheet" href="/lil-bot/shared/eb-brand.css?v=1"><script defer src="/lil-bot/shared/eb-brand.js?v=1"></script><link rel="canonical" href="https://enormousbrain.com/amp-playground/"></head>
 <body>
   <a class="skip-link" href="#controls">Skip to sound controls</a>
-  <header class="masthead">
-    <a class="brand" href="../" aria-label="Amp collection"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>amp studio<small>ENORMOUS BRAIN</small></span></a>
-    <div class="header-title">A LITTLE VOLUME. A LOT OF CHARACTER.</div>
-    <nav aria-label="Project navigation"><a class="collection-link" href="../">The collection</a><a class="plugin-alpha-link" href="../plugin-alpha/#downloads" title="Alpha / pre-release native plug-ins">Download VST / AU</a></nav>
-  </header>
+  <!-- eb:header:start -->
+<header class="eb-header "><div class="eb-header-row"><a class="eb-brand" href="https://enormousbrain.com/" aria-label="Enormous Brain — Jesse Barrueta home"><span class="eb-brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="eb-wordmark"><strong>enormous brain</strong><small>Jesse Barrueta</small></span></a><div class="eb-project-context"><span class="eb-project-name">Amp Playground</span><nav class="eb-local-nav" aria-label="Amp Playground navigation"><a href="https://enormousbrain.com/amp-playground/downloads/">Plug-in downloads</a><a href="https://enormousbrain.com/amps/">Amp concepts</a></nav></div><details class="eb-projects"><summary>Projects <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg></summary><nav aria-label="Enormous Brain projects"><a class="eb-all-projects" href="https://enormousbrain.com/#Selected-Work">All projects<small>Enormous Brain by Jesse Barrueta</small></a><a href="https://enormousbrain.com/amp-playground/" aria-current="location">Amp Playground<small>Guitar effects &amp; plug-ins</small></a><a href="https://enormousbrain.com/vocal-playground/">Vocal Playground<small>Vocal tuning, synth &amp; vocoder</small></a><a href="https://enormousbrain.com/organism">Organism<small>Physical vocal synthesizer</small></a><a href="https://enormousbrain.com/lil-bot/">Lil Bot<small>Robot studio &amp; build</small></a><a href="https://enormousbrain.com/singing-friend">Rover / Singing Friend<small>Singing robot playground</small></a><a href="https://enormousbrain.com/amps/">QUAD &amp; amp concepts<small>Hardware concepts &amp; interest list</small></a><a href="https://enormousbrain.com/#Contact">Say hello</a></nav></details></div></header>
+<!-- eb:header:end -->
 
   <main class="studio-layout">
     <aside class="controls" id="controls" tabindex="-1">
@@ -213,7 +211,7 @@
           <button class="loop-choice" id="demo-loop" aria-pressed="false"><span class="record-icon" aria-hidden="true"><i></i></span><span><strong>Workshop riff</strong><small>Synthesized demo · 92 BPM · 4 bars</small></span><span class="choice-check" aria-hidden="true">✓</span></button>
           <div class="import-card"><h3>Bring your own riff</h3><p>Open a dry guitar loop and give it a new personality. Audio stays on your device.</p><label class="file-button" for="audio-file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 15v5h14v-5"/></svg>Choose an audio file</label><input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" class="visually-hidden"><small>WAV, MP3, or another supported audio file.<br>Up to 30 MB / 2 minutes.</small></div>
           <div class="local-tempo" id="local-tempo" hidden><label for="tempo">Loop tempo <span>BPM</span></label><input id="tempo" type="number" min="40" max="240" step="1" inputmode="numeric" placeholder="e.g. 92" aria-describedby="tempo-help"><p id="tempo-help">BPM sets echo timing and optional bar sync, without changing playback speed. Enable “On the next bar” in Tone or Camera to sync presets. Use a seamless 4/4 loop that begins on beat one.</p></div>
-          <details class="about"><summary>About the experiment</summary><p>QUAD is an amp concept from Jesse’s workbench. This playground uses browser effects to explore its controls; the physical amp is still in development.</p><p>The orange slider blends two independent effect chains. Clean comparison keeps the loop in the same place. The big knob controls the volume.</p><a href="../">Meet QUAD, DUO, and SUB</a></details>
+          <details class="about"><summary>About the experiment</summary><p>QUAD is an amp concept from Jesse’s workbench. This playground uses browser effects to explore its controls; the physical amp is still in development.</p><p>The orange slider blends two independent effect chains. Clean comparison keeps the loop in the same place. The big knob controls the volume.</p><a href="https://enormousbrain.com/amps/">Meet QUAD, DUO, and SUB</a></details>
         </section>
 
         <section id="panel-camera" role="tabpanel" aria-labelledby="tab-camera" hidden>
@@ -231,7 +229,7 @@
           <p class="panel-hint">Keyboard 1–5 and the five slot buttons do the same thing. Press 0 for effects off. Face your whole palm forward in good light, raise your fingers, and let the others curl naturally. Hold steady until the indicator fills.</p>
         </section>
         <p id="app-status" class="app-status" role="status"></p>
-        <div class="control-footer"><span>MADE FOR CURIOUS HANDS.</span><a class="robot-link" href="../../">Lil Bot Studio</a></div>
+        <div class="control-footer"><span>MADE FOR CURIOUS HANDS.</span><a class="robot-link" href="https://enormousbrain.com/lil-bot/">Lil Bot Studio</a></div>
       </div>
     </aside>
 
@@ -249,7 +247,7 @@
       <p class="transport-note">Interactive concept · Browser effects<span>Space to play / pause</span></p>
     </section>
   </main>
-  <noscript><div class="noscript">Enable JavaScript to play with QUAD. <a href="../">You can still explore the amp collection.</a></div></noscript>
-  <script type="module" src="./app.js"></script>
+  <noscript><div class="noscript">Enable JavaScript to play with QUAD. <a href="https://enormousbrain.com/amps/">You can still explore the amp collection.</a></div></noscript>
+  <script type="module" src="/lil-bot/amps/playground/app.js"></script>
 </body>
 </html>
