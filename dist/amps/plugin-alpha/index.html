@@ -41,7 +41,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <div class="release-banner" role="note" aria-label="Release status">
       <span class="alpha-label">ALPHA / PRE-RELEASE</span>
-      <p><strong>0.1.0-alpha.8</strong> · An early testing build. Try it in a copy of your session.<br><strong>New in alpha.8:</strong> See incoming notes and correction targets light up on Studio’s keyboard while you play.</p>
+      <p><strong>0.1.0-alpha.9</strong> · An early testing build. Try it in a copy of your session.<br><strong>New in alpha.9:</strong> One unified <strong>Amp Playground</strong> plug-in that opens in <strong>0 ms Low Latency mode</strong> by default (compatible with Logic’s Low Latency Monitoring Mode), with an in-plug-in <strong>LIVE 0 ms / STUDIO 43 ms</strong> switch and a sandbox-safe macOS Audio Unit.</p>
     </div>
 
     <section class="hero" aria-labelledby="page-title">
@@ -62,37 +62,36 @@
 
     <section id="downloads" class="downloads section" aria-labelledby="downloads-title">
       <div class="section-heading">
-        <div><p class="eyebrow">VERSION 0.1.0-alpha.8</p><h2 id="downloads-title">Pick your platform.</h2></div>
-        <p>Every package includes <strong>Live</strong> and <strong>Studio</strong>.<br> A desktop DAW is required.</p>
+        <div><p class="eyebrow">VERSION 0.1.0-alpha.9</p><h2 id="downloads-title">Pick your platform.</h2></div>
+        <p>One unified <strong>Amp Playground</strong> plug-in with <strong>Live (0 ms)</strong> and <strong>Studio Pitch (43 ms)</strong> modes.<br> A desktop DAW is required.</p>
       </div>
-      <!-- Published alpha.8: source f7390cfbe9bb5a7de9cc4fe8a586eb07b38a2e9e; CI run 47615639841; release 470947845. All three public archives and SHA256SUMS.txt match the verified workflow packages. macOS Developer ID, Apple notarization, stapled tickets, archive round-trip, and installed AU editor checks passed. Hero is the actual Studio pitch-monitor capture from this run. -->
+      <!-- Published alpha.9 (macOS + Linux): source 7222dc44eb83a4459041db4e0e57500589f705b6; CI run 48718504383; hosted on enormousbrain/audio-releases. macOS Developer ID, Apple notarization, stapled tickets, sandboxSafe AU, archive round-trip, and installed AU editor checks passed. -->
       <div class="download-grid">
         <article class="download-card" aria-labelledby="mac-title">
           <div class="platform-heading"><h3 id="mac-title">macOS</h3><span class="format-tag">AU + VST3</span></div>
           <p>macOS 11 or later. Universal build for Apple silicon and Intel; use the Audio Unit in Logic.</p>
-          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.8/Amp_Playground_0.1.0-alpha.8_macOS.zip">Download for macOS</a>
-          <p><strong>Signed with Developer ID. Notarized by Apple.</strong> Logic may still ask to change its Audio Unit sandbox settings. <a href="#mac-security">Read the Mac installation notes.</a></p>
+          <a class="button download-button" href="https://github.com/enormousbrain/audio-releases/releases/download/amp-playground-v0.1.0-alpha.9/Amp_Playground_0.1.0-alpha.9_macOS.zip">Download for macOS</a>
+          <p><strong>Signed with Developer ID. Notarized by Apple. Sandbox-safe for Logic Pro.</strong> Running <code>install-macos.sh</code> automatically archives older Live/Studio copies. <a href="#mac-security">Read the Mac installation notes.</a></p>
           <a class="install-link" href="#install-macos">macOS installation</a>
         </article>
         <article class="download-card" aria-labelledby="windows-title">
-          <div class="platform-heading"><h3 id="windows-title">Windows</h3><span class="format-tag">VST3</span></div>
-          <p>Windows 10 version 1607 or later. 64-bit x64 build for VST3-compatible DAWs.</p>
+          <div class="platform-heading"><h3 id="windows-title">Windows</h3><span class="format-tag">VST3 · alpha.8</span></div>
+          <p>Windows 10 version 1607 or later. 64-bit x64 build for VST3-compatible DAWs (alpha.9 Windows build coming soon).</p>
           <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.8/Amp_Playground_0.1.0-alpha.8_Windows.zip">Download for Windows</a>
           <a class="install-link" href="#install-windows">Windows installation</a>
         </article>
         <article class="download-card" aria-labelledby="linux-title">
           <div class="platform-heading"><h3 id="linux-title">Linux</h3><span class="format-tag">VST3</span></div>
           <p>64-bit x64 build with an Ubuntu 24.04 baseline. Check the runtime requirements below.</p>
-          <a class="button download-button" href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.8/Amp_Playground_0.1.0-alpha.8_Linux.zip">Download for Linux</a>
+          <a class="button download-button" href="https://github.com/enormousbrain/audio-releases/releases/download/amp-playground-v0.1.0-alpha.9/Amp_Playground_0.1.0-alpha.9_Linux.zip">Download for Linux</a>
           <a class="install-link" href="#install-linux">Linux installation</a>
         </article>
       </div>
       <div class="download-meta">
-        <p>Signed and notarized for macOS. Windows builds are unsigned. All platforms remain alpha / pre-release.</p>
+        <p>Signed, notarized, and sandbox-safe for macOS. Windows builds are unsigned. All platforms remain alpha / pre-release.</p>
         <nav aria-label="Release resources">
-          <a href="https://github.com/jessebarrueta/lil-bot/releases/tag/amp-playground-v0.1.0-alpha.8">Release notes</a>
-          <a href="https://github.com/jessebarrueta/lil-bot/releases/download/amp-playground-v0.1.0-alpha.8/SHA256SUMS.txt">SHA-256 checksums</a>
-          <a href="https://github.com/jessebarrueta/lil-bot/tree/amp-playground-v0.1.0-alpha.8/native/amp-playground">Source code</a>
+          <a href="https://github.com/enormousbrain/audio-releases/releases/tag/amp-playground-v0.1.0-alpha.9">Release notes</a>
+          <a href="https://github.com/enormousbrain/audio-releases/releases/download/amp-playground-v0.1.0-alpha.9/SHA256SUMS.txt">SHA-256 checksums</a>
         </nav>
       </div>
     </section>
@@ -195,8 +194,8 @@
         <article id="install-macos" class="install-panel" aria-labelledby="mac-install-title">
           <h3 id="mac-install-title">macOS / Logic</h3>
           <ol>
-            <li>Open a Terminal in the extracted package folder and run <code>bash install-macos.sh</code>. The included script checks bundle integrity, installs both formats into your account, and backs up existing copies.</li>
-            <li>Reopen Logic. On an audio track, choose <strong>Audio FX · Audio Units · Enormous Brain</strong>, then <strong>Amp Playground Live</strong> or <strong>Amp Playground Studio</strong>. Choose Studio for pitch correction.</li>
+            <li>Open a Terminal in the extracted package folder and run <code>bash install-macos.sh</code>. The script checks bundle integrity, automatically archives any older <code>Amp Playground Live</code> / <code>Studio</code> copies, and installs the unified <strong>Amp Playground</strong> AU and VST3.</li>
+            <li>Reopen Logic. On an audio track, choose <strong>Audio FX · Audio Units · Enormous Brain · Amp Playground</strong>. It opens in <strong>LIVE 0 ms</strong> mode (compatible with Logic’s Low Latency Monitoring Mode); click the top-bar badge to switch to <strong>STUDIO 43 ms</strong> whenever you want pitch transposition or correction.</li>
             <li>For other DAWs, rescan VST3 plug-ins if needed. Begin with a dry guitar recording or your audio interface’s monitored input.</li>
           </ol>
           <details><summary>Install manually</summary><p>Copy the complete <code>.component</code> bundles from <code>Audio_Units</code> to <code>~/Library/Audio/Plug-Ins/Components/</code>. Copy the <code>.vst3</code> bundles from <code>VST3</code> to <code>~/Library/Audio/Plug-Ins/VST3/</code>. Create the destination folders if needed.</p></details>
@@ -234,6 +233,6 @@
     </section>
   </main>
 
-  <footer class="wrap"><span>ENORMOUS BRAIN / AMP PLAYGROUND<br> <small>0.1.0-alpha.8 · ALPHA / PRE-RELEASE</small></span><nav aria-label="Footer navigation"><a href="https://enormousbrain.com/amp-playground/">Back to the playground</a><a href="https://enormousbrain.com/amps/">The amp collection</a></nav></footer>
+  <footer class="wrap"><span>ENORMOUS BRAIN / AMP PLAYGROUND<br> <small>0.1.0-alpha.9 · ALPHA / PRE-RELEASE</small></span><nav aria-label="Footer navigation"><a href="https://enormousbrain.com/amp-playground/">Back to the playground</a><a href="https://enormousbrain.com/amps/">The amp collection</a></nav></footer>
 </body>
 </html>
