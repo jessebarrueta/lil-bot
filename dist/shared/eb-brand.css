@@ -1,4 +1,4 @@
-/* Enormous Brain masthead v1. Source: enormousbrain/css/eb-brand.css.
+/* Enormous Brain masthead v2. Source: enormousbrain/css/eb-brand.css.
    Keep project copies identical. All selectors are scoped to the masthead. */
 .eb-header {
   --eb-paper: #f6f5f0;
@@ -29,9 +29,8 @@
 .eb-header a { color: var(--eb-ink); text-decoration: none; }
 .eb-header a:focus-visible, .eb-header summary:focus-visible { outline: 3px solid var(--eb-orange); outline-offset: 4px; }
 .eb-header .eb-brand { display: inline-flex; align-items: center; gap: 12px; flex: 0 0 auto; min-height: 48px; text-align: left; text-decoration: none; }
-.eb-header .eb-brand-mark { display: grid; grid-template-columns: repeat(2, 8px); gap: 4px; padding: 11px; border: 1px solid var(--eb-line); border-radius: 12px; background: var(--eb-panel); }
-.eb-header .eb-brand-mark i { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--eb-ink); }
-.eb-header .eb-brand-mark i:last-child { background: var(--eb-orange); }
+.eb-header .eb-brand-mark { display: block; flex: 0 0 auto; width: 42px; height: 42px; border-radius: 9px; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%201024%201024%22%3E%3Crect%20width%3D%221024%22%20height%3D%221024%22%20rx%3D%22216%22%20fill%3D%22%23f2ecdd%22%2F%3E%3Crect%20x%3D%22135%22%20y%3D%22226%22%20width%3D%22755%22%20height%3D%22573%22%20rx%3D%22185%22%20fill%3D%22%23252c29%22%2F%3E%3Crect%20x%3D%22317%22%20y%3D%22408%22%20width%3D%22131%22%20height%3D%22209%22%20rx%3D%2254%22%20fill%3D%22%23efeadd%22%2F%3E%3Crect%20x%3D%22577%22%20y%3D%22408%22%20width%3D%22131%22%20height%3D%22209%22%20rx%3D%2254%22%20fill%3D%22%23efeadd%22%2F%3E%3Crect%20x%3D%22421%22%20y%3D%22148%22%20width%3D%22183%22%20height%3D%22118%22%20rx%3D%2227%22%20fill%3D%22%23ec5935%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat; }
+.eb-header .eb-brand-mark i { display: none; } /* Legacy markup compatibility */
 .eb-header .eb-wordmark { display: flex; flex-direction: column; gap: 3px; }
 .eb-header .eb-wordmark strong { color: var(--eb-ink); font-size: 1.35rem; font-weight: 750; letter-spacing: -.055em; line-height: 1.15; text-transform: none; }
 .eb-header .eb-wordmark small { display: block; margin: 0; color: var(--eb-muted); font-size: .75rem; font-weight: 500; letter-spacing: .12em; line-height: 1.4; text-transform: uppercase; }
@@ -70,7 +69,7 @@
   .eb-header, .studio-page .masthead.eb-header { padding: 10px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); padding-top: max(10px, env(safe-area-inset-top)); min-height: 0; }
   .eb-header .eb-header-row { flex-wrap: wrap; gap: 4px 10px; }
   .eb-header .eb-brand { gap: 9px; min-height: 44px; }
-  .eb-header .eb-brand-mark { padding: 8px; border-radius: 10px; }
+  .eb-header .eb-brand-mark { width: 36px; height: 36px; border-radius: 8px; }
   .eb-header .eb-wordmark strong { font-size: 1.2rem; }
   .eb-header .eb-wordmark small { font-size: .75rem; letter-spacing: .09em; }
   .eb-header .eb-projects { margin-left: auto; }
