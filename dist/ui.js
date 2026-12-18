@@ -10,7 +10,7 @@ dialPlay.addEventListener('click',()=>{
  dialPlay.hidden=true;
  dialVideo.controls=true;
  dialVideo.focus({preventScroll:true});
- dialVideo.scrollIntoView({block:'nearest'});
+ dialVideo.scrollIntoView({block:'center'});
  dialVideo.play().catch(()=>{
   dialVideo.controls=false;
   dialPlay.hidden=false;
