@@ -3,19 +3,20 @@ const sidebarScroll=document.querySelector('.sidebar-scroll');
 const dialVideo=document.getElementById('dial-video');
 const dialPlay=document.getElementById('dial-play');
 
-// Keep the poster clear until the first play, then use the native player.
-dialVideo.controls=false;
-dialPlay.hidden=false;
+// The whole frame remains a keyboard-accessible pause target during playback.
+function syncDialPlay(){
+ const playing=!dialVideo.paused&&!dialVideo.ended&&!dialVideo.error;
+ dialPlay.classList.toggle('is-playing',playing);
+ dialPlay.setAttribute('aria-label',(playing?'Pause':'Play')+' Lil Bot’s disposition dial video');
+}
+for(const event of ['play','pause','ended','error'])dialVideo.addEventListener(event,syncDialPlay);
 dialPlay.addEventListener('click',()=>{
- dialPlay.hidden=true;
- dialVideo.controls=true;
- dialVideo.focus({preventScroll:true});
+ if(!dialVideo.paused){
+  dialVideo.pause();
+  return;
+ }
  dialVideo.scrollIntoView({block:'center'});
- dialVideo.play().catch(()=>{
-  dialVideo.controls=false;
-  dialPlay.hidden=false;
-  dialPlay.focus({preventScroll:true});
- });
+ dialVideo.play().catch(syncDialPlay);
 });
 
 for(const tab of tabs)tab.addEventListener('click',()=>{

@@ -36,6 +36,7 @@
 <main class="studio">
 <aside class="sidebar">
  <div class="intro"><span class="eyebrow">SIX SERVOS. A LITTLE SOUL.</span><h1>Small robot.<br>Big character<span>.</span></h1><p>Lil Bot is a small walking robot. Build your own or request a hand-built one.</p></div>
+ <div id="mobile-drive-slot" class="mobile-slot" aria-label="Robot driving controls"></div>
  <div id="mobile-tabs-slot" class="mobile-slot"></div>
  <div class="sidebar-scroll">
  <section class="panel" id="panel-drive" aria-label="Play controls">
@@ -66,10 +67,9 @@
    <div class="dial-stops"><button type="button" data-mischief="0" aria-label="Turn dial to love">LOVE</button><button type="button" data-mischief="100" aria-label="Turn dial to evil">EVIL</button></div>
    <p id="dial-help">Slide to turn the knob. Radio eyes get the attitude.</p>
    <div class="dial-film">
-    <video id="dial-video" controls playsinline preload="none" src="/lil-bot/assets/lil-bot-evil-mode.mp4" poster="/lil-bot/assets/lil-bot-evil-mode.webp" aria-label="Lil Bot’s dial turns, its eyes turn red and the studio lights dim."></video>
-    <button type="button" id="dial-play" aria-label="Play Lil Bot’s disposition dial video, 10 seconds" hidden>
+    <video id="dial-video" width="854" height="480" playsinline preload="none" src="/lil-bot/assets/lil-bot-evil-mode.mp4" poster="/lil-bot/assets/lil-bot-evil-mode.webp" aria-label="Lil Bot’s dial turns, its eyes turn red and the studio lights dim."></video>
+    <button type="button" id="dial-play" aria-controls="dial-video" aria-label="Play Lil Bot’s disposition dial video">
      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5 18 12 9 17.5Z"/></svg>
-     <span>0:10</span>
     </button>
    </div>
   </div>
@@ -111,7 +111,6 @@
  <div class="telemetry" aria-label="Live simulation measurements"><div><span>Elapsed</span><strong id="time">0.0 <small>s</small></strong></div><div><span>Displacement</span><strong id="distance">0.0 <small>cm</small></strong></div><div><span>Speed</span><strong id="velocity">0.0 <small>cm/s</small></strong></div><div class="contact-metric"><span>Foot contact</span><strong id="contact">—</strong><div class="foot-indicators"><i id="foot-left">L</i><i id="foot-right">R</i></div></div></div>
  <div class="model-note"><span>MODEL NOTE</span><p>Full MuJoCo physics &amp; visual swap: compact Radio / 02 shell, bird-leg 6-servo drivetrain, SolidCraft masses, and lateral R80 cradle soles.</p><button id="about-model">Simulation details</button></div>
 </section>
-<div id="mobile-drive-slot" class="mobile-slot" aria-label="Robot driving controls"></div>
 </main>
 <footer><span>LIL BOT / JESSE’S WORKBENCH</span><span>Built on the work of <a href="https://github.com/thinking0things/duckbert" target="_blank" rel="noreferrer">thinking0things</a></span></footer>
 <dialog id="model-dialog" aria-labelledby="model-dialog-title"><form method="dialog"><button class="close-dialog" aria-label="Close details">×</button></form><span class="eyebrow">WHAT THE MODEL TELLS US</span><h2 id="model-dialog-title">Radio / 02 with full MuJoCo physics.</h2><div id="mobile-metrics-slot" class="mobile-slot"></div><p>The simulation runs all six SG90 joints, gravity, inertia, and ground contact directly on the updated Radio / 02 CAD geometry exported from SolidCraft.</p><p>Link masses use SolidCraft-measured PLA volumes (1240 kg/m³) plus real electronics weights, and the feet use curved lateral R80 cradle mesh collision soles paired with a tuned periodic walking gait.</p><p>Next on the bench: finalize internal clearances and fastener bosses, run physical test prints, assemble the six-servo chassis, and calibrate the real walking controller before reopening downloadable print files.</p></dialog>
