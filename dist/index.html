@@ -65,6 +65,13 @@
    <input id="mischief" type="range" min="0" max="100" step="1" value="0" aria-valuetext="Sweetheart, 0% evil" aria-describedby="dial-help">
    <div class="dial-stops"><button type="button" data-mischief="0" aria-label="Turn dial to love">LOVE</button><button type="button" data-mischief="100" aria-label="Turn dial to evil">EVIL</button></div>
    <p id="dial-help">Slide to turn the knob. Radio eyes get the attitude.</p>
+   <div class="dial-film">
+    <video id="dial-video" controls playsinline preload="none" src="/lil-bot/assets/lil-bot-evil-mode.mp4" poster="/lil-bot/assets/lil-bot-evil-mode.webp" aria-label="Lil Bot’s dial turns, its eyes turn red and the studio lights dim."></video>
+    <button type="button" id="dial-play" aria-label="Play Lil Bot’s disposition dial video, 10 seconds" hidden>
+     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5 18 12 9 17.5Z"/></svg>
+     <span>0:10</span>
+    </button>
+   </div>
   </div>
   <p class="field-label">Edition</p><div class="segmented wide"><button data-edition="radio" class="selected" aria-pressed="true">Radio / 02</button><button data-edition="original" aria-pressed="false">Minimal</button></div>
   <p class="field-label">Colorway <span id="palette-label">Warm signal</span></p>

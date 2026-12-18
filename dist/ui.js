@@ -1,6 +1,25 @@
 const tabs=[...document.querySelectorAll('[data-tab]')];
 const sidebarScroll=document.querySelector('.sidebar-scroll');
+const dialVideo=document.getElementById('dial-video');
+const dialPlay=document.getElementById('dial-play');
+
+// Keep the poster clear until the first play, then use the native player.
+dialVideo.controls=false;
+dialPlay.hidden=false;
+dialPlay.addEventListener('click',()=>{
+ dialPlay.hidden=true;
+ dialVideo.controls=true;
+ dialVideo.focus({preventScroll:true});
+ dialVideo.scrollIntoView({block:'nearest'});
+ dialVideo.play().catch(()=>{
+  dialVideo.controls=false;
+  dialPlay.hidden=false;
+  dialPlay.focus({preventScroll:true});
+ });
+});
+
 for(const tab of tabs)tab.addEventListener('click',()=>{
+ if(tab.dataset.tab!=='design')dialVideo.pause();
  for(const item of tabs){const selected=item===tab;item.classList.toggle('active',selected);item.setAttribute('aria-pressed',String(selected));document.getElementById('panel-'+item.dataset.tab).hidden=!selected;}
  sidebarScroll.scrollTop=0;
 });

@@ -22,6 +22,13 @@
 .dial-stops button:first-child{color:#3b7467}
 .dial-stops button:hover{text-decoration:underline;text-underline-offset:4px}
 #dial-help{font-size:13px;line-height:1.4;margin:0;color:#6e7664}
+.dial-film{position:relative;margin-top:14px;border-radius:10px;background:#151515}
+#dial-video{display:block;width:100%;aspect-ratio:854/480;border-radius:inherit}
+#dial-play{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:space-between;padding:12px;border-radius:inherit;background:linear-gradient(transparent 58%,#0007);color:#fff}
+#dial-play svg{width:34px;height:34px;padding:5px;background:#e85e39;border-radius:50%;fill:currentColor;stroke-linejoin:round}
+#dial-play:hover svg,#dial-play:focus-visible svg{background:#c04525}
+#dial-play span{padding:3px 6px;border-radius:6px;background:#0009;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+#dial-video:focus-visible{outline:3px solid #ec673f;outline-offset:4px}
 .cad-handoff{font-size:13px;line-height:1.65;color:#66705f;margin:12px 0 20px}.cad-handoff a{text-decoration:underline;text-underline-offset:3px}button.primary-button,button.secondary-button{width:100%}.primary-button.is-disabled,.secondary-button.is-disabled{cursor:not-allowed;opacity:.58;box-shadow:none;pointer-events:none}.primary-button.is-disabled{background:#bcc0b4;color:#4f564a}.secondary-button.is-disabled{background:#f1f2ea;color:#7c8474}.amp-family-link{display:flex;align-items:center;min-height:44px;margin-top:8px;font-size:14px;font-weight:600;color:#69735f}.amp-family-link:hover{text-decoration:underline;text-underline-offset:4px}
 .amp-inspiration{display:flex;flex-direction:column;gap:9px;margin-top:26px;padding-top:20px;border-top:1px solid #dcded5}.amp-inspiration img{display:block;width:100%;height:auto;border-radius:8px;margin-bottom:5px}.amp-inspiration strong{font-size:17px;font-weight:650}.amp-inspiration>span:not(.detail-kicker){font-size:14px;line-height:1.6;color:#66705f}.amp-inspiration b{font-size:14px;color:#b64222;font-weight:650;min-height:44px;display:flex;align-items:center}.amp-inspiration:hover b{text-decoration:underline;text-underline-offset:4px}
 .mobile-slot,.touch-icon{display:none}
