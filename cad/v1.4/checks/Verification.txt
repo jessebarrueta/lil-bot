@@ -1,27 +1,13 @@
-Lil-Bot-v1.4-Fit-Test.3mf plate extents [72.6 46.3 13.2] mm
-Frame [34.2 46.3 13.2] mm 7853.18 mm^3
-Drawer [29.  43.9 10.2] mm 3937.22 mm^3
-Pass: STL and 3MF meshes, layout, 2 independent solids, STEP readback, closed fit.
-Lil-Bot-v1.4-Side-Drawer.3mf plate extents [ 81.   136.95  13.2 ] mm
-Frame [81.  64.  13.2] mm 25589.62 mm^3
-Drawer [65.  59.9 10.2] mm 10627.05 mm^3
-Pass: STL and 3MF meshes, layout, 2 independent solids, STEP readback, closed fit.
-Optional hollow sizing gauge 52 x 42 x 8 mm, 2912.25 mm^3. Mesh pass.
-Full-Drawer.stl | 51 layers, all occupied with closed contours at 0.2 mm
-Full-Frame.stl | 66 layers, all occupied with closed contours at 0.2 mm
-Optional-Gauge.stl | 40 layers, all occupied with closed contours at 0.2 mm
-Test-Drawer.stl | 51 layers, all occupied with closed contours at 0.2 mm
-Test-Frame.stl | 66 layers, all occupied with closed contours at 0.2 mm
-Test | centered & +/-0.39 side slide pass, hard stop and catch pass
-  Side allowance 0.40 per side. Lift 0.60. Take-up 0.50. Nominal engagement 1.20.
-  At 2 mm pad travel, estimated tooth movement 1.67 mm (beam approximation).
-Full | centered & +/-0.39 side slide pass, hard stop and catch pass
-  Side allowance 0.40 per side. Lift 0.60. Take-up 0.50. Nominal engagement 1.20.
-  At 2 mm pad travel, estimated tooth movement 1.67 mm (beam approximation).
-  52 x 42 x 8 mm unpowered gauge volume clears. No connector or wiring assigned.
-  All 8 fastener paths are open.
-v1.3 | original floor and hip countersinks, bolt columns and rear cable pass-through match.
-  Neutral assembly | frame and full extraction envelope clear 30 other reference solids.
-  Excludes original cell placeholder and cassette, wiring, unmodeled screws and active motion.
-Closed frame and sliding envelope checked against 38 surrounding parts.
-Installed STEP readback: 40 valid solids. No battery, leads, small hardware or shoe keys.
+Radio / 02 | verified all 20 SHA-256 entries. Separated 36 solids.
+Lil-Bot-v1.4-Fit-Test.3mf [106.9   77.85   9.  ] mm | 3 object(s). Strict 3MF, flat placement, volume, closed contours pass.
+R02-Ankle-Fit.3mf [49.5 19.5  4.2] mm | 2 object(s). Strict 3MF, flat placement, volume, closed contours pass.
+R02-SG90-Gauge.3mf [36.  20.   2.4] mm | 1 object(s). Strict 3MF, flat placement, volume, closed contours pass.
+Lil-Bot-v1.4-Side-Drawer.3mf [147.  135.   34.5] mm | 3 object(s). Strict 3MF, flat placement, volume, closed contours pass.
+Individually verified 25 single-component meshes including 19 robot parts.
+Total nominal printed solid volume for the 19 robot parts 141.46 cc.
+Assembly positions verified in viewing 3MF. Do not slice the assembly view.
+Neutral 304 pairs, 32 narrow-phase checks, 0 volumetric clashes above 0.001 cubic mm.
+Extraction 84 pairs, 15 narrow-phase checks, 0 volumetric clashes above 0.001 cubic mm.
+Ankle 1 pairs, 1 narrow-phase checks, 0 volumetric clashes above 0.001 cubic mm.
+Catch clears at 0.48 mm pull, catches by 0.55 mm, stops at 0.05 mm past home. Force and release remain physical tests.
+The test pieces share the closed drawer and insertion path. Neutral checks exclude screws, live wiring, non-print hardware details, and moving legs.

@@ -1,0 +1,16 @@
+A,B,intersection_mm3
+RailSweep,01-Shell,0.0
+RailSweep,07-LowerTub,0.0
+RailSweep,Test-Tub,0.0
+RailSweep,Test-Lintel,0.0
+GripSweep,01-Shell,0.0
+GripSweep,07-LowerTub,0.0
+GripSweep,Test-Tub,0.0
+GripSweep,Test-Lintel,0.0
+GaugeSweep,01-Shell,0.0
+GaugeSweep,07-LowerTub,0.0
+GaugeSweep,Test-Tub,0.0
+GaugeSweep,Test-Lintel,0.0
+09-Drawer,Test-Tub,0.0
+09-Drawer,Test-Lintel,0.0
+Test-Gauge,09-Drawer,0.0

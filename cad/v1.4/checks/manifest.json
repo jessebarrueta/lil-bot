@@ -1,0 +1,487 @@
+{
+  "source_commit": "4cc4908933209cf8965cbe1d41b400e90d966142",
+  "sources": {
+    "r02_mj_foot_L.stl": {
+      "sha256": "e0af38e25fb24c01d1ce929cee721e318141d980b034803dcafb304eb9afdd38",
+      "solids": 1
+    },
+    "r02_mj_foot_R.stl": {
+      "sha256": "ae4cec9ce47033b5215296731cf3fbac75b1e82f25fafbb1aeb1b02b7e23fc45",
+      "solids": 1
+    },
+    "r02_mj_hip_L.stl": {
+      "sha256": "5f835f73cfeee46669ce910f30225d168a2fc7e1842afcd5aaad3cec9824985f",
+      "solids": 1
+    },
+    "r02_mj_hip_R.stl": {
+      "sha256": "1e716d01f92f24934f79a6776aab20689938197248e0ab924a25094a8b786419",
+      "solids": 1
+    },
+    "r02_mj_oled_screen.stl": {
+      "sha256": "568b223d8a554bde6a0b1dfb38b8751420a95807ead947431943054b006f7e5e",
+      "solids": 1
+    },
+    "r02_mj_shin_L.stl": {
+      "sha256": "a009b4be4a74c7787ab2455d4c38bc77fc84fdcea5e6273a7318b3f50da4cb0f",
+      "solids": 2
+    },
+    "r02_mj_shin_R.stl": {
+      "sha256": "1aebaae43cae9952d7e286b7c449c78910b15f4e47edaef6bfba49333029e829",
+      "solids": 2
+    },
+    "r02_mj_thigh_L.stl": {
+      "sha256": "2ae437143f87b6ede5ba0303a0eb52f9dc44190343709b1cde7a616530cc61c7",
+      "solids": 1
+    },
+    "r02_mj_thigh_R.stl": {
+      "sha256": "f10e24977ec71249eae723ad1e669021d6686e7dacf684e1523bad1ec57a02e8",
+      "solids": 1
+    },
+    "r02_mj_thigh_servos_L.stl": {
+      "sha256": "eb044a7270425cae4b20ea29e56a062c50d962c538925d4dc23c84b894e02166",
+      "solids": 2
+    },
+    "r02_mj_thigh_servos_R.stl": {
+      "sha256": "f2d2f526818429997d916f004860afb6283fbbc59c33a510eb3c956508b6828f",
+      "solids": 2
+    },
+    "r02_mj_toe_L.stl": {
+      "sha256": "af05b89adc735e175fdd8596cb23a06d56470cd2df1c405cd2fadda7c67167d9",
+      "solids": 1
+    },
+    "r02_mj_toe_R.stl": {
+      "sha256": "100858099030c8b2d2f4a811e368d9cf6b68b4e813b1476bc85ce29b689872e5",
+      "solids": 1
+    },
+    "r02_mj_torso_charcoal.stl": {
+      "sha256": "0a3a51368bbf91b571adc950640de2d1761ac208fb0263213ae8d8f0f275d137",
+      "solids": 4
+    },
+    "r02_mj_torso_cream.stl": {
+      "sha256": "308834dbdc8146096eee80df55b62115d5b6a288c98fd6021e8503751cb8a1e8",
+      "solids": 2
+    },
+    "r02_mj_torso_dial.stl": {
+      "sha256": "92ad7c1dd8cdeadabd1db5bd3baf9acf5d00225553f43a4f96a87311e63485f4",
+      "solids": 1
+    },
+    "r02_mj_torso_dial_indicator.stl": {
+      "sha256": "04f62511e126b046798b63902cf5716c9f77a7673f3fc7341ab4fa95314b895f",
+      "solids": 1
+    },
+    "r02_mj_torso_hardware.stl": {
+      "sha256": "3e6f6985c326617d5862389940f0927044d406715ba94356386ef139f06db297",
+      "solids": 8
+    },
+    "r02_mj_torso_servos.stl": {
+      "sha256": "b89b41979da029008f08c9ec766659bc246dfb9f789c4f4a23cedfe42070abc7",
+      "solids": 2
+    },
+    "r02_mj_torso_teal.stl": {
+      "sha256": "e816e3982c99e50d8167ed1c240a313ea3c5fb653e16763a9a0a82c8d8fb4614",
+      "solids": 1
+    }
+  },
+  "parts": {
+    "01-Shell": {
+      "path": "review/01-Shell.stl",
+      "dimensions": [
+        68.0,
+        66.0,
+        34.2
+      ],
+      "solid_mm3": 35580.54,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 171,
+      "sha256": "54e738d8674e0eee220365f04ab608dbd7fbd35ec24c918907be0a1371b97d3b"
+    },
+    "02-Lid": {
+      "path": "review/02-Lid.stl",
+      "dimensions": [
+        68.0,
+        66.0,
+        5.8
+      ],
+      "solid_mm3": 15346.31,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 29,
+      "sha256": "62f806bbfa184c1ce01984c93abb0611f2ea80d12b0cf7bc5311e15ba81f77c6"
+    },
+    "03-Visor": {
+      "path": "review/03-Visor.stl",
+      "dimensions": [
+        21.3,
+        45.7,
+        5.8
+      ],
+      "solid_mm3": 3470.15,
+      "rotation": [
+        "y",
+        -90
+      ],
+      "section_mm": 0.2,
+      "sections": 29,
+      "sha256": "08c3644149d44ac0a6249649235bf215baad6edd2e7bcceb6a1152eb48acc264"
+    },
+    "04-Dial": {
+      "path": "review/04-Dial.stl",
+      "dimensions": [
+        19.5,
+        19.5,
+        8.2
+      ],
+      "solid_mm3": 1760.06,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 41,
+      "sha256": "45db2573e8fad5933a370d758d6958afe6bc1632fbc839d72854d3bb17f143ef"
+    },
+    "05-Indicator": {
+      "path": "review/05-Indicator.stl",
+      "dimensions": [
+        5.2,
+        1.6,
+        1.15
+      ],
+      "solid_mm3": 8.67,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 6,
+      "sha256": "64cd1975f4cf56bf2d577632c086e6b1a364e92212cfa1703de1534a3a8f932a"
+    },
+    "06-Cheek": {
+      "path": "review/06-Cheek.stl",
+      "dimensions": [
+        2.6,
+        9.0,
+        1.3
+      ],
+      "solid_mm3": 26.51,
+      "rotation": [
+        "y",
+        -90
+      ],
+      "section_mm": 0.2,
+      "sections": 6,
+      "sha256": "8009e1ab17f0cacfbae8e52a7aec88b6f424e3cc65ceda412990f30fea7af0a4"
+    },
+    "07-LowerTub": {
+      "path": "review/07-LowerTub.stl",
+      "dimensions": [
+        68.0,
+        66.0,
+        34.5
+      ],
+      "solid_mm3": 25690.94,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 172,
+      "sha256": "823f573ba4d033fe34dabd93f60480fbd3765dcceba16e8de7d4de18412f25e5"
+    },
+    "08-Deck": {
+      "path": "review/08-Deck.stl",
+      "dimensions": [
+        51.5,
+        53.6,
+        4.2
+      ],
+      "solid_mm3": 5756.77,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 21,
+      "sha256": "ef1da9508a4ac72f926403539d5dbd65f65fb4fe02e83657b1b457ac9aca166c"
+    },
+    "09-Drawer": {
+      "path": "print/09-Drawer.stl",
+      "dimensions": [
+        41.6,
+        56.0,
+        8.8
+      ],
+      "solid_mm3": 6554.08,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 44,
+      "sha256": "7ed1cad830b7260a0009162ef4edb85f543b5c4d4dc7e9f1452805a54ecc0b8c"
+    },
+    "10-Hip-L": {
+      "path": "review/10-Hip-L.stl",
+      "dimensions": [
+        13.0,
+        25.7,
+        27.0
+      ],
+      "solid_mm3": 2773.91,
+      "rotation": [
+        "y",
+        -90
+      ],
+      "section_mm": 0.2,
+      "sections": 135,
+      "sha256": "dc1f6bd469961291c0138b9ea43d2b59772fc9cff85b17c2b13268f7e35e800b"
+    },
+    "11-Thigh-L": {
+      "path": "review/11-Thigh-L.stl",
+      "dimensions": [
+        35.7991,
+        45.9985,
+        7.5
+      ],
+      "solid_mm3": 4616.75,
+      "rotation": [
+        "x",
+        90
+      ],
+      "section_mm": 0.2,
+      "sections": 37,
+      "sha256": "e65025f9fb164d1cb20460875498d0bfd5160ba83c6ed7c07df1e04f244b18a1"
+    },
+    "12-Shin-L": {
+      "path": "review/12-Shin-L.stl",
+      "dimensions": [
+        33.5482,
+        38.5191,
+        17.0
+      ],
+      "solid_mm3": 4663.97,
+      "rotation": [
+        "x",
+        90
+      ],
+      "section_mm": 0.2,
+      "sections": 85,
+      "sha256": "233959f8335649d4db02460d55c53d4d5bd55be0f7b13e581220f057c55ddab5"
+    },
+    "13-Rocker-L": {
+      "path": "review/13-Rocker-L.stl",
+      "dimensions": [
+        7.5,
+        38.0,
+        48.0
+      ],
+      "solid_mm3": 11482.48,
+      "rotation": [
+        "y",
+        -90
+      ],
+      "section_mm": 0.16,
+      "sections": 300,
+      "sha256": "68e5df9e6306b37cbeb7fa2abc7a572dea83cd7311c68e05f92fe59c5ac77d2b"
+    },
+    "14-Toe-L": {
+      "path": "review/14-Toe-L.stl",
+      "dimensions": [
+        3.0,
+        10.4,
+        3.2
+      ],
+      "solid_mm3": 98.05,
+      "rotation": [
+        "y",
+        -90
+      ],
+      "section_mm": 0.2,
+      "sections": 16,
+      "sha256": "96488c12246714d35b0faf7122af88b7bd0683a76b8c7a998628722e78bd9588"
+    },
+    "10-Hip-R": {
+      "path": "review/10-Hip-R.stl",
+      "dimensions": [
+        13.0,
+        25.7,
+        27.0
+      ],
+      "solid_mm3": 2774.73,
+      "rotation": [
+        "y",
+        -90
+      ],
+      "section_mm": 0.2,
+      "sections": 135,
+      "sha256": "689ab4b5fd1f2c872ace404726a4e4511d19d81dc05140cc8378ba57d5fdd105"
+    },
+    "11-Thigh-R": {
+      "path": "review/11-Thigh-R.stl",
+      "dimensions": [
+        35.7991,
+        45.9985,
+        7.5
+      ],
+      "solid_mm3": 4616.75,
+      "rotation": [
+        "x",
+        -90
+      ],
+      "section_mm": 0.2,
+      "sections": 37,
+      "sha256": "4cfb28bd998e21155ae80502d4d1370dc9be61b9bbb61907277cf4b33bdffb26"
+    },
+    "12-Shin-R": {
+      "path": "review/12-Shin-R.stl",
+      "dimensions": [
+        33.5094,
+        38.5309,
+        17.0
+      ],
+      "solid_mm3": 4663.85,
+      "rotation": [
+        "x",
+        -90
+      ],
+      "section_mm": 0.2,
+      "sections": 85,
+      "sha256": "162549182cac3bf46e6a7459622bfc8698647cf1c2eb9548ed82c89a42aee170"
+    },
+    "13-Rocker-R": {
+      "path": "review/13-Rocker-R.stl",
+      "dimensions": [
+        7.5,
+        38.0,
+        48.0
+      ],
+      "solid_mm3": 11482.04,
+      "rotation": [
+        "y",
+        -90
+      ],
+      "section_mm": 0.16,
+      "sections": 300,
+      "sha256": "d72e1b8fab20af2d41d2494de7e88b82a6ae4cd24ce6937f97ec24f836aa11c7"
+    },
+    "14-Toe-R": {
+      "path": "review/14-Toe-R.stl",
+      "dimensions": [
+        3.0,
+        10.4,
+        3.2
+      ],
+      "solid_mm3": 98.05,
+      "rotation": [
+        "y",
+        -90
+      ],
+      "section_mm": 0.2,
+      "sections": 16,
+      "sha256": "15586654d7911dd31bc17aa4448ed358743e31a44923f5c67d17fb1bbbf662fd"
+    },
+    "Test-Rocker": {
+      "path": "print/Test-Rocker.stl",
+      "dimensions": [
+        21.0,
+        19.5,
+        4.2
+      ],
+      "solid_mm3": 1473.8,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 21,
+      "sha256": "4699035aa80c0468d7748f2c5ac700cf159dabd1a03ec5078ed7fa6ab4d3c998"
+    },
+    "Test-Ankle": {
+      "path": "print/Test-Ankle.stl",
+      "dimensions": [
+        18.0,
+        17.0,
+        3.8
+      ],
+      "solid_mm3": 759.01,
+      "rotation": [
+        "x",
+        180
+      ],
+      "section_mm": 0.2,
+      "sections": 19,
+      "sha256": "b6df2a216498cca430e7b9358a581d1e09a6461a67b2757a469b62e22d2151c1"
+    },
+    "Test-Tub": {
+      "path": "print/Test-Tub.stl",
+      "dimensions": [
+        58.2,
+        60.5,
+        9.0
+      ],
+      "solid_mm3": 12660.74,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 45,
+      "sha256": "328310ffab10efb0042ab400b5711da0269bee7553fdfe027ba894e5b76415c2"
+    },
+    "Test-Lintel": {
+      "path": "print/Test-Lintel.stl",
+      "dimensions": [
+        58.2,
+        11.2,
+        6.2
+      ],
+      "solid_mm3": 1634.37,
+      "rotation": [
+        "x",
+        180
+      ],
+      "section_mm": 0.2,
+      "sections": 31,
+      "sha256": "63f68c37b53139fdf4d938955f7db8a450e9d4895f61be32d76354fb386b12a7"
+    },
+    "Test-Gauge": {
+      "path": "print/Test-Gauge.stl",
+      "dimensions": [
+        30.0,
+        44.0,
+        7.0
+      ],
+      "solid_mm3": 1943.06,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 35,
+      "sha256": "4d4b34e2f29fe78acaf726f078b309ca5178aa486d9b9ad0687ac4d78134c4c2"
+    },
+    "Test-Servo": {
+      "path": "print/Test-Servo.stl",
+      "dimensions": [
+        36.0,
+        20.0,
+        2.4
+      ],
+      "solid_mm3": 982.7,
+      "rotation": [
+        "z",
+        0
+      ],
+      "section_mm": 0.2,
+      "sections": 12,
+      "sha256": "312cef876e420b2dcd361cf6783fcdae2670b0aa38ba0dff7260e46024c44ecb"
+    }
+  }
+}
