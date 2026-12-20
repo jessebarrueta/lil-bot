@@ -1,0 +1,9 @@
+Bay 343 pairs, 21 narrow-phase checks, 0 volumetric clashes above 0.001 cubic mm.
+Control check passed. Each taller block hits the unraised bridge.
+Slim top clearance at mouth 5.8 mm
+Leads top clearance at mouth 3.8 mm
+Wide top clearance at mouth 1.8 mm
+Test fit only. The open front is intentional. Wiring, fasteners, strength, actual batteries, mass and gait are excluded.
+Tall assembly including spacer and two gauges, view only [ 69.8   94.   141.85] mm
+R02-Power-Bay [139.5  148.25  16.  ] mm 7 objects. Strict 3MF readback, flat placement and separation passed.
+R02-Bay-Add-On [139.5  66.   16. ] mm 4 objects. Strict 3MF readback, flat placement and separation passed.

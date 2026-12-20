@@ -1,0 +1,42 @@
+{
+  "Bay-Spacer": {
+    "dimensions": [
+      68.0,
+      66.0,
+      10.0
+    ],
+    "sections_at_0_20": 50,
+    "volume_mm3": 7593.486,
+    "sha256": "436a65deb2f9d443b4fcf7d488a361dfaeaf553d2fd81c01487f6c69ead6f8aa"
+  },
+  "Bay-Slim": {
+    "dimensions": [
+      17.0,
+      45.0,
+      12.0
+    ],
+    "sections_at_0_20": 60,
+    "volume_mm3": 1905.393,
+    "sha256": "3cd52510475d87cd9b1cfd1a67730539e767def4c116b902463cd14be48a46fd"
+  },
+  "Bay-Leads": {
+    "dimensions": [
+      10.0,
+      40.0,
+      14.0
+    ],
+    "sections_at_0_20": 70,
+    "volume_mm3": 1574.479,
+    "sha256": "30dceba4c5832f14f568f9992197e7045d274297dcbede5b38d37a25953f98f8"
+  },
+  "Bay-Wide": {
+    "dimensions": [
+      27.0,
+      45.0,
+      16.0
+    ],
+    "sections_at_0_20": 80,
+    "volume_mm3": 3588.846,
+    "sha256": "0f387cd9c0c32fb47d4a3c9bdd7ec0e2a07a3c8cc3b75dd44ea847510c1c8230"
+  }
+}
